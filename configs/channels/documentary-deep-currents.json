@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "1.0.0",
+  "name": "documentary-deep-currents",
+  "niche": "documentary",
+  "brand": {
+    "name": "Deep Currents",
+    "colors": ["#0b1026", "#1e3a8a", "#60a5fa"],
+    "fonts": { "heading": "Archivo Black", "body": "Inter" },
+    "watermark": { "enabled": true, "assetRef": "logo_deep_currents.png", "position": "bottom-right" }
+  },
+  "voice": {
+    "provider": "google-tts",
+    "voice": "en-US-News-N",
+    "speed": 1.0,
+    "pitch": 0
+  },
+  "tone": { "style": "calm documentary", "pacing": "measured", "language": "en" },
+  "pacing": { "retentionEventEverySec": 15, "maxStaticVisualSec": 8 },
+  "visual": {
+    "kenBurns": { "enabled": true, "intensity": 0.002 },
+    "diversity": { "minUniqueAssets": 30, "maxUsesPerAsset": 3 }
+  },
+  "music": { "provider": "pixabay-music", "defaultMood": "low suspense", "duckingDb": 6 },
+  "captions": { "enabled": true, "style": "bottom-center", "maxCharsPerLine": 42 },
+  "thumbnail": { "palette": "channel", "textStyle": "bold headline" },
+  "qualityGate": { "passThreshold": 8, "maxRevisions": 3 },
+  "platform": { "targets": ["youtube"] }
+}

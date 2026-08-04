@@ -1,0 +1,30 @@
+{
+  "schemaVersion": "1.0.0",
+  "name": "longform.v1",
+  "contentTypes": ["longform", "documentary"],
+  "stages": [
+    { "stage": "research", "dependsOn": [] },
+    { "stage": "script", "dependsOn": ["research"] },
+    { "stage": "seo", "dependsOn": ["script"] },
+    { "stage": "creative-direction", "dependsOn": ["script"] },
+    { "stage": "scene-planning", "dependsOn": ["creative-direction"] },
+    { "stage": "visual-planning", "dependsOn": ["scene-planning"] },
+    { "stage": "thumbnail", "dependsOn": ["visual-planning"] },
+    { "stage": "asset-collection", "dependsOn": ["visual-planning"] },
+    { "stage": "timeline-planning", "dependsOn": ["asset-collection"] },
+    { "stage": "audio-planning", "dependsOn": ["timeline-planning"] },
+    { "stage": "motion-graphics", "dependsOn": ["timeline-planning"] },
+    { "stage": "editing", "dependsOn": ["audio-planning", "motion-graphics"] },
+    { "stage": "quality-review", "dependsOn": ["editing"] },
+    { "stage": "render", "dependsOn": ["quality-review"] },
+    { "stage": "export", "dependsOn": ["render"] },
+    { "stage": "publish", "dependsOn": ["export", "seo", "thumbnail"] }
+  ],
+  "revisionTargets": {
+    "script": ["script"],
+    "creative-direction": ["creative-direction", "scene-planning"],
+    "visual-planning": ["visual-planning", "asset-collection", "timeline-planning"],
+    "audio-planning": ["audio-planning", "motion-graphics"]
+  },
+  "maxRevisions": 3
+}
