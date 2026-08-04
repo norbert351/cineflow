@@ -1,0 +1,69 @@
+import type { z } from 'zod';
+import { CineflowError, ErrorCode } from '../errors.js';
+import { assetSelectionOutputSchema } from './asset-selection.js';
+import { audioPlanningOutputSchema } from './audio-planning.js';
+import { channelConfigSchema } from './channel-config.js';
+import { creativeDirectionOutputSchema } from './creative-direction.js';
+import { motionGraphicsOutputSchema } from './motion-graphics.js';
+import { publishOutputSchema } from './publish.js';
+import { qualityVerdictSchema } from './quality-verdict.js';
+import { renderManifestSchema } from './render-manifest.js';
+import { researchOutputSchema } from './research.js';
+import { scenePlanningOutputSchema } from './scene-planning.js';
+import { scriptOutputSchema } from './script.js';
+import { seoOutputSchema } from './seo.js';
+import { thumbnailOutputSchema } from './thumbnail.js';
+import { timelinePlanningOutputSchema } from './timeline-planning.js';
+import { visualDirectionOutputSchema } from './visual-direction.js';
+
+/**
+ * Registry of every output contract. Names match docs/07-json-contracts.md.
+ * The registry is the single point of validation for stage outputs.
+ */
+export const CONTRACT_SCHEMAS = {
+  'channel-config.v1': channelConfigSchema,
+  'research-output.v1': researchOutputSchema,
+  'script-output.v1': scriptOutputSchema,
+  'creative-direction-output.v1': creativeDirectionOutputSchema,
+  'scene-planning-output.v1': scenePlanningOutputSchema,
+  'visual-direction-output.v1': visualDirectionOutputSchema,
+  'asset-selection-output.v1': assetSelectionOutputSchema,
+  'timeline-planning-output.v1': timelinePlanningOutputSchema,
+  'audio-planning-output.v1': audioPlanningOutputSchema,
+  'motion-graphics-output.v1': motionGraphicsOutputSchema,
+  'thumbnail-output.v1': thumbnailOutputSchema,
+  'seo-output.v1': seoOutputSchema,
+  'quality-verdict.v1': qualityVerdictSchema,
+  'publish-output.v1': publishOutputSchema,
+  'render-manifest.v1': renderManifestSchema,
+} as const;
+
+export type ContractName = keyof typeof CONTRACT_SCHEMAS;
+
+export type ContractPayload<N extends ContractName = ContractName> = N extends keyof typeof CONTRACT_SCHEMAS
+  ? z.infer<(typeof CONTRACT_SCHEMAS)[N]>
+  : never;
+
+export function isContractName(value: string): value is ContractName {
+  return value in CONTRACT_SCHEMAS;
+}
+
+export function getContractSchema(name: string): z.ZodType | undefined {
+  return isContractName(name) ? CONTRACT_SCHEMAS[name] : undefined;
+}
+
+/**
+ * Validate a payload against a named contract. Throws CineflowError with
+ * SCHEMA_OUTPUT_INVALID on failure so the caller can repair-retry or
+ * dead-letter according to the shared taxonomy.
+ */
+export function validateContract<N extends ContractName>(name: N, payload: unknown): ContractPayload<N> {
+  const schema = CONTRACT_SCHEMAS[name];
+  const result = schema.safeParse(payload);
+  if (!result.success) {
+    throw new CineflowError(ErrorCode.SCHEMA_OUTPUT_INVALID, `contract ${name} failed validation`, {
+      issues: result.error.issues,
+    });
+  }
+  return result.data as ContractPayload<N>;
+}

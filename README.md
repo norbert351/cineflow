@@ -45,4 +45,15 @@ pnpm --filter api dev
 pnpm --filter web dev
 ```
 
+## Phase 1 Status
+
+| Module | Status |
+|---|---|
+| Monorepo scaffold (pnpm, turbo, eslint, prettier) | Done |
+| packages/shared: envelope, error taxonomy, 15 contract schemas, registry | Done, 9 tests |
+| packages/config: env loader, channel config loader, workflow DAG validator | Done, 11 tests |
+| apps/api, apps/web, queue core, orchestration core, storage | Next |
+
+All code gates green: `pnpm build`, `pnpm typecheck`, `pnpm test`.
+
 See `docs/10-development-roadmap.md` for the build order.
