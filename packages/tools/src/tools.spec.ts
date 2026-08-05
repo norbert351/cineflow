@@ -26,14 +26,14 @@ describe('ToolRegistry', () => {
     expect(() => registry.get('search-images')).toThrow(/not registered/);
   });
 
-  it('buildToolRegistry wires all 13 tools', () => {
+  it('buildToolRegistry wires all 15 tools', () => {
     const registry = buildToolRegistry({
       storage: new LocalStorageDriver('/tmp/unused'),
       cache: new Cache('media', new MemoryCacheStore()),
       probe: fakeProbe(),
       resolveLocalPath: (key) => key,
     });
-    expect(registry.ids()).toHaveLength(13);
+    expect(registry.ids()).toHaveLength(15);
     for (const id of registry.ids()) {
       expect(registry.get(id).description.length).toBeGreaterThan(0);
     }

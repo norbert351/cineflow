@@ -5,8 +5,10 @@ import { ClaudeProvider } from './providers/claude.js';
 import { ElevenLabsProvider } from './providers/elevenlabs.js';
 import { FalProvider } from './providers/fal.js';
 import { FfmpegProvider } from './providers/ffmpeg.js';
+import { FirecrawlProvider } from './providers/firecrawl.js';
 import { GeminiProvider } from './providers/gemini.js';
 import { GoogleTtsProvider } from './providers/google-tts.js';
+import { HyperframesProvider } from './providers/hyperframes.js';
 import { OpenAiTtsProvider } from './providers/openai-tts.js';
 import { OpenAIProvider } from './providers/openai.js';
 import { OpenRouterProvider } from './providers/openrouter.js';
@@ -55,6 +57,10 @@ export function buildRegistry(env: EnvConfig, options: ProviderOptions = {}): Pr
   if (env.FAL_KEY) {
     registry.register(new FalProvider({ apiKey: env.FAL_KEY }, options));
   }
+  // Web research
+  if (env.FIRECRAWL_API_KEY) {
+    registry.register(new FirecrawlProvider({ apiKey: env.FIRECRAWL_API_KEY }, options));
+  }
   // Voice
   if (env.GOOGLE_TTS_API_KEY) {
     registry.register(new GoogleTtsProvider({ apiKey: env.GOOGLE_TTS_API_KEY }, options));
@@ -72,6 +78,7 @@ export function buildRegistry(env: EnvConfig, options: ProviderOptions = {}): Pr
   // Rendering
   registry.register(new FfmpegProvider(undefined, options));
   registry.register(new RemotionProvider('', options));
+  registry.register(new HyperframesProvider(undefined, options));
   // Storage
   registry.register(new StorageProvider('local', new LocalStorageDriver(env.LOCAL_STORAGE_DIR), options));
   if (env.R2_ACCOUNT_ID && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_BUCKET) {

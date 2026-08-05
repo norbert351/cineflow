@@ -1,4 +1,4 @@
-import type { MediaItem } from '@cineflow/shared';
+import type { MediaItem, WebSource } from '@cineflow/shared';
 
 /**
  * Capability interfaces. Each maps to one row in docs/02-technical-
@@ -136,4 +136,26 @@ export interface RenderResult {
 
 export interface RenderProvider {
   render(request: RenderRequest): Promise<RenderResult>;
+}
+
+// ---------------------------------------------------------------------------
+// Web research
+// ---------------------------------------------------------------------------
+
+export interface WebSearchRequest {
+  query: string;
+  limit?: number;
+  /** Search engine to use when the provider supports it. */
+  engine?: string;
+}
+
+export interface WebScrapeRequest {
+  url: string;
+  /** Limit markdown length. Default no limit. */
+  maxLength?: number;
+}
+
+export interface WebResearchProvider {
+  search(request: WebSearchRequest): Promise<WebSource[]>;
+  scrape(request: WebScrapeRequest): Promise<WebSource>;
 }

@@ -18,6 +18,8 @@ export const PROVIDER_IDS = [
   'unsplash',
   // AI generation
   'fal',
+  // web research
+  'firecrawl',
   // voice
   'google-tts',
   'openai-tts',
@@ -28,6 +30,7 @@ export const PROVIDER_IDS = [
   // rendering
   'remotion',
   'ffmpeg',
+  'hyperframes',
   // storage
   'r2',
   's3',
@@ -46,6 +49,7 @@ export const PROVIDER_CAPABILITIES = [
   'stock-video',
   'stock-image',
   'image-generation',
+  'web-research',
   'tts',
   'music',
   'sfx',
@@ -70,6 +74,8 @@ export const TOOL_IDS = [
   'generate-image',
   'search-music',
   'search-sound-effects',
+  'search-web',
+  'scrape-web',
   'download-asset',
   'upload-asset',
   'rank-assets',
@@ -159,3 +165,22 @@ export const qualityProfileSchema = z
   .strict();
 
 export type QualityProfile = z.infer<typeof qualityProfileSchema>;
+
+/**
+ * Normalized web research result. Firecrawl (and future web providers)
+ * return this shape so the research agent never sees provider-specific
+ * response objects.
+ */
+export const webSourceSchema = z
+  .object({
+    provider: providerIdSchema,
+    url: z.string().url(),
+    title: z.string().min(1),
+    markdown: z.string().min(1),
+    author: z.string().min(1).optional(),
+    publishedAt: z.string().min(1).optional(),
+    siteName: z.string().min(1).optional(),
+  })
+  .strict();
+
+export type WebSource = z.infer<typeof webSourceSchema>;

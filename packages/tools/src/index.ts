@@ -5,6 +5,8 @@ export * from './tools/search-stock-video.js';
 export * from './tools/search-images.js';
 export * from './tools/search-music.js';
 export * from './tools/search-sound-effects.js';
+export * from './tools/search-web.js';
+export * from './tools/scrape-web.js';
 export * from './tools/generate-voice.js';
 export * from './tools/generate-image.js';
 export * from './tools/generate-thumbnail.js';

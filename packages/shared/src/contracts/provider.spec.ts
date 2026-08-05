@@ -12,6 +12,8 @@ describe('provider contracts', () => {
   it('validates provider ids against the canonical list', () => {
     expect(isProviderId('pexels')).toBe(true);
     expect(isProviderId('r2')).toBe(true);
+    expect(isProviderId('firecrawl')).toBe(true);
+    expect(isProviderId('hyperframes')).toBe(true);
     expect(isProviderId('not-a-provider')).toBe(false);
     expect(providerIdSchema.parse('gemini')).toBe('gemini');
     expect(providerIdSchema.safeParse('bogus').success).toBe(false);
@@ -19,6 +21,8 @@ describe('provider contracts', () => {
 
   it('validates tool ids against the canonical list', () => {
     expect(isToolId('search-stock-video')).toBe(true);
+    expect(isToolId('search-web')).toBe(true);
+    expect(isToolId('scrape-web')).toBe(true);
     expect(isToolId('render-timeline')).toBe(true);
     expect(isToolId('not-a-tool')).toBe(false);
   });

@@ -19,4 +19,6 @@ export * from './providers/pixabay-music.js';
 export * from './providers/zapsplat.js';
 export * from './providers/ffmpeg.js';
 export * from './providers/remotion.js';
+export * from './providers/hyperframes.js';
+export * from './providers/firecrawl.js';
 export * from './providers/storage.js';

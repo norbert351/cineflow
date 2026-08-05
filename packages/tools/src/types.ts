@@ -9,7 +9,9 @@ import type { ToolId } from '@cineflow/shared';
 export interface ToolContext {
   /** Provider resolution and registry access. */
   providers: {
-    byCapability(capability: 'stock-video' | 'stock-image' | 'image-generation' | 'tts' | 'music' | 'sfx' | 'llm' | 'render' | 'storage'): unknown[];
+    byCapability(
+      capability: 'stock-video' | 'stock-image' | 'image-generation' | 'web-research' | 'tts' | 'music' | 'sfx' | 'llm' | 'render' | 'storage',
+    ): unknown[];
   };
 }
 

@@ -32,6 +32,7 @@ const envSchema = z
     PIXABAY_API_KEY: z.string().optional(),
     UNSPLASH_ACCESS_KEY: z.string().optional(),
     FAL_KEY: z.string().optional(),
+    FIRECRAWL_API_KEY: z.string().optional(),
     ELEVENLABS_API_KEY: z.string().optional(),
     GOOGLE_TTS_API_KEY: z.string().optional(),
     ZAPSPLAT_API_KEY: z.string().optional(),

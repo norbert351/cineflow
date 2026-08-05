@@ -14,6 +14,8 @@ import { SearchImagesTool } from './tools/search-images.js';
 import { SearchMusicTool } from './tools/search-music.js';
 import { SearchSoundEffectsTool } from './tools/search-sound-effects.js';
 import { SearchStockVideoTool } from './tools/search-stock-video.js';
+import { SearchWebTool } from './tools/search-web.js';
+import { ScrapeWebTool } from './tools/scrape-web.js';
 import { UploadAssetTool } from './tools/upload-asset.js';
 
 export interface ToolDependencies {
@@ -32,6 +34,8 @@ export function buildToolRegistry(deps: ToolDependencies): ToolRegistry {
   registry.register(new SearchImagesTool());
   registry.register(new SearchMusicTool());
   registry.register(new SearchSoundEffectsTool());
+  registry.register(new SearchWebTool());
+  registry.register(new ScrapeWebTool());
   registry.register(new GenerateVoiceTool());
   registry.register(new GenerateImageTool());
   registry.register(new GenerateThumbnailTool());

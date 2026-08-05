@@ -51,10 +51,11 @@ content_policy, invalid_response) surface immediately.
 | LLM | gemini, openai, claude, openrouter |
 | Stock media | pexels, pixabay, unsplash |
 | AI generation | fal |
+| Web research | firecrawl |
 | Voice | google-tts, openai-tts, elevenlabs |
 | Music | pixabay-music, zapsplat |
 | Sound effects | pixabay, zapsplat |
-| Rendering | remotion, ffmpeg |
+| Rendering | remotion, ffmpeg, hyperframes |
 | Storage | r2, s3, local |
 
 Provider ids are canonical in packages/shared contracts/provider.ts and
@@ -84,11 +85,13 @@ result. A tool may combine several providers with fallback.
 | generate-image | fal |
 | search-music | pixabay-music, zapsplat |
 | search-sound-effects | pixabay, zapsplat |
+| search-web | firecrawl |
+| scrape-web | firecrawl |
 | download-asset | storage via packages/media |
 | upload-asset | storage |
 | rank-assets | none, pure ranking |
 | extract-metadata | packages/media prober |
-| render-timeline | ffmpeg, remotion |
+| render-timeline | ffmpeg, remotion, hyperframes |
 | compress-video | ffmpeg |
 
 Multi-provider fallback lives in packages/tools/src/fallback.ts and
