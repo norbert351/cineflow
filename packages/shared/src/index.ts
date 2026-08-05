@@ -17,3 +17,4 @@ export * from './contracts/seo.js';
 export * from './contracts/quality-verdict.js';
 export * from './contracts/publish.js';
 export * from './contracts/render-manifest.js';
+export * from './contracts/provider.js';

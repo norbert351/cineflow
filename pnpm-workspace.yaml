@@ -5,6 +5,6 @@ packages:
   - "integrations/*"
   - "tools/*"
 allowBuilds:
-  msgpackr-extract: set this to true or false
+  msgpackr-extract: true
 minimumReleaseAgeExclude:
   - '@rolldown/binding-android-arm64@1.2.2'

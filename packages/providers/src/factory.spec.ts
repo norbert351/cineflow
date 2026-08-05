@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { buildRegistry } from './factory.js';
+
+const FULL_ENV = {
+  NODE_ENV: 'test',
+  DATABASE_URL: 'postgres://localhost:5432/cineflow',
+  GEMINI_API_KEY: 'g-key',
+  OPENAI_API_KEY: 'o-key',
+  ANTHROPIC_API_KEY: 'a-key',
+  OPENROUTER_API_KEY: 'or-key',
+  PEXELS_API_KEY: 'p-key',
+  PIXABAY_API_KEY: 'pi-key',
+  UNSPLASH_ACCESS_KEY: 'u-key',
+  FAL_KEY: 'f-key',
+  ELEVENLABS_API_KEY: 'e-key',
+  GOOGLE_TTS_API_KEY: 'gt-key',
+  ZAPSPLAT_API_KEY: 'z-key',
+  R2_ACCOUNT_ID: 'acct',
+  R2_ACCESS_KEY_ID: 'r2-id',
+  R2_SECRET_ACCESS_KEY: 'r2-secret',
+  R2_BUCKET: 'r2-bucket',
+  S3_ACCESS_KEY_ID: 's3-id',
+  S3_SECRET_ACCESS_KEY: 's3-secret',
+  S3_BUCKET: 's3-bucket',
+} as const;
+
+describe('buildRegistry', () => {
+  it('registers every provider whose credentials are present', () => {
+    const registry = buildRegistry(FULL_ENV as never);
+    const ids = registry.ids();
+    for (const expected of [
+      'gemini',
+      'openai',
+      'claude',
+      'openrouter',
+      'pexels',
+      'pixabay',
+      'pixabay-music',
+      'unsplash',
+      'fal',
+      'google-tts',
+      'openai-tts',
+      'elevenlabs',
+      'zapsplat',
+      'ffmpeg',
+      'remotion',
+      'local',
+      'r2',
+      's3',
+    ]) {
+      expect(ids).toContain(expected);
+    }
+  });
+
+  it('skips providers without credentials', () => {
+    const registry = buildRegistry({ NODE_ENV: 'test', DATABASE_URL: 'x' } as never);
+    expect(registry.has('openai')).toBe(false);
+    expect(registry.has('pexels')).toBe(false);
+    expect(registry.has('local')).toBe(true);
+    expect(registry.has('ffmpeg')).toBe(true);
+  });
+
+  it('exposes render and storage capabilities', () => {
+    const registry = buildRegistry(FULL_ENV as never);
+    const render = registry.byCapability('render');
+    expect(render.map((p) => p.id)).toEqual(expect.arrayContaining(['ffmpeg', 'remotion']));
+    const storage = registry.byCapability('storage');
+    expect(storage.map((p) => p.id)).toEqual(expect.arrayContaining(['local', 'r2', 's3']));
+  });
+});
