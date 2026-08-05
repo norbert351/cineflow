@@ -22,7 +22,11 @@ export class HyperframesProvider extends ProviderBase implements RenderProvider 
 
   async render(request: RenderRequest): Promise<RenderResult> {
     return this.run(async (signal) => {
-      await runProcess(this.binaryPath, ['render', request.manifestPath], signal);
+      const args = ['render', request.manifestPath, '-o', request.outputPath];
+      if (request.fps !== undefined) {
+        args.push('--fps', String(request.fps));
+      }
+      await runProcess(this.binaryPath, args, signal);
       const info = await stat(request.outputPath);
       return { outputPath: request.outputPath, sizeBytes: info.size };
     });
