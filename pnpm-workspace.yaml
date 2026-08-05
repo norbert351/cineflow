@@ -4,5 +4,7 @@ packages:
   - "agents/*"
   - "integrations/*"
   - "tools/*"
+allowBuilds:
+  msgpackr-extract: set this to true or false
 minimumReleaseAgeExclude:
   - '@rolldown/binding-android-arm64@1.2.2'

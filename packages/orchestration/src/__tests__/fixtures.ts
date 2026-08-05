@@ -1,0 +1,245 @@
+/**
+ * Contract-valid fixture payloads for every registered output contract, used
+ * by the end-to-end test that runs the committed longform.v1 workflow through
+ * the engine. Each builder returns a payload that passes the corresponding
+ * Zod schema in packages/shared.
+ */
+
+import { passVerdict } from './helpers.js';
+
+export function researchOutput(): Record<string, unknown> {
+  return {
+    schemaVersion: '1.0.0',
+    summary: 'verified evidence base for the production',
+    narrativeArc: ['opening', 'deep-dive', 'close'],
+    keyFacts: [
+      {
+        claim: 'the topic is well documented',
+        confidence: 'high',
+        sourceRefs: [{ source: 'archive', url: 'https://example.com/source', accessedAt: '2026-08-05T00:00:00.000Z', type: 'primary' }],
+      },
+    ],
+    controversies: [],
+    topicOptions: [
+      { title: 't1', hook: 'h1', curiosity: 8, uniqueness: 8, visualPotential: 8, rationale: 'r' },
+      { title: 't2', hook: 'h2', curiosity: 7, uniqueness: 7, visualPotential: 7, rationale: 'r' },
+      { title: 't3', hook: 'h3', curiosity: 6, uniqueness: 6, visualPotential: 6, rationale: 'r' },
+    ],
+  };
+}
+
+export function scriptOutput(): Record<string, unknown> {
+  return {
+    schemaVersion: '1.0.0',
+    title: 'Deep Currents',
+    wordCount: 1200,
+    hook: { question: 'what lies beneath?', promise: 'you will find out' },
+    sections: [
+      { id: 's1', purpose: 'hook', narration: 'n', claimRefs: [], retentionEvents: [], estimatedDurationSec: 30 },
+    ],
+  };
+}
+
+export function seoOutput(): Record<string, unknown> {
+  return {
+    schemaVersion: '1.0.0',
+    title: 'Deep Currents: What Lies Beneath',
+    description: 'd',
+    tags: [],
+    chapters: [],
+    category: 'education',
+    keywords: [],
+    hashtags: [],
+    endScreen: { type: 'subscribe' },
+  };
+}
+
+export function creativeDirectionOutput(): Record<string, unknown> {
+  return {
+    schemaVersion: '1.0.0',
+    targetAudience: { age: '18-45', interest: 'science' },
+    emotionalArc: ['curiosity', 'awe'],
+    pacingProfile: 'measured',
+    visualStyle: 'documentary',
+    musicDirection: 'ambient',
+    referencePoints: [],
+    constraints: [{ priority: 'P1', rule: 'no stock cliches' }],
+  };
+}
+
+export function scenePlanningOutput(): Record<string, unknown> {
+  return {
+    schemaVersion: '1.0.0',
+    scenes: [
+      {
+        id: 'sc1',
+        narrationRef: 's1',
+        title: 'opening',
+        emotion: 'curious',
+        visualObjective: 'establish scale',
+        queries: ['deep ocean trench'],
+        visualType: 'stock_video',
+        estimatedDurationSec: 30,
+      },
+    ],
+  };
+}
+
+export function visualDirectionOutput(): Record<string, unknown> {
+  return {
+    schemaVersion: '1.0.0',
+    directives: [
+      {
+        sceneId: 'sc1',
+        emotion: 'curious',
+        camera: 'slow push in',
+        duration: 30,
+        transition: 'fade',
+        assetQueries: ['deep ocean trench'],
+        music: 'ambient',
+        ambient: [],
+      },
+    ],
+    visualMemory: { assetUses: {}, maxUsesPerAsset: 3 },
+  };
+}
+
+export function assetSelectionOutput(): Record<string, unknown> {
+  return {
+    schemaVersion: '1.0.0',
+    selections: [
+      {
+        sceneId: 'sc1',
+        kind: 'stock_video',
+        provider: 'pexels',
+        assetId: 'a1',
+        url: 'https://example.com/a1.mp4',
+        license: 'free',
+        costUsd: 0,
+        score: 9,
+        query: 'deep ocean trench',
+        rationale: 'matches objective',
+      },
+    ],
+    rejected: [],
+    costEstimateUsd: 0,
+  };
+}
+
+export function timelinePlanningOutput(): Record<string, unknown> {
+  return {
+    schemaVersion: '1.0.0',
+    fps: 30,
+    resolution: { width: 1920, height: 1080 },
+    items: [{ id: 'i1', sceneId: 'sc1', kind: 'video', layer: 0, startMs: 0, durationMs: 30000, assetId: 'a1' }],
+    retentionEvents: [],
+    durationSec: 30,
+  };
+}
+
+export function audioPlanningOutput(): Record<string, unknown> {
+  return {
+    schemaVersion: '1.0.0',
+    voiceover: { provider: 'elevenlabs', voice: 'narrator', lines: [{ sceneId: 'sc1', text: 'n' }] },
+    music: [{ sceneRange: ['sc1', 'sc1'], cue: 'ambient', intensity: 'static', trackRef: 'm1', duckingDb: 6 }],
+    sfx: [],
+    levels: { voicePeakDb: -6, musicPeakDb: -12, integratedLoudnessLufs: -14 },
+  };
+}
+
+export function motionGraphicsOutput(): Record<string, unknown> {
+  return {
+    schemaVersion: '1.0.0',
+    captions: { enabled: true, style: 'bottom-center', font: 'Inter', maxCharsPerLine: 42 },
+    graphics: [],
+    watermark: { assetRef: 'w1', position: 'bottom-right', opacity: 0.6 },
+  };
+}
+
+export function renderManifest(): Record<string, unknown> {
+  return {
+    schemaVersion: '1.0.0',
+    template: 'documentary-16x9',
+    output: { width: 1920, height: 1080, fps: 30 },
+    scenes: [{ id: 'sc1', durationMs: 30000, transitionIn: 'fade', transitionOut: 'cut' }],
+    timeline: [],
+    assets: [{ id: 'a1', kind: 'video', objectKey: 'productions/p1/a1.mp4' }],
+    audioTracks: [],
+    captions: [],
+    graphics: [],
+    branding: { watermark: 'w1', position: 'bottom-right' },
+  };
+}
+
+export function publishOutput(): Record<string, unknown> {
+  return {
+    schemaVersion: '1.0.0',
+    platform: 'youtube',
+    videoRef: 'v1',
+    title: 'Deep Currents',
+    description: 'd',
+    tags: [],
+    thumbnailRef: 't1',
+    visibility: 'unlisted',
+    playlistIds: [],
+    publishResult: { externalId: 'ext1', externalUrl: 'https://example.com/v/1', status: 'published' },
+  };
+}
+
+/** Opaque record for declared-but-unregistered executor outputs (render, export). */
+export function opaqueRecord(): Record<string, unknown> {
+  return { objectKey: 'productions/p1/final.mp4', bytes: 1024, checksum: 'abc123' };
+}
+
+/**
+ * Generic handlers that produce contract-valid output per stage for the
+ * longform pipeline. Every stage maps to a canonical contract name; stages
+ * without a registered schema produce opaque records.
+ */
+export function longformHandlers(extra?: { firstVerdict?: Record<string, unknown> }): Record<string, (ctx: { stage: string; revision: number }) => unknown> {
+  const byContract: Record<string, () => Record<string, unknown>> = {
+    'research-output.v1': researchOutput,
+    'script-output.v1': scriptOutput,
+    'seo-output.v1': seoOutput,
+    'creative-direction-output.v1': creativeDirectionOutput,
+    'scene-planning-output.v1': scenePlanningOutput,
+    'visual-direction-output.v1': visualDirectionOutput,
+    'asset-selection-output.v1': assetSelectionOutput,
+    'timeline-planning-output.v1': timelinePlanningOutput,
+    'audio-planning-output.v1': audioPlanningOutput,
+    'motion-graphics-output.v1': motionGraphicsOutput,
+    'thumbnail-output.v1': () => ({
+      schemaVersion: '1.0.0',
+      concept: 'deep ocean mystery',
+      headline: 'Beneath the waves',
+      composition: 'wide shot, subject right',
+      palette: ['#000000'],
+      titleText: 'Deep Currents',
+    }),
+    'render-manifest.v1': renderManifest,
+    'quality-verdict.v1': () => extra?.firstVerdict ?? passVerdict(),
+    'publish-output.v1': publishOutput,
+  };
+  const call = (name: string): Record<string, unknown> => byContract[name]!();
+  return {
+    research: () => call('research-output.v1'),
+    script: () => call('script-output.v1'),
+    seo: () => call('seo-output.v1'),
+    'creative-direction': () => call('creative-direction-output.v1'),
+    'scene-planning': () => call('scene-planning-output.v1'),
+    'visual-planning': () => call('visual-direction-output.v1'),
+    thumbnail: () => call('thumbnail-output.v1'),
+    'asset-collection': () => call('asset-selection-output.v1'),
+    'timeline-planning': () => call('timeline-planning-output.v1'),
+    'audio-planning': () => call('audio-planning-output.v1'),
+    'motion-graphics': () => call('motion-graphics-output.v1'),
+    editing: () => call('render-manifest.v1'),
+    'quality-review': (ctx) => {
+      // After a revision, pass on the next run.
+      return ctx.stage === 'quality-review' && extra?.firstVerdict ? (ctx.revision > 0 ? passVerdict() : extra.firstVerdict) : call('quality-verdict.v1');
+    },
+    render: () => opaqueRecord(),
+    export: () => opaqueRecord(),
+    publish: () => call('publish-output.v1'),
+  };
+}
