@@ -8,14 +8,15 @@ function makeFetch(body: unknown, status = 200) {
 }
 
 describe('FirecrawlProvider', () => {
-  it('normalizes search results into WebSource', async () => {
+  it('normalizes search results into WebSource from data.web', async () => {
     const fetchImpl = makeFetch({
       success: true,
-      data: [
-        { url: 'https://firecrawl.dev', title: 'Firecrawl', markdown: 'Turn websites into markdown' },
-        { url: 'https://docs.firecrawl.dev', title: 'Docs', markdown: '# Getting started' },
-        { url: 'https://no-markdown.example.com', title: 'Skipped' },
-      ],
+      data: {
+        web: [
+          { url: 'https://firecrawl.dev', title: 'Firecrawl', description: 'Turn websites into markdown' },
+          { url: 'https://docs.firecrawl.dev', title: 'Docs', description: 'Getting started' },
+        ],
+      },
     });
     const provider = new FirecrawlProvider({ apiKey: 'fc-key' }, { fetchImpl });
     const results = await provider.search({ query: 'firecrawl', limit: 5 });
@@ -31,6 +32,15 @@ describe('FirecrawlProvider', () => {
     expect((init?.headers as Record<string, string>).authorization).toBe('Bearer fc-key');
     const body = JSON.parse((init?.body as string) ?? '{}');
     expect(body).toEqual({ query: 'firecrawl', limit: 5 });
+  });
+
+  it('omits the auth header for keyless self-hosted instances', async () => {
+    const fetchImpl = makeFetch({ success: true, data: { web: [{ url: 'https://x.dev', title: 'X' }] } });
+    const provider = new FirecrawlProvider({ baseUrl: 'http://localhost:3002/v2' }, { fetchImpl });
+    await provider.search({ query: 'x', limit: 3 });
+    const [, init] = fetchImpl.mock.calls[0] ?? [];
+    const headers = init?.headers as Record<string, string>;
+    expect(headers.authorization).toBeUndefined();
   });
 
   it('normalizes scrape results with metadata and truncation', async () => {

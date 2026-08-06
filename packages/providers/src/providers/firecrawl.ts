@@ -13,12 +13,15 @@ export interface FirecrawlConfig {
 interface FirecrawlSearchItem {
   url?: string;
   title?: string;
+  description?: string;
   markdown?: string;
 }
 
 interface FirecrawlSearchResponse {
-  data?: FirecrawlSearchItem[];
-  /** v2 search returns { success, data }. */
+  /** v2 search returns { success, data: { web: [...] } }. */
+  data?: {
+    web?: FirecrawlSearchItem[];
+  };
   success?: boolean;
 }
 
@@ -71,14 +74,16 @@ export class FirecrawlProvider extends ProviderBase implements WebResearchProvid
         throw failureFromHttpStatus(this.id, response.status, text);
       }
       const body = JSON.parse(text) as FirecrawlSearchResponse;
-      const items = body.data ?? [];
+      const items = body.data?.web ?? [];
       return items
-        .filter((item) => item.url && item.title && item.markdown)
+        .filter((item) => item.url && item.title)
         .map((item) => ({
           provider: 'firecrawl' as const,
           url: item.url as string,
           title: item.title as string,
-          markdown: item.markdown as string,
+          // search results carry a description, not full markdown; scrape
+          // returns the full body and maps into the same field
+          markdown: item.markdown ?? item.description ?? '',
         }));
     });
   }
