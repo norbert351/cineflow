@@ -47,8 +47,71 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
 
+  packages/citations:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
   packages/config:
     dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/fact-check:
+    dependencies:
+      '@cineflow/citations':
+        specifier: workspace:*
+        version: link:../citations
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/knowledge:
+    dependencies:
+      '@cineflow/citations':
+        specifier: workspace:*
+        version: link:../citations
       '@cineflow/shared':
         specifier: workspace:*
         version: link:../shared
@@ -166,6 +229,93 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
 
+  packages/ranking:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/research:
+    dependencies:
+      '@cineflow/cache':
+        specifier: workspace:*
+        version: link:../cache
+      '@cineflow/citations':
+        specifier: workspace:*
+        version: link:../citations
+      '@cineflow/config':
+        specifier: workspace:*
+        version: link:../config
+      '@cineflow/fact-check':
+        specifier: workspace:*
+        version: link:../fact-check
+      '@cineflow/knowledge':
+        specifier: workspace:*
+        version: link:../knowledge
+      '@cineflow/ranking':
+        specifier: workspace:*
+        version: link:../ranking
+      '@cineflow/search':
+        specifier: workspace:*
+        version: link:../search
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@cineflow/topics':
+        specifier: workspace:*
+        version: link:../topics
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/search:
+    dependencies:
+      '@cineflow/cache':
+        specifier: workspace:*
+        version: link:../cache
+      '@cineflow/providers':
+        specifier: workspace:*
+        version: link:../providers
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
   packages/shared:
     dependencies:
       zod:
@@ -218,6 +368,25 @@ importers:
       '@cineflow/storage':
         specifier: workspace:*
         version: link:../storage
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/topics:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
       zod:
         specifier: ^4.4.3
         version: 4.4.3
