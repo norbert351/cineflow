@@ -1,15 +1,18 @@
 import { z } from 'zod';
 import { channelConfigSchema } from './channel-config.js';
-import { researchOutputSchema } from './research.js';
+import { researchReportSchema } from './research-platform.js';
+import { scriptReportSchema } from './script-platform.js';
 
 /**
- * Script stage. Input is the research output, output is the narration script
- * with retention structure and claim traceability.
+ * Script stage. Input is the Phase 4 ResearchReport plus channel config,
+ * output is the full script report with story beats, hooks, chapters,
+ * narration, citations, and review metadata. The script agent never does
+ * independent research: every statement traces back to the ResearchReport.
  */
 export const scriptInputSchema = z
   .object({
     channel: channelConfigSchema,
-    research: researchOutputSchema,
+    research: researchReportSchema,
     brief: z.string().min(1),
   })
   .strict();
@@ -32,15 +35,8 @@ export const scriptSectionSchema = z
   })
   .strict();
 
-export const scriptOutputSchema = z
-  .object({
-    schemaVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
-    title: z.string().min(1),
-    wordCount: z.number().int().positive(),
-    hook: hookSchema,
-    sections: z.array(scriptSectionSchema).min(1),
-  })
-  .strict();
+/** Script output contract. Phase 5 rich report is the single output shape. */
+export const scriptOutputSchema = scriptReportSchema;
 
 export type ScriptInput = z.infer<typeof scriptInputSchema>;
 export type ScriptOutput = z.infer<typeof scriptOutputSchema>;

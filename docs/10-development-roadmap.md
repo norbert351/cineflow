@@ -37,50 +37,73 @@ Exit criteria: all ten documents internally consistent, contracts reviewed, repo
 
 Exit criteria: create a project and channel through the web app, queue a dummy production through the full stage machine, both apps tested and documented.
 
-## Phase 2: Research
+## Phase 2: Workflow Engine (committed)
 
 | Module | Scope |
 |---|---|
-| Research Agent | research-output.v1 production, source collection |
-| Citation system | source registry, claim-to-source mapping |
-| Fact verification | cross-source confidence, controversy capture |
-| Topic options | scoring and selection |
+| packages/queue | queue names, contract lockstep, BullMQ helpers |
+| packages/orchestration | 12 status state machine, revision modes, workflow snapshots |
+| Stage contracts | output schemas registered, mirror rule tested |
 
-Exit criteria: a production reaches the end of the research stage with a verified, schema-valid research output, evaluation metrics recorded.
+Exit criteria: a production flows through the full stage machine with valid
+contracts at every hop. Committed as `f8c378a`.
 
-## Phase 3: Writing
-
-| Module | Scope |
-|---|---|
-| Script Agent | hook structure, retention events, claim traceability |
-| SEO Agent | title, description, tags, chapters (parallel lane) |
-| Thumbnail planner | concept, headline, composition, AI brief |
-
-Exit criteria: script passes traceability checks, seo and thumbnail outputs validate, first-pass rate measured.
-
-## Phase 4: Creative Intelligence
+## Phase 3: Provider Platform (committed)
 
 | Module | Scope |
 |---|---|
-| Creative Director | emotional arc, pacing profile, constraints |
-| Scene Planner | scene beats, visual objectives, duration estimates |
-| Editing Director v1 | timeline generation, camera language, transitions |
-| Story beat algebra | packages/timeline model |
+| packages/providers | LLM, stock media, image gen, voice, music, render, storage providers |
+| packages/tools | 15 provider-agnostic tools with multi-provider fallback |
+| packages/media | download manager, ffprobe probing, quality scoring |
+| packages/storage | local, S3, R2 drivers |
+| packages/cache | memory and redis cache with 7 namespaces |
 
-Exit criteria: a production carries a complete scene plan and planned timeline before any asset is fetched. This is where the product starts becoming unique.
+Exit criteria: every provider returns the normalized response contract,
+tests mock every provider, zero internet. Committed as `a5d224c`.
 
-## Phase 5: Asset Intelligence
+## Phase 4: Research Intelligence (committed)
 
 | Module | Scope |
 |---|---|
-| Pexels, Pixabay, Unsplash adapters | normalized search, rate limits |
-| Fal AI adapter | image generation briefs |
+| packages/topics | TopicSpec to ResearchPlan, 8 passes |
+| packages/search | provider-agnostic search |
+| packages/citations | extraction and citation tracking |
+| packages/knowledge | entity graph, relationships, timeline |
+| packages/fact-check | claim verdicts, conflicts recorded |
+| packages/ranking | 7-signal source rank, 8 quality metrics |
+| packages/research | orchestrator, ResearchReport |
+
+Exit criteria: a production reaches a validated ResearchReport that every
+downstream agent consumes. Committed as `fc566fa`. See docs/12.
+
+## Phase 5: Script Intelligence (this phase)
+
+| Module | Scope |
+|---|---|
+| packages/style | 11 canonical styles, configurable |
+| packages/personas | channel derived personas |
+| packages/story | story beats with research anchors |
+| packages/narrative | emotional curve, pacing, information flow |
+| packages/hooks | 8 hook types, scoring, selection |
+| packages/chapters | chapter plans with facts, visuals, durations |
+| packages/review | 10-metric evaluator, issue detection, revision loop |
+| packages/script | orchestrator, approved ScriptReport |
+
+Exit criteria: script passes traceability checks, review gates and the
+revision loop bound by the channel quality gate, first-pass rate measured.
+See docs/13.
+
+## Phase 6: Asset Intelligence
+
+| Module | Scope |
+|---|---|
 | Asset Selector | subject-type routing, ranking, dedup |
 | Asset Prep worker | download, transcode, cache |
+| Visual memory | dedup rates measured, reuse registry |
 
 Exit criteria: asset collection for a full production completes within budget, dedup rates measured, visual memory enforced.
 
-## Phase 6: Editing Intelligence (hardest phase)
+## Phase 7: Editing Intelligence (hardest phase)
 
 | Module | Scope |
 |---|---|
@@ -94,7 +117,7 @@ Exit criteria: asset collection for a full production completes within budget, d
 
 Exit criteria: a draft-preview render exists with planned timeline, audio, and graphics, and passes a first quality review above threshold.
 
-## Phase 7: Renderer
+## Phase 8: Renderer
 
 | Module | Scope |
 |---|---|
@@ -105,7 +128,7 @@ Exit criteria: a draft-preview render exists with planned timeline, audio, and g
 
 Exit criteria: 10-minute video renders end to end under 25 minutes on commodity hardware.
 
-## Phase 8: Quality Control
+## Phase 9: Quality Control
 
 | Module | Scope |
 |---|---|
@@ -117,7 +140,7 @@ Exit criteria: 10-minute video renders end to end under 25 minutes on commodity 
 
 Exit criteria: first-pass pass rate at or above 85%, revisions demonstrably improve next pass.
 
-## Phase 9: Publishing
+## Phase 10: Publishing
 
 | Module | Scope |
 |---|---|
@@ -128,7 +151,7 @@ Exit criteria: first-pass pass rate at or above 85%, revisions demonstrably impr
 
 Exit criteria: one production publishes to multiple platforms from a single render.
 
-## Phase 10: SaaS
+## Phase 11: SaaS
 
 | Module | Scope |
 |---|---|

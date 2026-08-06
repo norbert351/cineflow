@@ -31,12 +31,67 @@ export function researchOutput(): Record<string, unknown> {
 export function scriptOutput(): Record<string, unknown> {
   return {
     schemaVersion: '1.0.0',
-    title: 'Deep Currents',
+    topic: 'deep ocean trenches',
+    title: 'Deep Currents: What Lies Beneath',
+    alternativeTitles: ['The Dark Ocean'],
+    selectedHook: {
+      id: 'hook-question',
+      type: 'question',
+      text: 'What lies beneath the deep ocean?',
+      curiosity: 0.9,
+      novelty: 0.7,
+      retention: 0.8,
+      audienceFit: 0.8,
+      overall: 0.82,
+      sourceIds: ['claim-fact-0'],
+    },
+    hook: 'What lies beneath the deep ocean?',
+    estimatedDurationSec: 660,
     wordCount: 1200,
-    hook: { question: 'what lies beneath?', promise: 'you will find out' },
-    sections: [
-      { id: 's1', purpose: 'hook', narration: 'n', claimRefs: [], retentionEvents: [], estimatedDurationSec: 30 },
+    readingTimeSec: 480,
+    narration: [
+      {
+        chapterId: 'chapter-1',
+        title: 'Origins',
+        paragraphs: [
+          {
+            text: 'The deep ocean trenches hold some of the most extreme environments on Earth.',
+            sourceIds: ['claim-fact-0'],
+            visualCues: ['trench floor'],
+          },
+        ],
+      },
     ],
+    chapterBreakdown: [
+      {
+        id: 'chapter-1',
+        title: 'Origins',
+        goal: 'hook the viewer',
+        keyFacts: ['claim-fact-0'],
+        visualOpportunities: ['trench floor'],
+        narrationGoal: 'open with a strong question',
+        emotionalObjective: 'curiosity',
+        expectedDurationSec: 300,
+        transition: 'From there we go deeper.',
+      },
+    ],
+    storyBeats: [
+      {
+        id: 'beat-1',
+        type: 'opening',
+        label: 'Opening',
+        intent: 'grab attention',
+        sourceIds: ['claim-fact-0'],
+      },
+    ],
+    visualCues: ['trench floor'],
+    citationReferences: ['source-1'],
+    transitionNotes: ['From there we go deeper.'],
+    musicSuggestions: ['ambient strings'],
+    emotionalCurve: [{ label: 'curiosity', intensity: 0.8 }],
+    seoKeywords: ['deep ocean', 'trenches'],
+    thumbnailIdeas: ['trench floor at dawn'],
+    confidence: 0.78,
   };
 }
 

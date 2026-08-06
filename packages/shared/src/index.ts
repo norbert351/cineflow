@@ -19,3 +19,4 @@ export * from './contracts/publish.js';
 export * from './contracts/render-manifest.js';
 export * from './contracts/provider.js';
 export * from './contracts/research-platform.js';
+export * from './contracts/script-platform.js';
