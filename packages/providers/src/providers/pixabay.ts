@@ -39,10 +39,13 @@ export class PixabayProvider extends ProviderBase implements StockMediaProvider 
 
   async search(request: MediaSearchRequest): Promise<MediaItem[]> {
     return this.run(async (signal) => {
+      // Pixabay rejects per_page below 3 with HTTP 400; clamp so small
+      // limits from the research layer never fail the request
+      const perPage = Math.max(3, request.limit ?? 15);
       const params = new URLSearchParams({
         key: this.apiKey,
         q: request.query,
-        per_page: String(request.limit ?? 15),
+        per_page: String(perPage),
         ...(request.kind === 'video' ? { video_type: 'film' } : {}),
       });
       const response = await this.fetchImpl(`https://pixabay.com/api/?${params}`, { signal });
