@@ -125,15 +125,24 @@ Exit criteria: a ScenePlan validates against the stage contract and every
 downstream visual system consumes it without redesigning scene structure.
 See docs/15.
 
-## Phase 8: Asset Intelligence
+## Phase 8: Visual Intelligence (this phase)
 
 | Module | Scope |
 |---|---|
-| Asset Selector | subject-type routing, ranking, dedup |
-| Asset Prep worker | download, transcode, cache |
-| Visual memory | dedup rates measured, reuse registry |
+| packages/visual | Visual Director: per-scene visual reasoning, camera intent, style, motion, queries |
+| packages/assets | Asset Selector: search tree, assembly, review loop, VisualPlan |
+| packages/media-ranking | ten-axis scoring, exact and near dedupe |
+| packages/media-generation | AI generation policy, prompts, cost estimates |
+| packages/licensing | license validation and commercial gate |
+| packages/shot-selection | selected assets, alternatives, fallbacks, coverage |
+| packages/visual-review | 10-metric evaluation, targeted revision |
+| packages/media-cache | cache-first search over the media namespace |
 
-Exit criteria: asset collection for a full production completes within budget, dedup rates measured, visual memory enforced.
+Exit criteria: every scene has a validated visual strategy, every asset has
+a quality score, every AI generation has a documented justification, no
+downstream package chooses media independently, and the VisualPlan is the
+single source of truth for the Timeline Builder and the Editing Director.
+See docs/16.
 
 ## Phase 9: Editing Intelligence (hardest phase)
 

@@ -1,63 +1,36 @@
 import { z } from 'zod';
 import { channelConfigSchema } from './channel-config.js';
+import { creativeDirectionOutputSchema } from './creative-direction.js';
+import { researchReportSchema } from './research-platform.js';
 import { scenePlanningOutputSchema } from './scene-planning.js';
+import { scriptOutputSchema } from './script.js';
 import { visualDirectionOutputSchema } from './visual-direction.js';
+import { visualPlanSchema } from './visual-platform.js';
 
+/**
+ * Asset collection stage. Input is the channel config, the research and
+ * script reports, the CreativeBlueprint, the ScenePlan, and the validated
+ * VisualDirection. Output is the complete VisualPlan, the only source of
+ * truth for every downstream package: per scene it carries the selected
+ * assets, alternatives, ten-axis scores, license metadata, generation
+ * decisions, camera intent, visual style, motion notes, duration,
+ * transitions, graphic opportunities, and fallbacks. The asset selector
+ * decides WHICH assets satisfy each scene and WHEN AI generation is
+ * preferable, never how the video is edited or rendered.
+ */
 export const assetCollectionInputSchema = z
   .object({
     channel: channelConfigSchema,
+    research: researchReportSchema,
+    script: scriptOutputSchema,
+    creativeDirection: creativeDirectionOutputSchema,
     scenePlan: scenePlanningOutputSchema,
     visualDirection: visualDirectionOutputSchema,
   })
   .strict();
 
-export const assetKindSchema = z.enum([
-  'stock_video',
-  'stock_image',
-  'ai_image',
-  'music',
-  'sfx',
-  'voiceover',
-  'graphic',
-  'thumbnail',
-]);
-
-export const assetSelectionSchema = z
-  .object({
-    sceneId: z.string().min(1),
-    kind: assetKindSchema,
-    provider: z.string().min(1),
-    assetId: z.string().min(1),
-    url: z.string().url(),
-    thumbnailUrl: z.string().url().optional(),
-    width: z.number().int().positive().optional(),
-    height: z.number().int().positive().optional(),
-    durationMs: z.number().int().nonnegative().optional(),
-    license: z.enum(['free', 'standard', 'enhanced']),
-    costUsd: z.number().nonnegative().default(0),
-    score: z.number().min(0).max(10),
-    query: z.string().min(1),
-    rationale: z.string().min(1),
-  })
-  .strict();
-
-export const rejectedAssetSchema = z
-  .object({
-    query: z.string().min(1),
-    reason: z.string().min(1),
-  })
-  .strict();
-
-export const assetSelectionOutputSchema = z
-  .object({
-    schemaVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
-    selections: z.array(assetSelectionSchema).min(1),
-    rejected: z.array(rejectedAssetSchema).default([]),
-    costEstimateUsd: z.number().nonnegative().default(0),
-  })
-  .strict();
+/** Asset collection output contract. The rich VisualPlan is the single output shape. */
+export const assetSelectionOutputSchema = visualPlanSchema;
 
 export type AssetCollectionInput = z.infer<typeof assetCollectionInputSchema>;
 export type AssetSelectionOutput = z.infer<typeof assetSelectionOutputSchema>;
-export type AssetSelection = z.infer<typeof assetSelectionSchema>;
-export type AssetKind = z.infer<typeof assetKindSchema>;

@@ -1,15 +1,11 @@
 import { z } from 'zod';
 import { assetSelectionOutputSchema } from './asset-selection.js';
 import { channelConfigSchema } from './channel-config.js';
-import { scenePlanningOutputSchema } from './scene-planning.js';
-import { visualDirectionOutputSchema } from './visual-direction.js';
 
 export const timelinePlanningInputSchema = z
   .object({
     channel: channelConfigSchema,
-    scenePlan: scenePlanningOutputSchema,
-    visualDirection: visualDirectionOutputSchema,
-    assetSelection: assetSelectionOutputSchema,
+    visualPlan: assetSelectionOutputSchema,
   })
   .strict();
 
