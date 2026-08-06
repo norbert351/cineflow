@@ -37,6 +37,7 @@ const envSchema = z
     FAL_KEY: z.string().optional(),
     FIRECRAWL_API_KEY: z.string().optional(),
     FIRECRAWL_BASE_URL: z.string().url().optional(),
+    SEARXNG_BASE_URL: z.string().url().optional(),
     ELEVENLABS_API_KEY: z.string().optional(),
     GOOGLE_TTS_API_KEY: z.string().optional(),
     ZAPSPLAT_API_KEY: z.string().optional(),

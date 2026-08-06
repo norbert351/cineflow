@@ -22,6 +22,7 @@ export const PROVIDER_IDS = [
   'agentrouter',
   // web research
   'firecrawl',
+  'searxng',
   // voice
   'google-tts',
   'openai-tts',

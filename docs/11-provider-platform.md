@@ -51,7 +51,7 @@ content_policy, invalid_response) surface immediately.
 | LLM | gemini, openai, claude, openrouter |
 | Stock media | pexels, pixabay, unsplash |
 | AI generation | fal |
-| Web research | firecrawl |
+| Web research | firecrawl, searxng |
 | Voice | google-tts, openai-tts, elevenlabs |
 | Music | pixabay-music, zapsplat |
 | Sound effects | pixabay, zapsplat |
@@ -85,8 +85,8 @@ result. A tool may combine several providers with fallback.
 | generate-image | fal |
 | search-music | pixabay-music, zapsplat |
 | search-sound-effects | pixabay, zapsplat |
-| search-web | firecrawl |
-| scrape-web | firecrawl |
+| search-web | firecrawl, searxng |
+| scrape-web | firecrawl (searxng is search-only) |
 | download-asset | storage via packages/media |
 | upload-asset | storage |
 | rank-assets | none, pure ranking |

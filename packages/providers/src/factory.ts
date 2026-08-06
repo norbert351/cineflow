@@ -17,6 +17,7 @@ import { PexelsProvider } from './providers/pexels.js';
 import { PixabayMusicProvider } from './providers/pixabay-music.js';
 import { PixabayProvider } from './providers/pixabay.js';
 import { RemotionProvider } from './providers/remotion.js';
+import { SearxngProvider } from './providers/searxng.js';
 import { StorageProvider } from './providers/storage.js';
 import { UnsplashProvider } from './providers/unsplash.js';
 import { ZapSplatProvider } from './providers/zapsplat.js';
@@ -83,6 +84,9 @@ export function buildRegistry(env: EnvConfig, options: ProviderOptions = {}): Pr
         options,
       ),
     );
+  }
+  if (env.SEARXNG_BASE_URL) {
+    registry.register(new SearxngProvider({ baseUrl: env.SEARXNG_BASE_URL }, options));
   }
   // Voice
   if (env.GOOGLE_TTS_API_KEY) {

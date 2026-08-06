@@ -22,4 +22,5 @@ export * from './providers/ffmpeg.js';
 export * from './providers/remotion.js';
 export * from './providers/hyperframes.js';
 export * from './providers/firecrawl.js';
+export * from './providers/searxng.js';
 export * from './providers/storage.js';

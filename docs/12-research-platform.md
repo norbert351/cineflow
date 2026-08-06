@@ -54,7 +54,7 @@ yields divergent, richer sources than a single search.
 
 `packages/search` wraps the Phase 3 web-research capability. The research
 system never depends on one engine: any provider registered with the
-`web-research` capability (firecrawl today) is wrapped in a
+`web-research` capability (firecrawl and searxng today) is wrapped in a
 `ProviderSearchAdapter`. A failed provider never fails a pass.
 
 ## Content extraction
