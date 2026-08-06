@@ -47,6 +47,19 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
 
+  packages/camera:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
   packages/chapters:
     dependencies:
       '@cineflow/shared':
@@ -85,6 +98,19 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
 
+  packages/composition:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
   packages/config:
     dependencies:
       '@cineflow/shared':
@@ -100,6 +126,19 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/continuity:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
@@ -488,6 +527,56 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
 
+  packages/scene-review:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/scenes:
+    dependencies:
+      '@cineflow/camera':
+        specifier: workspace:*
+        version: link:../camera
+      '@cineflow/composition':
+        specifier: workspace:*
+        version: link:../composition
+      '@cineflow/continuity':
+        specifier: workspace:*
+        version: link:../continuity
+      '@cineflow/scene-review':
+        specifier: workspace:*
+        version: link:../scene-review
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@cineflow/storyboard':
+        specifier: workspace:*
+        version: link:../storyboard
+      '@cineflow/timing':
+        specifier: workspace:*
+        version: link:../timing
+      '@cineflow/transitions':
+        specifier: workspace:*
+        version: link:../transitions
+    devDependencies:
+      '@cineflow/director':
+        specifier: workspace:*
+        version: link:../director
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
   packages/script:
     dependencies:
       '@cineflow/chapters':
@@ -601,6 +690,19 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
 
+  packages/storyboard:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
   packages/style:
     dependencies:
       '@cineflow/shared':
@@ -628,6 +730,19 @@ importers:
       '@cineflow/pacing':
         specifier: workspace:*
         version: link:../pacing
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/timing:
+    dependencies:
       '@cineflow/shared':
         specifier: workspace:*
         version: link:../shared
@@ -685,6 +800,19 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/transitions:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))

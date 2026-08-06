@@ -148,23 +148,73 @@ Validation: hook fields present, sections contiguous, claimRefs resolve to resea
 
 ## 6. Scene Planning Output (scene-planning-output.v1)
 
+The scene planning output is the complete ScenePlan, validated by
+`scenePlanSchema`: scenes, storyboard, continuity report, timing points,
+total duration, and scene confidence.
+
 ```json
 {
   "schemaVersion": "1.0.0",
+  "scriptId": "deep-ocean-trenches",
   "scenes": [
     {
-      "id": "scene_01",
-      "narrationRef": "s1",
-      "title": "Descent into darkness",
-      "emotion": "awe",
-      "visualObjective": "Viewer should feel the depth and the absence of light",
-      "queries": ["deep ocean descent dark blue", "submarine lights sinking"],
-      "visualType": "stock_video",
-      "estimatedDurationSec": 28,
-      "ambience": "underwater rumble",
-      "transitionNotes": "fade in from black, cut to close-up"
+      "id": "scene-1",
+      "narrationRef": "chapter-1:para-0",
+      "startTimeSec": 0,
+      "endTimeSec": 12,
+      "estimatedDurationSec": 12,
+      "narrativePurpose": "establish the subject and the stakes",
+      "viewerObjective": "form a mental picture of the subject",
+      "emotion": "curiosity",
+      "energy": 0.6,
+      "revealStage": "setup",
+      "visualGoal": "show the trench in context",
+      "primarySubject": "the trench",
+      "secondarySubject": "",
+      "action": "slow pan over the subject",
+      "location": "the deep ocean",
+      "historicalPeriod": "",
+      "timeOfDay": "unknown",
+      "requiredVisualType": "stock-video",
+      "visualComplexity": 0.5,
+      "expectedMotion": "smooth pan",
+      "cameraLanguage": "wide-shot",
+      "transitionStyle": "hard-cut",
+      "soundPriority": "medium",
+      "musicIntensity": 0.5,
+      "silenceOpportunity": false,
+      "graphicOpportunity": true,
+      "expectedVisualDensity": 0.5,
+      "sceneConfidence": 0.8,
+      "composition": {
+        "subjectPlacement": "center",
+        "negativeSpace": 0.6,
+        "focusDirection": "screen-right",
+        "depth": 0.8,
+        "foreground": "framing arch",
+        "background": "the deep ocean",
+        "visualHierarchy": "environment leads, subject anchored center"
+      }
     }
-  ]
+  ],
+  "storyboard": [
+    {
+      "sceneId": "scene-1",
+      "purpose": "establish the subject and the stakes",
+      "visualDescription": "show the trench in context",
+      "cameraDirection": "wide shot, smooth pan",
+      "motionIntent": "slow pan over the subject",
+      "transition": "hard-cut",
+      "timing": "12s steady",
+      "expectedAssets": ["stock video of the trench"],
+      "graphicPlaceholders": ["location label"],
+      "audioNotes": "balanced, music at 50%"
+    }
+  ],
+  "continuity": { "violations": [], "passed": true },
+  "timing": [{ "sceneId": "scene-1", "durationSec": 12, "attentionCurve": "hold" }],
+  "totalDurationSec": 12,
+  "sceneConfidence": 0.8
 }
 ```
 

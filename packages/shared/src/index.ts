@@ -21,3 +21,4 @@ export * from './contracts/provider.js';
 export * from './contracts/research-platform.js';
 export * from './contracts/script-platform.js';
 export * from './contracts/creative-platform.js';
+export * from './contracts/scene-platform.js';

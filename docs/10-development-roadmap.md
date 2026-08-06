@@ -76,7 +76,7 @@ tests mock every provider, zero internet. Committed as `a5d224c`.
 Exit criteria: a production reaches a validated ResearchReport that every
 downstream agent consumes. Committed as `fc566fa`. See docs/12.
 
-## Phase 5: Script Intelligence (this phase)
+## Phase 5: Script Intelligence (committed)
 
 | Module | Scope |
 |---|---|
@@ -91,9 +91,41 @@ downstream agent consumes. Committed as `fc566fa`. See docs/12.
 
 Exit criteria: script passes traceability checks, review gates and the
 revision loop bound by the channel quality gate, first-pass rate measured.
-See docs/13.
+Committed as `33da700`. See docs/13.
 
-## Phase 6: Asset Intelligence
+## Phase 6: Creative Director (committed)
+
+| Module | Scope |
+|---|---|
+| packages/director | orchestrator, CreativeBlueprint |
+| packages/emotion | emotion, energy, intensity, viewer expectation per chapter |
+| packages/pacing | pacing mode, energy, density per chapter |
+| packages/retention | drop-off prediction, risk flags |
+| packages/timeline | pre-scene durations, visual density, music intensity |
+| packages/creative-review | 7-metric evaluator, weak chapter prediction |
+| packages/revision | bounded revision loop, weakest dimension targeting |
+
+Exit criteria: a production reaches a validated CreativeBlueprint that every
+visual stage consumes. Committed as `6e95323`. See docs/14.
+
+## Phase 7: Scene Planning (this phase)
+
+| Module | Scope |
+|---|---|
+| packages/scenes | narration to visual beats, orchestrator, ScenePlan |
+| packages/camera | 17 camera languages, intent only |
+| packages/transitions | 11 transition styles, story driven |
+| packages/composition | placement, depth, hierarchy per scene |
+| packages/timing | duration from narration rhythm and attention |
+| packages/continuity | 7-axis violation detection |
+| packages/storyboard | structured storyboard per scene |
+| packages/scene-review | 9-metric evaluator, targeted revision |
+
+Exit criteria: a ScenePlan validates against the stage contract and every
+downstream visual system consumes it without redesigning scene structure.
+See docs/15.
+
+## Phase 8: Asset Intelligence
 
 | Module | Scope |
 |---|---|
@@ -103,7 +135,7 @@ See docs/13.
 
 Exit criteria: asset collection for a full production completes within budget, dedup rates measured, visual memory enforced.
 
-## Phase 7: Editing Intelligence (hardest phase)
+## Phase 9: Editing Intelligence (hardest phase)
 
 | Module | Scope |
 |---|---|
@@ -117,7 +149,7 @@ Exit criteria: asset collection for a full production completes within budget, d
 
 Exit criteria: a draft-preview render exists with planned timeline, audio, and graphics, and passes a first quality review above threshold.
 
-## Phase 8: Renderer
+## Phase 10: Renderer
 
 | Module | Scope |
 |---|---|
@@ -128,7 +160,7 @@ Exit criteria: a draft-preview render exists with planned timeline, audio, and g
 
 Exit criteria: 10-minute video renders end to end under 25 minutes on commodity hardware.
 
-## Phase 9: Quality Control
+## Phase 11: Quality Control
 
 | Module | Scope |
 |---|---|
@@ -140,7 +172,7 @@ Exit criteria: 10-minute video renders end to end under 25 minutes on commodity 
 
 Exit criteria: first-pass pass rate at or above 85%, revisions demonstrably improve next pass.
 
-## Phase 10: Publishing
+## Phase 12: Publishing
 
 | Module | Scope |
 |---|---|
@@ -151,7 +183,7 @@ Exit criteria: first-pass pass rate at or above 85%, revisions demonstrably impr
 
 Exit criteria: one production publishes to multiple platforms from a single render.
 
-## Phase 11: SaaS
+## Phase 13: SaaS
 
 | Module | Scope |
 |---|---|
@@ -169,6 +201,6 @@ Exit criteria: third party ships a working agent without code changes to the cor
 | Note | Detail |
 |---|---|
 | Quality gates run from Phase 3 | review scaffolding lands early so metrics exist before optimization |
-| Draft renders from Phase 6 | final rendering optimization is Phase 7, but draft-preview renders are needed for review earlier |
+| Draft renders from Phase 6 | final rendering optimization is Phase 9, but draft-preview renders are needed for review earlier |
 | Provider adapters are thin | integration work is deliberately spread so no phase blocks on one provider |
 | Every agent lands with its schema pair and tests | no agent ships without validation, failure taxonomy, and evaluation metrics |
