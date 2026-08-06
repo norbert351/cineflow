@@ -1,6 +1,7 @@
 import type { EnvConfig } from '@cineflow/config';
 import { LocalStorageDriver, R2StorageDriver, S3StorageDriver } from '@cineflow/storage';
 import { ProviderRegistry } from './registry.js';
+import { AgentRouterProvider } from './providers/agentrouter.js';
 import { ClaudeProvider } from './providers/claude.js';
 import { ElevenLabsProvider } from './providers/elevenlabs.js';
 import { FalProvider } from './providers/fal.js';
@@ -42,6 +43,20 @@ export function buildRegistry(env: EnvConfig, options: ProviderOptions = {}): Pr
   if (env.OPENROUTER_API_KEY) {
     registry.register(new OpenRouterProvider({ apiKey: env.OPENROUTER_API_KEY }, options));
   }
+  // AgentRouter: OpenAI-compatible gateway (agentrouter.org), one key for
+  // Claude, GPT, DeepSeek and more. Same protocol as Codex and Claude Code.
+  if (env.AGENTROUTER_API_KEY) {
+    registry.register(
+      new AgentRouterProvider(
+        {
+          apiKey: env.AGENTROUTER_API_KEY,
+          baseUrl: env.AGENTROUTER_BASE_URL,
+          defaultModel: env.AGENTROUTER_DEFAULT_MODEL,
+        },
+        options,
+      ),
+    );
+  }
   // Stock media
   if (env.PEXELS_API_KEY) {
     registry.register(new PexelsProvider({ apiKey: env.PEXELS_API_KEY }, options));
@@ -57,9 +72,17 @@ export function buildRegistry(env: EnvConfig, options: ProviderOptions = {}): Pr
   if (env.FAL_KEY) {
     registry.register(new FalProvider({ apiKey: env.FAL_KEY }, options));
   }
-  // Web research
-  if (env.FIRECRAWL_API_KEY) {
-    registry.register(new FirecrawlProvider({ apiKey: env.FIRECRAWL_API_KEY }, options));
+  // Web research (cloud needs a key; self-hosted needs only a base URL)
+  if (env.FIRECRAWL_API_KEY || env.FIRECRAWL_BASE_URL) {
+    registry.register(
+      new FirecrawlProvider(
+        {
+          apiKey: env.FIRECRAWL_API_KEY,
+          baseUrl: env.FIRECRAWL_BASE_URL,
+        },
+        options,
+      ),
+    );
   }
   // Voice
   if (env.GOOGLE_TTS_API_KEY) {

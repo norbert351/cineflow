@@ -5,7 +5,8 @@ import type { WebResearchProvider, WebScrapeRequest, WebSearchRequest } from '..
 import type { ProviderOptions } from '../types.js';
 
 export interface FirecrawlConfig {
-  apiKey: string;
+  /** Optional for self-hosted instances; required for api.firecrawl.dev. */
+  apiKey?: string;
   baseUrl?: string;
 }
 
@@ -39,7 +40,7 @@ export class FirecrawlProvider extends ProviderBase implements WebResearchProvid
   readonly id = 'firecrawl' as const;
   readonly capabilities = ['web-research'] as const;
 
-  private readonly apiKey: string;
+  private readonly apiKey?: string;
   private readonly baseUrl: string;
 
   constructor(config: FirecrawlConfig, options: ProviderOptions = {}) {
@@ -48,14 +49,20 @@ export class FirecrawlProvider extends ProviderBase implements WebResearchProvid
     this.baseUrl = config.baseUrl ?? 'https://api.firecrawl.dev/v2';
   }
 
+  private authHeaders(): Record<string, string> {
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    // self-hosted instances run without auth; only send the key when set
+    if (this.apiKey) {
+      headers.authorization = `Bearer ${this.apiKey}`;
+    }
+    return headers;
+  }
+
   async search(request: WebSearchRequest): Promise<WebSource[]> {
     return this.run(async (signal) => {
       const response = await this.fetchImpl(`${this.baseUrl}/search`, {
         method: 'POST',
-        headers: {
-          authorization: `Bearer ${this.apiKey}`,
-          'content-type': 'application/json',
-        },
+        headers: this.authHeaders(),
         body: JSON.stringify({ query: request.query, limit: request.limit ?? 5, ...(request.engine ? { engine: request.engine } : {}) }),
         signal,
       });
@@ -80,10 +87,7 @@ export class FirecrawlProvider extends ProviderBase implements WebResearchProvid
     return this.run(async (signal) => {
       const response = await this.fetchImpl(`${this.baseUrl}/scrape`, {
         method: 'POST',
-        headers: {
-          authorization: `Bearer ${this.apiKey}`,
-          'content-type': 'application/json',
-        },
+        headers: this.authHeaders(),
         body: JSON.stringify({ url: request.url, formats: ['markdown'] }),
         signal,
       });

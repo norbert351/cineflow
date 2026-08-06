@@ -18,6 +18,8 @@ export const PROVIDER_IDS = [
   'unsplash',
   // AI generation
   'fal',
+  // LLM routing
+  'agentrouter',
   // web research
   'firecrawl',
   // voice
