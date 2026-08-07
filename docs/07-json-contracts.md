@@ -469,7 +469,10 @@ Validation: revise verdict carries targetStages and requiredChanges, pass requir
 
 ## 16. Render Manifest (render-manifest.v1)
 
-The deterministic executor output. The render engine reads only this.
+Legacy Phase 6 contract, retained for backward compatibility and aliased as
+`legacyRenderManifestSchema`. Superseded by the render-output.v1 RenderPlan
+input / RenderManifest output flow described in section 18 and
+`docs/19-rendering-engine.md`.
 
 ```json
 {
@@ -518,7 +521,51 @@ decision a renderer needs and nothing that requires interpretation.
 }
 ```
 
-## 18. Contract Rules
+## 18. Render Output (render-output.v1)
+
+The validated RenderManifest produced by every render. Contains the artifact
+metadata (path, size, duration, resolution, fps, codec, audio info), the
+provider and renderer versions, render duration, validation results
+(per-check outcomes, SHA-256 checksum, black/corrupted frame counts), and
+the reproducibility block (editPlanHash, renderPlanHash, asset hashes,
+configuration hash, timestamp).
+
+```json
+{
+  "schemaVersion": "1.0.0",
+  "renderPlanId": "render-plan-1",
+  "editPlanId": "edit-timeline-1-v1",
+  "artifact": {
+    "path": "/renders/final.mp4",
+    "sizeBytes": 1048576,
+    "durationMs": 62000,
+    "resolution": { "width": 1920, "height": 1080 },
+    "fps": 30,
+    "videoCodec": "h264",
+    "audioStreams": [{ "codec": "aac", "channels": 2, "sampleRate": 48000 }],
+    "hasAudio": true
+  },
+  "provider": { "id": "ffmpeg", "version": "6.1.1", "ffmpegVersion": "6.1.1" },
+  "render": { "version": "11.0.0", "durationMs": 142000, "startedAt": "...", "finishedAt": "..." },
+  "validation": {
+    "passed": true,
+    "checks": [{ "name": "duration", "passed": true, "detail": "expected=62000ms actual=62010ms" }],
+    "checksums": { "sha256": "..." },
+    "blackFrames": 0,
+    "corruptedFrames": 0,
+    "clippedSamples": 0
+  },
+  "reproducibility": {
+    "editPlanHash": "...",
+    "renderPlanHash": "...",
+    "assetHashes": { "a1": "..." },
+    "configurationHash": "...",
+    "timestamp": "..."
+  }
+}
+```
+
+## 19. Contract Rules
 
 | Rule | Detail |
 |---|---|

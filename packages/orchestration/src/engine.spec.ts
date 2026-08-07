@@ -580,8 +580,9 @@ describe('longform end to end', () => {
     const publish = snapshot.stages['publish']!;
     expect(publish.output?.contract).toBe('publish-output.v1');
     expect(publish.output?.payload).toMatchObject({ platform: 'youtube' });
-    // the render/export executor outputs were opaque records (schema ships in phase 7)
+    // the render stage output is a validated RenderManifest (render-output.v1)
     expect(snapshot.stages['render']!.output?.contract).toBe('render-output.v1');
+    expect(snapshot.stages['render']!.output?.payload).toMatchObject({ renderPlanId: 'render-plan-fixture' });
     // no YouTube-specific logic in the engine: the same run uses canonical stages
     const events = bus.ofType('StageCompleted');
     expect(events).toHaveLength(16);

@@ -1,34 +1,59 @@
+import { readFileSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { ProviderBase } from '../base.js';
-import { failure } from '../errors.js';
 import type { RenderProvider, RenderRequest, RenderResult } from '../families.js';
 import type { ProviderOptions } from '../types.js';
+import { renderRenderPlan } from '@cineflow/renderer';
+import { renderPlanSchema } from '@cineflow/shared';
+
 /**
- * Remotion render provider. Deterministic executor: bundles a composition
- * and renders frames via the Remotion renderer. Thin wrapper; the actual
- * render pipeline (packages/rendering) owns presets.
+ * Real Remotion provider (Phase 11). Reads the RenderPlan and executes the
+ * deterministic render pipeline with the Remotion compositor: it generates a
+ * composition from the plan, bundles it, renders it, and validates it.
  */
 export class RemotionProvider extends ProviderBase implements RenderProvider {
   readonly id = 'remotion' as const;
   readonly capabilities = ['render'] as const;
 
   constructor(
-    private readonly entryPoint: string,
+    private readonly apiKey = '',
     options: ProviderOptions = {},
   ) {
     super({ ...options, maxAttempts: 1 });
   }
 
-  async render(_request: RenderRequest): Promise<RenderResult> {
+  async render(request: RenderRequest): Promise<RenderResult> {
     return this.run(async () => {
-      // Deferred to packages/rendering in Phase 7. The provider contract is
-      // stable now so the executor can be swapped without touching callers.
-      throw failure(
-        this.id,
-        'not_implemented',
-        'remotion rendering lands with packages/rendering in Phase 7',
-        false,
-        'use the ffmpeg provider or wait for Phase 7',
-      );
+      void this.apiKey;
+      const plan = renderPlanSchema.parse(JSON.parse(readFileSync(request.manifestPath, 'utf8')));
+      const assets: Record<string, string> = {};
+      const audioAssets: Record<string, string> = {};
+      for (const track of plan.videoTracks) {
+        if (track.assetRef && track.sourcePath) assets[track.assetRef] = track.sourcePath;
+      }
+      for (const track of plan.audioTracks) {
+        if (track.assetRef && track.sourcePath) audioAssets[track.assetRef] = track.sourcePath;
+      }
+      const manifest = await renderRenderPlan({
+        plan,
+        assets,
+        audioAssets,
+        config: {
+          aspectRatio: plan.project.aspectRatio,
+          fps: plan.project.fps as 24 | 25 | 30 | 60,
+          format: plan.output.format,
+          videoCodec: plan.output.videoCodec,
+          audioCodec: plan.output.audioCodec,
+          crf: plan.output.quality?.crf ?? 20,
+          preset: plan.output.quality?.preset ?? 'veryfast',
+          providerVersion: plan.versions.providerVersion,
+        },
+        provider: 'remotion',
+        workDir: join(dirname(request.outputPath), 'work'),
+        outputPath: request.outputPath,
+      });
+      const stats = statSync(manifest.artifact.path);
+      return { outputPath: manifest.artifact.path, durationMs: manifest.artifact.durationMs, sizeBytes: stats.size };
     });
   }
 }

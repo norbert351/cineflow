@@ -1,0 +1,99 @@
+{
+  "schemaVersion": "1.0.0",
+  "renderPlanId": "render-plan-edit-fixture-v1",
+  "editPlanId": "edit-fixture-v1",
+  "timelineId": "timeline-fixture",
+  "artifact": {
+    "path": "/home/ubuntu/cineflow/packages/renderer/fixtures/fixture-render.mp4",
+    "sizeBytes": 66041,
+    "durationMs": 2000,
+    "resolution": {
+      "width": 1920,
+      "height": 1080
+    },
+    "fps": 24,
+    "videoCodec": "h264",
+    "audioStreams": [
+      {
+        "codec": "aac",
+        "channels": 2,
+        "sampleRate": 48000
+      }
+    ],
+    "hasAudio": true
+  },
+  "provider": {
+    "id": "ffmpeg",
+    "version": "6.1.1",
+    "ffmpegVersion": "6.1.1"
+  },
+  "render": {
+    "version": "11.0.0",
+    "durationMs": 0,
+    "startedAt": "2026-08-07T18:10:10.456Z",
+    "finishedAt": "2026-08-07T18:10:10.456Z"
+  },
+  "validation": {
+    "passed": true,
+    "checks": [
+      {
+        "name": "file-exists",
+        "passed": true,
+        "detail": "size=66041"
+      },
+      {
+        "name": "video-stream",
+        "passed": true,
+        "detail": "streams=1"
+      },
+      {
+        "name": "audio-stream",
+        "passed": true,
+        "detail": "streams=1"
+      },
+      {
+        "name": "duration",
+        "passed": true,
+        "detail": "expected=2000ms actual=2250ms tolerance=500ms"
+      },
+      {
+        "name": "resolution",
+        "passed": true,
+        "detail": "expected=1920x1080 actual=1920x1080"
+      },
+      {
+        "name": "frame-rate",
+        "passed": true,
+        "detail": "expected=24 actual=24.00"
+      },
+      {
+        "name": "codec",
+        "passed": true,
+        "detail": "h264"
+      },
+      {
+        "name": "checksum",
+        "passed": true,
+        "detail": "5cf9920bdd77a995"
+      }
+    ],
+    "checksums": {
+      "sha256": "5cf9920bdd77a995a4602c3017708b7fe01f433f0b8e5ef7323d408cf99235fc"
+    },
+    "blackFrames": 0,
+    "corruptedFrames": 0,
+    "clippedSamples": 0
+  },
+  "reproducibility": {
+    "editPlanHash": "9b26c03bfa6aad22b5786b90d4176c7bd5e0771d69a4ce2eb7e20705b9ac412b",
+    "renderPlanHash": "92884a74264b21d84faaef58a6baf4070108c705e5fa5a33ea9ba6ff122ad071",
+    "assetHashes": {
+      "vt-region-sc1": "c4a625e9879260593b3bd65ec0afdb82d361949f07e64a3c2c0f74eb986076f5",
+      "vt-region-sc2": "bae1c0c95bf97930c69cfc3481884a23f9fda20c416f69c3981fcbe568b28f54",
+      "vo-sc1": "0589e62827d4f020fa6dbef398d19068df657e94f2721948adb3021bf81692d3",
+      "music-m1": "bd67214d095d44a7386b96b931c6cb0fdc79a178b4e0273d5c562cfcb9eaf6d1"
+    },
+    "configurationHash": "4a52b6c20da81799af4f93fc925ada53fd3c4cbcee03e88787226a22d14e2333",
+    "timestamp": "2026-08-07T18:10:10.463Z"
+  }
+}

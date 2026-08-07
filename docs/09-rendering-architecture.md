@@ -95,7 +95,7 @@ template.json:
 {
   "schemaVersion": "1.0.0",
   "name": "documentary-16x9.v1",
-  "input": "render-manifest.v1",
+  "input": "edit-planning-output.v1",
   "output": { "width": 1920, "height": 1080, "fps": 30 },
   "supports": ["captions", "lower-thirds", "watermark", "ken-burns", "audio-ducking"]
 }

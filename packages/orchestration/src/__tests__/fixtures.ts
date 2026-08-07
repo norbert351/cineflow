@@ -548,7 +548,17 @@ export function longformHandlers(extra?: { firstVerdict?: Record<string, unknown
       // After a revision, pass on the next run.
       return ctx.stage === 'quality-review' && extra?.firstVerdict ? (ctx.revision > 0 ? passVerdict() : extra.firstVerdict) : call('quality-verdict.v1');
     },
-    render: () => opaqueRecord(),
+    render: () => ({
+      schemaVersion: '1.0.0',
+      renderPlanId: 'render-plan-fixture',
+      editPlanId: 'edit-fixture',
+      timelineId: 'timeline-1',
+      artifact: { path: '/tmp/fixture.mp4', sizeBytes: 1024, durationMs: 1000, resolution: { width: 1920, height: 1080 }, fps: 30, videoCodec: 'h264', audioStreams: [{ codec: 'aac', channels: 2, sampleRate: 48000 }], hasAudio: true },
+      provider: { id: 'ffmpeg', version: '6.1.1', ffmpegVersion: '6.1.1' },
+      render: { version: '11.0.0', durationMs: 1, startedAt: '2026-08-08T00:00:00.000Z', finishedAt: '2026-08-08T00:00:01.000Z' },
+      validation: { passed: true, checks: [{ name: 'file-exists', passed: true, detail: 'fixture' }], checksums: { sha256: 'a'.repeat(64) }, blackFrames: 0, corruptedFrames: 0, clippedSamples: 0 },
+      reproducibility: { editPlanHash: 'a'.repeat(64), renderPlanHash: 'b'.repeat(64), assetHashes: {}, configurationHash: 'c'.repeat(64), timestamp: '2026-08-08T00:00:01.000Z' },
+    }),
     export: () => opaqueRecord(),
     publish: () => call('publish-output.v1'),
   };

@@ -1,10 +1,11 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import { CineflowError, ErrorCode } from '../errors.js';
 import { assetSelectionOutputSchema } from './asset-selection.js';
 import { audioPlanningOutputSchema } from './audio-planning.js';
 import { channelConfigSchema } from './channel-config.js';
 import { creativeDirectionOutputSchema } from './creative-direction.js';
 import { editPlanSchema } from './edit-planning.js';
+import { renderManifestSchema as renderOutputSchema } from './render-planning.js';
 import { motionGraphicsOutputSchema } from './motion-graphics.js';
 import { publishOutputSchema } from './publish.js';
 import { qualityVerdictSchema } from './quality-verdict.js';
@@ -38,6 +39,7 @@ export const CONTRACT_SCHEMAS = {
   'quality-verdict.v1': qualityVerdictSchema,
   'publish-output.v1': publishOutputSchema,
   'render-manifest.v1': renderManifestSchema,
+  'render-output.v1': renderOutputSchema,
 } as const;
 
 export type ContractName = keyof typeof CONTRACT_SCHEMAS;

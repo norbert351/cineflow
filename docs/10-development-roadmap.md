@@ -182,16 +182,23 @@ and critical review issues prevent approval, and revisions target affected
 regions only. The renderer input contract is now `edit-planning-output.v1`.
 See docs/18.
 
-## Phase 11: Renderer
+## Phase 11: Deterministic Rendering Engine
 
-| Module | Scope |
+| Package | Scope |
 |---|---|
-| Remotion templates | documentary-16x9, short-9x16, podcast-clip |
-| FFmpeg pipeline | encode presets, audio mix, loudness |
-| Render workers | frame parallelism, checkpoint resume |
-| Export engine | thumbnail frames, R2 delivery |
+| `packages/render-plan` | EditPlan → RenderPlan compiler, canonical hashing |
+| `packages/renderer` | pipeline, render job state machine, progress, stage handler |
+| `packages/ffmpeg` | safe FFmpeg adapter (argv, progress, structured errors) |
+| `packages/remotion` | composition codegen from RenderPlan, bundling, rendering |
+| `packages/media-processing` | trim/scale/crop/frames/audio/convert + cache |
+| `packages/audio-renderer` | mix, ducking, fades, silence, normalization |
+| `packages/caption-renderer` | ASS generation from the approved caption plan |
+| `packages/graphics-renderer` | drawtext + SVG overlays from approved graphics |
+| `packages/render-validation` | ffprobe checks, black/corrupt frames, checksums |
 
-Exit criteria: 10-minute video renders end to end under 25 minutes on commodity hardware.
+The renderer executes only: missing assets fail the render, every render is
+validated, artifacts are reproducible (hash-recorded), and both FFmpeg and
+Remotion produce real fixture videos in CI. See `docs/19-rendering-engine.md`.
 
 ## Phase 12: Quality Control
 

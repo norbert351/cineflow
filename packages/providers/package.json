@@ -21,7 +21,8 @@
     "@cineflow/config": "workspace:*",
     "@cineflow/shared": "workspace:*",
     "@cineflow/storage": "workspace:*",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "@cineflow/renderer": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

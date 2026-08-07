@@ -21,10 +21,10 @@ describe('contract lockstep', () => {
     expect(hasContractSchema('render-manifest.v1')).toBe(true);
   });
 
-  it('render and export outputs are declared but schema-less until the renderer phase', () => {
+  it('render output carries the RenderManifest schema; export output is still schema-less', () => {
     expect(isKnownContract('render-output.v1')).toBe(true);
     expect(isKnownContract('export-output.v1')).toBe(true);
-    expect(hasContractSchema('render-output.v1')).toBe(false);
+    expect(hasContractSchema('render-output.v1')).toBe(true);
     expect(hasContractSchema('export-output.v1')).toBe(false);
   });
 
