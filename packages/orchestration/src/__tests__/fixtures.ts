@@ -317,11 +317,90 @@ export function assetSelectionOutput(): Record<string, unknown> {
 export function timelinePlanningOutput(): Record<string, unknown> {
   return {
     schemaVersion: '1.0.0',
-    fps: 30,
-    resolution: { width: 1920, height: 1080 },
-    items: [{ id: 'i1', sceneId: 'sc1', kind: 'video', layer: 0, startMs: 0, durationMs: 30000, assetId: 'a1' }],
-    retentionEvents: [],
-    durationSec: 30,
+    planId: 'timeline-prod-1',
+    scriptId: 'script-1',
+    sourceRefs: { scenePlan: '1.0.0', visualPlan: '1.0.0' },
+    metadata: {
+      fps: 30,
+      timecodeMode: 'non-drop-frame',
+      vfrAware: false,
+      timebase: 'milliseconds',
+      resolution: { width: 1920, height: 1080 },
+      aspectRatio: '16:9',
+      durationMs: 32000,
+    },
+    tracks: [
+      { id: 'video-1', kind: 'video', name: 'Video 1', index: 0, visible: true, locked: false, muted: false },
+      { id: 'voiceover-1', kind: 'voiceover', name: 'Voiceover 1', index: 1, visible: true, locked: false, muted: false },
+      { id: 'music-1', kind: 'music', name: 'Music 1', index: 2, visible: true, locked: false, muted: false },
+      { id: 'graphics-1', kind: 'graphics', name: 'Graphics 1', index: 3, visible: true, locked: false, muted: false },
+    ],
+    layers: [
+      { id: 'video-base', name: 'video-base', kind: 'video', trackId: 'video-1', startMs: 0, endMs: 32000, priority: 0, visible: true, opacity: 1, blendMode: 'normal', dependencies: [] },
+      { id: 'voiceover-layer', name: 'voiceover-layer', kind: 'voiceover', trackId: 'voiceover-1', startMs: 0, endMs: 32000, priority: 1, visible: true, opacity: 1, blendMode: 'normal', dependencies: [] },
+      { id: 'music-layer', name: 'music-layer', kind: 'music', trackId: 'music-1', startMs: 0, endMs: 32000, priority: 2, visible: true, opacity: 1, blendMode: 'normal', dependencies: [] },
+      { id: 'graphics-base', name: 'graphics-base', kind: 'graphics', trackId: 'graphics-1', startMs: 0, endMs: 32000, priority: 40, visible: true, opacity: 1, blendMode: 'normal', dependencies: [] },
+    ],
+    regions: [
+      { id: 'region-sc1', kind: 'scene', startMs: 800, endMs: 10800, sceneId: 'sc1', assetRefs: ['pexels:a1'], label: 'establish' },
+      { id: 'region-sc2', kind: 'scene', startMs: 10800, endMs: 20800, sceneId: 'sc2', assetRefs: ['pexels:a2'], label: 'reveal' },
+      { id: 'region-sc3', kind: 'scene', startMs: 20800, endMs: 30800, sceneId: 'sc3', assetRefs: ['pexels:a3'], label: 'resolve' },
+      { id: 'region-post', kind: 'post-roll', startMs: 30800, endMs: 32000, assetRefs: [], label: 'freeze last frame' },
+    ],
+    cuePoints: [
+      { id: 'sc1-lower-third-0', kind: 'lower-third', sceneId: 'sc1', atMs: 1400, durationMs: 4000, priority: 1, label: 'lower third: subject sc1' },
+    ],
+    transitions: [
+      { id: 'transition-sc1-to-sc2', fromSceneId: 'sc1', toSceneId: 'sc2', type: 'cross-dissolve', durationMs: 600, boundaryMs: 10800, overlapMs: 600 },
+      { id: 'transition-sc2-to-sc3', fromSceneId: 'sc2', toSceneId: 'sc3', type: 'hard-cut', durationMs: 0, boundaryMs: 20800, overlapMs: 0 },
+    ],
+    effects: [
+      { id: 'sc1-zoom-0', kind: 'zoom', sceneId: 'sc1', assetRef: 'pexels:a1', startMs: 800, endMs: 10800, params: { direction: 'in', zoom: 1.1 }, keyframes: [], priority: 1 },
+    ],
+    captions: {
+      enabled: true,
+      style: 'bottom-center',
+      maxCharsPerLine: 42,
+      entries: [
+        { id: 'caption-c1:s0', sentenceId: 'c1:s0', sceneId: 'sc1', groupId: 'sc1:g1', startMs: 800, endMs: 5000, text: 'The deep ocean hides many secrets.', lines: ['The deep ocean hides many secrets.'], highlightWords: ['secrets'], animationHint: 'fade', safeZone: 'bottom-center' },
+      ],
+    },
+    graphics: {
+      entries: [
+        { id: 'gfx-sc1-lower-third-0', kind: 'lower-third', sceneId: 'sc1', cueRef: 'sc1-lower-third-0', startMs: 1400, endMs: 5400, config: { text: 'The Deep', font: 'Merriweather', color: '#0a3d62', position: 'bottom-left', animation: 'slide' } },
+      ],
+    },
+    synchronization: {
+      narration: [
+        { sentenceId: 'c1:s0', chapterId: 'chapter-1', sceneId: 'sc1', text: 'The deep ocean hides many secrets.', startMs: 800, endMs: 5000, wpm: 150 },
+        { sentenceId: 'c1:s1', chapterId: 'chapter-1', sceneId: 'sc1', text: 'Light fades quickly.', startMs: 5100, endMs: 7000, wpm: 150 },
+        { sentenceId: 'c2:s0', chapterId: 'chapter-2', sceneId: 'sc2', text: 'Trenches carve the seafloor.', startMs: 10800, endMs: 15000, wpm: 150 },
+      ],
+      music: [
+        { id: 'sync-music-sc1', kind: 'music', sceneId: 'sc1', startMs: 800, endMs: 10800, ref: 'music-1', label: 'intensity 0.50' },
+        { id: 'sync-music-sc2', kind: 'music', sceneId: 'sc2', startMs: 10800, endMs: 20800, ref: 'music-1', label: 'intensity 0.50' },
+        { id: 'sync-music-sc3', kind: 'music', sceneId: 'sc3', startMs: 20800, endMs: 30800, ref: 'music-1', label: 'intensity 0.50' },
+      ],
+      sfx: [],
+      silence: [],
+      transitions: [],
+    },
+    validation: { passed: true, issues: [] },
+    confidence: {
+      overall: 0.9,
+      scores: {
+        synchronization: 0.9,
+        continuity: 0.9,
+        timelineEfficiency: 0.9,
+        captionTiming: 0.9,
+        graphicTiming: 0.9,
+        visualRhythm: 0.9,
+        audioRhythm: 0.9,
+        scenePacing: 0.9,
+        completeness: 0.9,
+      },
+      revision: 0,
+    },
   };
 }
 

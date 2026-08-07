@@ -144,19 +144,23 @@ downstream package chooses media independently, and the VisualPlan is the
 single source of truth for the Timeline Builder and the Editing Director.
 See docs/16.
 
-## Phase 9: Editing Intelligence (hardest phase)
+## Phase 9: Timeline Builder Platform
 
-| Module | Scope |
+| Package | Scope |
 |---|---|
-| Editing Director v2 | full camera language engine, pacing engine |
-| Audio Director | voice, music cues, ducking, loudness |
-| Motion Graphics Agent | captions, lower thirds, charts, watermark |
-| Transition Engine | deterministic transition library |
-| Retention Engine | retention event placement, risk flags |
-| Visual Continuity Engine | asset reuse registry, continuity checks |
-| Editing Executor | render-manifest assembly |
+| `packages/timeline` | frame accuracy (drop-frame/non-drop-frame SMPTE timecode, VFR awareness, aspect ratios, resolutions), TimelinePlan model, validated serialization, structural validation, `buildTimelinePlan` builder with bounded revision loop |
+| `packages/sequencing` | clip and scene order, transition boundaries, gap handling, hold and freeze frames, pre-roll and post-roll, timeline anchors |
+| `packages/synchronization` | narration sentence to exact timeline ranges, music, sound effects, silence, transition synchronization |
+| `packages/layers` | standard layer stack with start, end, priority, visibility, opacity, blend mode, track, dependencies |
+| `packages/cues` | map, chart, lower-third, callout, label, diagram, infographic, progress, timeline-marker cues plus graphics plan |
+| `packages/captions` | caption timing, grouping, line breaks, highlight words, animation hints, safe zones |
+| `packages/effects-plan` | zoom, pan, blur, glow, vignette, camera shake, speed ramp, Ken Burns, parallax, mask, motion blur schedules |
+| `packages/timeline-review` | conflict detection, nine-metric quality review, region-targeted revision loop |
 
-Exit criteria: a draft-preview render exists with planned timeline, audio, and graphics, and passes a first quality review above threshold.
+Exit criteria: the TimelinePlan is the only source of truth for the Editing
+Director, every narration sentence maps to an exact timeline range, no later
+phase constructs its own timeline, and the plan becomes immutable after
+approval. See docs/17.
 
 ## Phase 10: Renderer
 

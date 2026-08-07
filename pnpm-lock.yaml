@@ -94,6 +94,22 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
 
+  packages/captions:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@cineflow/synchronization':
+        specifier: workspace:*
+        version: link:../synchronization
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
   packages/chapters:
     dependencies:
       '@cineflow/shared':
@@ -196,6 +212,22 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
 
+  packages/cues:
+    dependencies:
+      '@cineflow/sequencing':
+        specifier: workspace:*
+        version: link:../sequencing
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
   packages/director:
     dependencies:
       '@cineflow/creative-review':
@@ -219,6 +251,22 @@ importers:
       '@cineflow/timeline':
         specifier: workspace:*
         version: link:../timeline
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/effects-plan:
+    dependencies:
+      '@cineflow/sequencing':
+        specifier: workspace:*
+        version: link:../sequencing
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
     devDependencies:
       '@types/node':
         specifier: ^22.20.1
@@ -293,6 +341,22 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/layers:
+    dependencies:
+      '@cineflow/sequencing':
+        specifier: workspace:*
+        version: link:../sequencing
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
@@ -734,6 +798,19 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
 
+  packages/sequencing:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
   packages/shared:
     dependencies:
       zod:
@@ -830,14 +907,64 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
 
+  packages/synchronization:
+    dependencies:
+      '@cineflow/sequencing':
+        specifier: workspace:*
+        version: link:../sequencing
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
   packages/timeline:
     dependencies:
+      '@cineflow/captions':
+        specifier: workspace:*
+        version: link:../captions
+      '@cineflow/cues':
+        specifier: workspace:*
+        version: link:../cues
+      '@cineflow/effects-plan':
+        specifier: workspace:*
+        version: link:../effects-plan
       '@cineflow/emotion':
         specifier: workspace:*
         version: link:../emotion
+      '@cineflow/layers':
+        specifier: workspace:*
+        version: link:../layers
       '@cineflow/pacing':
         specifier: workspace:*
         version: link:../pacing
+      '@cineflow/sequencing':
+        specifier: workspace:*
+        version: link:../sequencing
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@cineflow/synchronization':
+        specifier: workspace:*
+        version: link:../synchronization
+      '@cineflow/timeline-review':
+        specifier: workspace:*
+        version: link:../timeline-review
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/timeline-review:
+    dependencies:
       '@cineflow/shared':
         specifier: workspace:*
         version: link:../shared

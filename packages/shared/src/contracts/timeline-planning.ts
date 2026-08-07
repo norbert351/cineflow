@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { assetSelectionOutputSchema } from './asset-selection.js';
 import { channelConfigSchema } from './channel-config.js';
+import { timelinePlanSchema } from './timeline-platform.js';
 
 export const timelinePlanningInputSchema = z
   .object({
@@ -51,21 +52,12 @@ export const retentionEventSchema = z
   })
   .strict();
 
-export const timelinePlanningOutputSchema = z
-  .object({
-    schemaVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
-    fps: z.number().int().positive().default(30),
-    resolution: z
-      .object({
-        width: z.number().int().positive(),
-        height: z.number().int().positive(),
-      })
-      .strict(),
-    items: z.array(timelineItemSchema).min(1),
-    retentionEvents: z.array(retentionEventSchema).default([]),
-    durationSec: z.number().positive(),
-  })
-  .strict();
+/**
+ * Phase 9 timeline planning output. The rich TimelinePlan is the single
+ * output shape: frame-accurate tracks, layers, regions, cues, captions,
+ * graphics, transitions, effects, synchronization, validation, and confidence.
+ */
+export const timelinePlanningOutputSchema = timelinePlanSchema;
 
 export type TimelinePlanningInput = z.infer<typeof timelinePlanningInputSchema>;
 export type TimelinePlanningOutput = z.infer<typeof timelinePlanningOutputSchema>;

@@ -20,7 +20,14 @@
   "dependencies": {
     "@cineflow/shared": "workspace:*",
     "@cineflow/pacing": "workspace:*",
-    "@cineflow/emotion": "workspace:*"
+    "@cineflow/emotion": "workspace:*",
+    "@cineflow/sequencing": "workspace:*",
+    "@cineflow/synchronization": "workspace:*",
+    "@cineflow/layers": "workspace:*",
+    "@cineflow/cues": "workspace:*",
+    "@cineflow/captions": "workspace:*",
+    "@cineflow/effects-plan": "workspace:*",
+    "@cineflow/timeline-review": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
