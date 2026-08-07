@@ -489,7 +489,36 @@ The deterministic executor output. The render engine reads only this.
 }
 ```
 
-## 17. Contract Rules
+## 17. Edit Planning Output (edit-planning-output.v1)
+
+The approved EditPlan. The deterministic renderer input: it carries every
+decision a renderer needs and nothing that requires interpretation.
+
+```json
+{
+  "schemaVersion": "1.0.0",
+  "editPlanId": "edit-timeline-prod-1-v1",
+  "timelineId": "timeline-prod-1",
+  "scriptId": "script-1",
+  "editVersion": 1,
+  "sourceRefs": { "scenePlan": "1.0.0", "visualPlan": "1.0.0", "timelinePlan": "1.0.0" },
+  "decisions": [
+    { "decisionId": "dec-motion-sc1", "type": "motion", "regionId": "region-sc1", "sceneId": "sc1", "reason": "image hold needs subtle life", "source": "motion-director", "priority": 0.5, "confidence": 0.8, "expectedEffect": "subtle movement", "dependencies": [], "params": {} }
+  ],
+  "rhythmMap": { "metrics": { "averageShotDurationMs": 10000, "shotDurationVarianceMs": 0, "cutFrequencyPerMin": 3.75, "sceneCount": 3, "sceneDensityPerMin": 5.6, "narrationDensityWpm": 34, "informationDensity": 0.2, "visualChangeFrequencyPerMin": 3.75, "emotionalIntensity": 0.5 }, "issues": [] },
+  "transitionMap": { "entries": [] },
+  "motionMap": { "entries": [] },
+  "attentionMap": { "risks": [], "predictedRetention": 0.9 },
+  "audioInteractionMap": { "entries": [] },
+  "revisionHistory": { "entries": [] },
+  "qualityScore": 0.9,
+  "confidence": 0.9,
+  "approvalStatus": "approved",
+  "review": { "schemaVersion": "1.0.0", "editVersion": 1, "scores": { "narrationAlignment": 1 }, "overall": 1, "issues": [], "passed": true, "revision": 0 }
+}
+```
+
+## 18. Contract Rules
 
 | Rule | Detail |
 |---|---|

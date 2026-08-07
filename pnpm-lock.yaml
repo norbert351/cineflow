@@ -65,6 +65,22 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
 
+  packages/attention:
+    dependencies:
+      '@cineflow/edit-decisions':
+        specifier: workspace:*
+        version: link:../edit-decisions
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
   packages/cache:
     dependencies:
       '@cineflow/shared':
@@ -259,6 +275,88 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
 
+  packages/edit-decisions:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/edit-review:
+    dependencies:
+      '@cineflow/edit-decisions':
+        specifier: workspace:*
+        version: link:../edit-decisions
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/edit-revision:
+    dependencies:
+      '@cineflow/edit-decisions':
+        specifier: workspace:*
+        version: link:../edit-decisions
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/editing:
+    dependencies:
+      '@cineflow/attention':
+        specifier: workspace:*
+        version: link:../attention
+      '@cineflow/edit-decisions':
+        specifier: workspace:*
+        version: link:../edit-decisions
+      '@cineflow/edit-review':
+        specifier: workspace:*
+        version: link:../edit-review
+      '@cineflow/edit-revision':
+        specifier: workspace:*
+        version: link:../edit-revision
+      '@cineflow/motion-direction':
+        specifier: workspace:*
+        version: link:../motion-direction
+      '@cineflow/rhythm':
+        specifier: workspace:*
+        version: link:../rhythm
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@cineflow/transition-direction':
+        specifier: workspace:*
+        version: link:../transition-direction
+    devDependencies:
+      '@cineflow/timeline':
+        specifier: workspace:*
+        version: link:../timeline
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
   packages/effects-plan:
     dependencies:
       '@cineflow/sequencing':
@@ -433,6 +531,22 @@ importers:
       '@cineflow/licensing':
         specifier: workspace:*
         version: link:../licensing
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/motion-direction:
+    dependencies:
+      '@cineflow/edit-decisions':
+        specifier: workspace:*
+        version: link:../edit-decisions
       '@cineflow/shared':
         specifier: workspace:*
         version: link:../shared
@@ -672,6 +786,22 @@ importers:
       '@cineflow/emotion':
         specifier: workspace:*
         version: link:../emotion
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/rhythm:
+    dependencies:
+      '@cineflow/edit-decisions':
+        specifier: workspace:*
+        version: link:../edit-decisions
       '@cineflow/shared':
         specifier: workspace:*
         version: link:../shared
@@ -1035,6 +1165,22 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))
+
+  packages/transition-direction:
+    dependencies:
+      '@cineflow/edit-decisions':
+        specifier: workspace:*
+        version: link:../edit-decisions
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1))

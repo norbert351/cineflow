@@ -458,6 +458,48 @@ export function opaqueRecord(): Record<string, unknown> {
   return { objectKey: 'productions/p1/final.mp4', bytes: 1024, checksum: 'abc123' };
 }
 
+export function editPlanningOutput(): Record<string, unknown> {
+  return {
+    schemaVersion: '1.0.0',
+    editPlanId: 'edit-timeline-1-v1',
+    timelineId: 'timeline-1',
+    scriptId: 'script-1',
+    editVersion: 1,
+    sourceRefs: { scenePlan: '1.0.0', visualPlan: '1.0.0', timelinePlan: '1.0.0' },
+    decisions: [
+      { decisionId: 'dec-transition-1', type: 'transition', regionId: 'region-sc1', reason: 'chapter boundary dissolve', source: 'transition-director', priority: 0.8, confidence: 0.9, expectedEffect: 'smooth chapter change', dependencies: [], params: { transition: 'cross-dissolve', durationMs: 600 } },
+      { decisionId: 'dec-motion-1', type: 'motion', regionId: 'region-sc1', sceneId: 'sc1', reason: 'image hold needs subtle life', source: 'motion-director', priority: 0.5, confidence: 0.8, expectedEffect: 'subtle movement', dependencies: [], params: {} },
+    ],
+    rhythmMap: {
+      metrics: { averageShotDurationMs: 10000, shotDurationVarianceMs: 0, cutFrequencyPerMin: 3.75, sceneCount: 3, sceneDensityPerMin: 5.6, narrationDensityWpm: 34, informationDensity: 0.2, visualChangeFrequencyPerMin: 3.75, emotionalIntensity: 0.5 },
+      issues: [],
+    },
+    transitionMap: { entries: [
+      { transitionId: 'transition-1', regionId: 'region-sc2', fromSceneId: 'sc1', toSceneId: 'sc2', type: 'cross-dissolve', durationMs: 600, reason: 'chapter boundary', confidence: 0.9, patternVariant: 0 },
+    ] },
+    motionMap: { entries: [
+      { motionId: 'motion-1', regionId: 'region-sc1', sceneId: 'sc1', kind: 'ken-burns', startMs: 800, endMs: 10800, intensity: 0.3, reason: 'image hold needs subtle life', confidence: 0.8, params: {} },
+    ] },
+    attentionMap: { risks: [], predictedRetention: 0.9 },
+    audioInteractionMap: { entries: [
+      { interactionId: 'audio-1', kind: 'voiceover-ducking', regionId: 'region-sc1', sceneId: 'sc1', startMs: 800, endMs: 5000, reason: 'music ducks under narration', confidence: 0.9, params: {} },
+    ] },
+    revisionHistory: { entries: [] },
+    qualityScore: 0.9,
+    confidence: 0.9,
+    approvalStatus: 'approved',
+    review: {
+      schemaVersion: '1.0.0',
+      editVersion: 1,
+      scores: { narrationAlignment: 1, pacing: 1, rhythm: 1, visualDiversity: 1, continuity: 1, emotionalAlignment: 1, transitionQuality: 1, motionQuality: 1, attentionRisk: 1, effectDiscipline: 1, audioInteraction: 1, blueprintCompliance: 1, timelineIntegrity: 1 },
+      overall: 1,
+      issues: [],
+      passed: true,
+      revision: 0,
+    },
+  };
+}
+
 /**
  * Generic handlers that produce contract-valid output per stage for the
  * longform pipeline. Every stage maps to a canonical contract name; stages
@@ -484,6 +526,7 @@ export function longformHandlers(extra?: { firstVerdict?: Record<string, unknown
       titleText: 'Deep Currents',
     }),
     'render-manifest.v1': renderManifest,
+    'edit-planning-output.v1': editPlanningOutput,
     'quality-verdict.v1': () => extra?.firstVerdict ?? passVerdict(),
     'publish-output.v1': publishOutput,
   };
@@ -500,7 +543,7 @@ export function longformHandlers(extra?: { firstVerdict?: Record<string, unknown
     'timeline-planning': () => call('timeline-planning-output.v1'),
     'audio-planning': () => call('audio-planning-output.v1'),
     'motion-graphics': () => call('motion-graphics-output.v1'),
-    editing: () => call('render-manifest.v1'),
+    editing: () => call('edit-planning-output.v1'),
     'quality-review': (ctx) => {
       // After a revision, pass on the next run.
       return ctx.stage === 'quality-review' && extra?.firstVerdict ? (ctx.revision > 0 ? passVerdict() : extra.firstVerdict) : call('quality-verdict.v1');

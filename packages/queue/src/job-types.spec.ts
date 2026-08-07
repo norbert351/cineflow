@@ -16,21 +16,39 @@ describe('job types', () => {
   });
 
   it('validates registered input contracts at enqueue time', () => {
-    // render input contract is render-manifest.v1, the only registered input schema.
+    // render input contract is edit-planning-output.v1, the only registered input schema.
     const good = {
       schemaVersion: '1.0.0',
-      template: 'documentary-16x9',
-      output: { width: 1920, height: 1080, fps: 30 },
-      scenes: [{ id: 's1', durationMs: 5000, transitionIn: 'fade', transitionOut: 'cut' }],
-      timeline: [],
-      assets: [{ id: 'a1', kind: 'video', objectKey: 'k' }],
-      audioTracks: [],
-      captions: [],
-      graphics: [],
+      editPlanId: 'edit-timeline-1-v1',
+      timelineId: 'timeline-1',
+      scriptId: 'script-1',
+      editVersion: 1,
+      sourceRefs: { scenePlan: '1.0.0', visualPlan: '1.0.0', timelinePlan: '1.0.0' },
+      decisions: [],
+      rhythmMap: {
+        metrics: { averageShotDurationMs: 5000, shotDurationVarianceMs: 0, cutFrequencyPerMin: 12, sceneCount: 2, sceneDensityPerMin: 24, narrationDensityWpm: 100, informationDensity: 0.4, visualChangeFrequencyPerMin: 12, emotionalIntensity: 0.5 },
+        issues: [],
+      },
+      transitionMap: { entries: [] },
+      motionMap: { entries: [] },
+      attentionMap: { risks: [], predictedRetention: 0.9 },
+      audioInteractionMap: { entries: [] },
+      revisionHistory: { entries: [] },
+      qualityScore: 0.9,
+      confidence: 0.9,
+      approvalStatus: 'approved',
+      review: {
+        schemaVersion: '1.0.0',
+        editVersion: 1,
+        scores: { narrationAlignment: 1, pacing: 1, rhythm: 1, visualDiversity: 1, continuity: 1, emotionalAlignment: 1, transitionQuality: 1, motionQuality: 1, attentionRisk: 1, effectDiscipline: 1, audioInteraction: 1, blueprintCompliance: 1, timelineIntegrity: 1 },
+        overall: 1,
+        issues: [],
+        passed: true,
+        revision: 0,
+      },
     };
     const parsed = validateStageInput('render', good);
-    expect(parsed).toMatchObject({ template: 'documentary-16x9' });
-    expect(parsed).toMatchObject({ output: { fps: 30, audioCodec: 'aac', audioBitrateKbps: 192, crf: 20 } });
+    expect(parsed).toMatchObject({ editPlanId: 'edit-timeline-1-v1' });
     expect(() => validateStageInput('render', { template: 42 })).toThrow(/failed contract/);
   });
 

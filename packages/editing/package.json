@@ -1,0 +1,35 @@
+{
+  "name": "@cineflow/editing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.spec.json",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cineflow/shared": "workspace:*",
+    "@cineflow/attention": "workspace:*",
+    "@cineflow/edit-decisions": "workspace:*",
+    "@cineflow/edit-review": "workspace:*",
+    "@cineflow/edit-revision": "workspace:*",
+    "@cineflow/motion-direction": "workspace:*",
+    "@cineflow/rhythm": "workspace:*",
+    "@cineflow/transition-direction": "workspace:*"
+  },
+  "devDependencies": {
+    "@cineflow/timeline": "workspace:*",
+    "@types/node": "^22.20.1",
+    "vitest": "^4.1.10"
+  }
+}

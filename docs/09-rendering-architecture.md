@@ -4,7 +4,12 @@
 
 ## 1. Core Rule
 
-The render engine is a pure executor. It reads one validated `render-manifest.v1` and produces media. It cannot change a scene, a duration, a transition, or a color. All creative decisions happen in the planning stages upstream. This is what makes output reproducible and quality improvable without touching the renderer.
+The render engine is a pure executor. It reads one validated
+`edit-planning-output.v1` (the approved EditPlan, whose decisions and maps
+carry the render instructions) and produces media. It cannot change a scene,
+a duration, a transition, or a color. All creative decisions happen in the
+planning stages upstream. This is what makes output reproducible and quality
+improvable without touching the renderer.
 
 ## 2. Render Pipeline
 

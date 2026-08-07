@@ -162,7 +162,27 @@ Director, every narration sentence maps to an exact timeline range, no later
 phase constructs its own timeline, and the plan becomes immutable after
 approval. See docs/17.
 
-## Phase 10: Renderer
+## Phase 10: Editing Director Platform
+
+| Package | Scope |
+|---|---|
+| `packages/editing` | the Editing Director: edit analysis, audio interaction planner, pipeline, revision loop, `buildEditPlan` produces the approved EditPlan |
+| `packages/edit-decisions` | decision model primitives: factory, region math, type guards, traceability |
+| `packages/rhythm` | shot/cut/scene/narration/information/visual-change metrics, issue detection (slow, over-edited, repetitive, static, rapid, abrupt), adaptive pacing |
+| `packages/transition-direction` | story-serving transitions, hard cuts as default, chapter-boundary dissolves, pattern variety |
+| `packages/motion-direction` | grounded subtle motion, ken-burns on holds, effect discipline, no repeated patterns |
+| `packages/attention` | drop-off risk detection, narration synchronization checks, visual repetition, alternatives from the approved VisualPlan only |
+| `packages/edit-review` | 13-metric EditReview, LOW/MEDIUM/HIGH/CRITICAL severities, HIGH and CRITICAL block approval |
+| `packages/edit-revision` | region-targeted revision loop, cause/region/new decision/reason/improvement history |
+
+Exit criteria: the EditPlan validates, every decision is traceable to an input or
+creative requirement, no renderer-specific logic or asset searching exists, the
+EditPlan is deterministic enough for a renderer to execute without an LLM, high
+and critical review issues prevent approval, and revisions target affected
+regions only. The renderer input contract is now `edit-planning-output.v1`.
+See docs/18.
+
+## Phase 11: Renderer
 
 | Module | Scope |
 |---|---|
@@ -173,7 +193,7 @@ approval. See docs/17.
 
 Exit criteria: 10-minute video renders end to end under 25 minutes on commodity hardware.
 
-## Phase 11: Quality Control
+## Phase 12: Quality Control
 
 | Module | Scope |
 |---|---|
@@ -185,7 +205,7 @@ Exit criteria: 10-minute video renders end to end under 25 minutes on commodity 
 
 Exit criteria: first-pass pass rate at or above 85%, revisions demonstrably improve next pass.
 
-## Phase 12: Publishing
+## Phase 13: Publishing
 
 | Module | Scope |
 |---|---|
@@ -196,7 +216,7 @@ Exit criteria: first-pass pass rate at or above 85%, revisions demonstrably impr
 
 Exit criteria: one production publishes to multiple platforms from a single render.
 
-## Phase 13: SaaS
+## Phase 14: SaaS
 
 | Module | Scope |
 |---|---|

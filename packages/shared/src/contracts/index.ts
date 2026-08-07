@@ -4,6 +4,7 @@ import { assetSelectionOutputSchema } from './asset-selection.js';
 import { audioPlanningOutputSchema } from './audio-planning.js';
 import { channelConfigSchema } from './channel-config.js';
 import { creativeDirectionOutputSchema } from './creative-direction.js';
+import { editPlanSchema } from './edit-planning.js';
 import { motionGraphicsOutputSchema } from './motion-graphics.js';
 import { publishOutputSchema } from './publish.js';
 import { qualityVerdictSchema } from './quality-verdict.js';
@@ -29,6 +30,7 @@ export const CONTRACT_SCHEMAS = {
   'visual-direction-output.v1': visualDirectionOutputSchema,
   'asset-selection-output.v1': assetSelectionOutputSchema,
   'timeline-planning-output.v1': timelinePlanningOutputSchema,
+  'edit-planning-output.v1': editPlanSchema,
   'audio-planning-output.v1': audioPlanningOutputSchema,
   'motion-graphics-output.v1': motionGraphicsOutputSchema,
   'thumbnail-output.v1': thumbnailOutputSchema,

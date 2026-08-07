@@ -246,14 +246,20 @@ export function buildSequence(input: SequenceInput): SequencePlan {
   anchors.push({ id: 'anchor-post-roll', kind: 'post-roll', atMs: prevEndMs, label: 'post-roll' });
 
   // Retention events on a fixed cadence, snapped to scene boundaries.
+  // A tick landing inside the final clip would snap to the timeline's end
+  // and overflow the last region, so those fall back to the scene start.
   const cadenceMs = input.channel.pacing.retentionEventEverySec * 1000;
+  const ANCHOR_MARGIN_MS = 500;
   for (let at = cadenceMs; at < prevEndMs; at += cadenceMs) {
     const host = [...clips].reverse().find((clip) => clip.endMs >= at);
+    if (!host) continue;
+    const endBoundary = host.endMs;
+    const atMs = endBoundary <= prevEndMs - ANCHOR_MARGIN_MS ? endBoundary : host.startMs;
     anchors.push({
       id: `anchor-retention-${at}`,
       kind: 'retention-event',
-      atMs: host ? host.endMs : prevEndMs,
-      sceneId: host?.sceneId,
+      atMs,
+      sceneId: host.sceneId,
       label: 'retention event',
     });
   }

@@ -42,6 +42,7 @@ describe('contract registry', () => {
       'visual-direction-output.v1',
       'asset-selection-output.v1',
       'timeline-planning-output.v1',
+      'edit-planning-output.v1',
       'audio-planning-output.v1',
       'motion-graphics-output.v1',
       'thumbnail-output.v1',

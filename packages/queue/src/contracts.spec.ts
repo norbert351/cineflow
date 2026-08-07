@@ -41,9 +41,9 @@ describe('contract lockstep', () => {
   });
 
   it('keeps stage-based input names for contracts without the -output suffix', () => {
-    expect(STAGE_INPUT_CONTRACTS['editing']).toBe('editing.v1');
+    expect(STAGE_INPUT_CONTRACTS['editing']).toBe('edit-planning.v1');
     expect(STAGE_INPUT_CONTRACTS['quality-review']).toBe('quality-review.v1');
-    expect(STAGE_INPUT_CONTRACTS['render']).toBe('render-manifest.v1');
+    expect(STAGE_INPUT_CONTRACTS['render']).toBe('edit-planning-output.v1');
     expect(STAGE_INPUT_CONTRACTS['export']).toBe('export.v1');
     expect(STAGE_INPUT_CONTRACTS['publish']).toBe('publish.v1');
   });
