@@ -275,7 +275,33 @@ snapshots, retention/CTR/topic/content analyses, learning signals, a
 channel learning profile and evidence-backed recommendations, all tested
 with the full mocked integration flow.
 
-## Phase 15: SaaS
+## Phase 16: Agent Access and Web Access
+
+| Package | Scope |
+|---|---|
+| `packages/llm` | LLMProvider abstraction; OpenAI and Anthropic adapters only |
+| `packages/artifacts` | artifact storage, ownership, signed expiring URLs |
+| `packages/agent-api` | scoped agent keys, typed tools, /v1 endpoints, no publishing |
+| `packages/web-api` | web routes + node:http server mounting agent and web APIs |
+| `packages/web-ui` | static SPA: create, progress, result, download |
+
+## Phase 15: SaaS Control Plane and Multi-Channel Platform
+
+| Package | Scope |
+|---|---|
+| `packages/identity` | users, sessions, account status |
+| `packages/organizations` | organizations, memberships, centralized RBAC |
+| `packages/channels` | tenant-scoped multi-channel management |
+| `packages/projects` | production projects per channel |
+| `packages/production-runs` | first-class runs, 14-status machine, CAS concurrency |
+| `packages/approvals` | approval center with decision trail |
+| `packages/credentials` | credential refs, provider abstraction, no stored secrets |
+| `packages/usage` | immutable usage events, cost model, quotas |
+| `packages/audit` | immutable audit log |
+| `packages/notifications` | provider-independent notifications |
+| `packages/control-plane` | authenticated, tenant-enforced typed API |
+
+
 
 | Module | Scope |
 |---|---|

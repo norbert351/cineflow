@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CineFlow</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>CineFlow</h1>
+    <nav><a href="/" data-nav="dashboard">Dashboard</a><a href="/create" data-nav="create">Create Video</a></nav>
+  </header>
+  <main id="app">
+    <section id="view-dashboard" class="view">
+      <h2>Your videos</h2>
+      <div id="dashboard-stats" class="stats"></div>
+      <ul id="video-list"></ul>
+    </section>
+    <section id="view-create" class="view" hidden>
+      <h2>Create a video</h2>
+      <p class="hint">Tell us what you want a video about. We handle everything else.</p>
+      <form id="create-form">
+        <label>Topic <textarea name="topic" rows="3" required placeholder="e.g. How tiny creatures survive around whales and sharks"></textarea></label>
+        <label>Instructions (optional) <textarea name="instructions" rows="2"></textarea></label>
+        <div class="row">
+          <label>Length (minutes) <input name="duration" type="number" min="1" max="60" value="7"></label>
+          <label>Language <input name="language" type="text" value="English"></label>
+          <label>Style (optional) <input name="style" type="text" placeholder="Documentary"></label>
+        </div>
+        <fieldset>
+          <legend>AI to use</legend>
+          <label><input type="radio" name="llmProvider" value="OPENAI" checked> ChatGPT</label>
+          <label><input type="radio" name="llmProvider" value="ANTHROPIC"> Claude</label>
+        </fieldset>
+        <button type="submit">Create Video</button>
+      </form>
+      <div id="create-status"></div>
+    </section>
+    <section id="view-production" class="view" hidden>
+      <h2>Making your video</h2>
+      <ul id="progress-list" class="progress"></ul>
+      <p id="progress-note"></p>
+    </section>
+    <section id="view-result" class="view" hidden>
+      <h2>Your video is ready</h2>
+      <video id="video-player" controls></video>
+      <div class="row">
+        <button id="download-btn">Download Video</button>
+        <a id="video-url" target="_blank" rel="noopener">Open video link</a>
+      </div>
+      <dl id="video-meta" class="meta"></dl>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

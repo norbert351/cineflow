@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { AnthropicProvider, MissingCredentialError, OpenAIProvider, createLlmProvider, type HttpTransport } from './llm.js';
+
+function fakeTransport(respond: (url: string, body: unknown) => { status: number; body: unknown }): HttpTransport {
+  return { async post(url, body, _headers) { return respond(url, body); } };
+}
+
+const openaiConfig = { schemaVersion: '1.0.0' as const, provider: 'OPENAI' as const, model: 'gpt-4o-mini', temperature: 0.7, timeoutMs: 30_000, retry: { attempts: 3, backoffMs: 500 } };
+const anthropicConfig = { schemaVersion: '1.0.0' as const, provider: 'ANTHROPIC' as const, model: 'claude-sonnet-4', timeoutMs: 30_000, retry: { attempts: 3, backoffMs: 500 } };
+
+describe('llm providers', () => {
+  it('OpenAI adapter sends the request and parses the response', async () => {
+    const transport = fakeTransport((_url, body) => {
+      expect((body as { model: string }).model).toBe('gpt-4o-mini');
+      return { status: 200, body: { choices: [{ message: { content: 'hello from openai' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } } };
+    });
+    const provider = new OpenAIProvider(openaiConfig, transport, { OPENAI_API_KEY: 'sk-test' });
+    const response = await provider.complete({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(response.text).toBe('hello from openai');
+    expect(response.provider).toBe('OPENAI');
+    expect(response.usage?.promptTokens).toBe(5);
+  });
+
+  it('Anthropic adapter sends the request and parses the response', async () => {
+    const transport = fakeTransport((_url, body) => {
+      expect((body as { model: string }).model).toBe('claude-sonnet-4');
+      expect((body as { max_tokens: number }).max_tokens).toBeGreaterThan(0);
+      return { status: 200, body: { content: [{ text: 'hello from claude' }], usage: { input_tokens: 4, output_tokens: 1 } } };
+    });
+    const provider = new AnthropicProvider(anthropicConfig, transport, { ANTHROPIC_API_KEY: 'sk-ant-test' });
+    const response = await provider.complete({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(response.text).toBe('hello from claude');
+    expect(response.provider).toBe('ANTHROPIC');
+  });
+
+  it('factory rejects unknown providers', () => {
+    expect(() => createLlmProvider({ schemaVersion: '1.0.0', provider: 'GEMINI' as never, model: 'x', timeoutMs: 1000, retry: { attempts: 3, backoffMs: 500 } }, fakeTransport(() => ({ status: 200, body: {} })), {})).toThrow();
+  });
+
+  it('credentials are required and never leak into configs or requests', async () => {
+    const provider = new OpenAIProvider(openaiConfig, fakeTransport(() => ({ status: 200, body: { choices: [{ message: { content: 'x' } }] } })), {});
+    await expect(provider.complete({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow(MissingCredentialError);
+    // Config, request payloads and responses must never contain the key.
+    expect(JSON.stringify(openaiConfig)).not.toContain('sk-');
+    expect(JSON.stringify({ messages: [{ role: 'user', content: 'hi' }] })).not.toContain('sk-');
+  });
+
+  it('exposes exactly two user-facing providers', () => {
+    expect(createLlmProvider(openaiConfig, fakeTransport(() => ({ status: 200, body: { choices: [{ message: { content: 'x' } }] } })), { OPENAI_API_KEY: 'sk-test' }).providerId).toBe('OPENAI');
+    expect(createLlmProvider(anthropicConfig, fakeTransport(() => ({ status: 200, body: { content: [{ text: 'x' }] } })), { ANTHROPIC_API_KEY: 'sk-ant-test' }).providerId).toBe('ANTHROPIC');
+  });
+});

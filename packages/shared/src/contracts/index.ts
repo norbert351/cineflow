@@ -10,6 +10,8 @@ import { motionGraphicsOutputSchema } from './motion-graphics.js';
 import { publishOutputSchema } from './publish.js';
 import { publishingPackageSchema, publishedArtifactSchema } from './publishing-platform.js';
 import { channelLearningProfileSchema, learningSignalSchema, performanceSnapshotSchema, recommendationSchema, retentionAnalysisSchema } from './analytics-platform.js';
+import { agentKeySchema, agentProductionStatusSchema, artifactRecordSchema, createVideoRequestSchema, llmProviderConfigSchema, videoResultSchema } from './access-platform.js';
+import { apiErrorSchema, auditEventSchema, productionRunSchema, quotaLimitSchema, saasApprovalSchema, saasChannelSchema, saasCredentialSchema, saasNotificationSchema, saasOrganizationSchema, saasProjectSchema, saasUserSchema, usageEventSchema } from './saas-platform.js';
 import { qualityVerdictSchema } from './quality-verdict.js';
 import { renderManifestSchema } from './render-manifest.js';
 import { researchOutputSchema } from './research.js';
@@ -47,6 +49,24 @@ export const CONTRACT_SCHEMAS = {
   'learning-signal.v1': learningSignalSchema,
   'channel-learning-profile.v1': channelLearningProfileSchema,
   'recommendation.v1': recommendationSchema,
+  'saas-user.v1': saasUserSchema,
+  'saas-organization.v1': saasOrganizationSchema,
+  'saas-channel.v1': saasChannelSchema,
+  'saas-project.v1': saasProjectSchema,
+  'saas-production-run.v1': productionRunSchema,
+  'saas-approval.v1': saasApprovalSchema,
+  'saas-credential-ref.v1': saasCredentialSchema,
+  'saas-usage-event.v1': usageEventSchema,
+  'saas-quota.v1': quotaLimitSchema,
+  'saas-audit-event.v1': auditEventSchema,
+  'saas-notification.v1': saasNotificationSchema,
+  'saas-api-error.v1': apiErrorSchema,
+  'llm-provider-config.v1': llmProviderConfigSchema,
+  'artifact-record.v1': artifactRecordSchema,
+  'video-result.v1': videoResultSchema,
+  'agent-key.v1': agentKeySchema,
+  'agent-production-status.v1': agentProductionStatusSchema,
+  'create-video-request.v1': createVideoRequestSchema,
   'render-manifest.v1': renderManifestSchema,
   'render-output.v1': renderOutputSchema,
 } as const;
