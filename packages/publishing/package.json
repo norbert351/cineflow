@@ -1,0 +1,37 @@
+{
+  "name": "@cineflow/publishing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.spec.json",
+    "lint": "eslint src",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cineflow/shared": "workspace:*",
+    "@cineflow/platforms": "workspace:*",
+    "@cineflow/metadata": "workspace:*",
+    "@cineflow/upload": "workspace:*",
+    "@cineflow/scheduling": "workspace:*",
+    "@cineflow/publication": "workspace:*",
+    "@cineflow/publishing-qa": "workspace:*",
+    "@cineflow/analytics": "workspace:*",
+    "@cineflow/queue": "workspace:*",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1",
+    "vitest": "^4.1.10",
+    "@cineflow/youtube": "workspace:*"
+  }
+}

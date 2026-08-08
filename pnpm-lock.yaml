@@ -31,6 +31,19 @@ importers:
         specifier: ^8.0.0
         version: 8.65.0(eslint@9.39.5(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
 
+  packages/analytics:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
+
   packages/assets:
     dependencies:
       '@cineflow/licensing':
@@ -677,6 +690,22 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
 
+  packages/metadata:
+    dependencies:
+      '@cineflow/ffmpeg':
+        specifier: workspace:*
+        version: link:../ffmpeg
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
+
   packages/motion-direction:
     dependencies:
       '@cineflow/edit-decisions':
@@ -791,6 +820,19 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
 
+  packages/platforms:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
+
   packages/providers:
     dependencies:
       '@cineflow/config':
@@ -815,6 +857,87 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
+
+  packages/publication:
+    dependencies:
+      '@cineflow/platforms':
+        specifier: workspace:*
+        version: link:../platforms
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
+
+  packages/publishing:
+    dependencies:
+      '@cineflow/analytics':
+        specifier: workspace:*
+        version: link:../analytics
+      '@cineflow/metadata':
+        specifier: workspace:*
+        version: link:../metadata
+      '@cineflow/platforms':
+        specifier: workspace:*
+        version: link:../platforms
+      '@cineflow/publication':
+        specifier: workspace:*
+        version: link:../publication
+      '@cineflow/publishing-qa':
+        specifier: workspace:*
+        version: link:../publishing-qa
+      '@cineflow/queue':
+        specifier: workspace:*
+        version: link:../queue
+      '@cineflow/scheduling':
+        specifier: workspace:*
+        version: link:../scheduling
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@cineflow/upload':
+        specifier: workspace:*
+        version: link:../upload
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@cineflow/youtube':
+        specifier: workspace:*
+        version: link:../youtube
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
+
+  packages/publishing-qa:
+    dependencies:
+      '@cineflow/ffmpeg':
+        specifier: workspace:*
+        version: link:../ffmpeg
+      '@cineflow/metadata':
+        specifier: workspace:*
+        version: link:../metadata
+      '@cineflow/platforms':
+        specifier: workspace:*
+        version: link:../platforms
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
       vitest:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
@@ -1148,6 +1271,19 @@ importers:
       '@cineflow/director':
         specifier: workspace:*
         version: link:../director
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
+
+  packages/scheduling:
+    dependencies:
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
       '@types/node':
         specifier: ^22.20.1
         version: 22.20.1
@@ -1490,6 +1626,22 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
 
+  packages/upload:
+    dependencies:
+      '@cineflow/platforms':
+        specifier: workspace:*
+        version: link:../platforms
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
+
   packages/video-analysis:
     dependencies:
       '@cineflow/ffmpeg':
@@ -1583,6 +1735,22 @@ importers:
       '@cineflow/media-ranking':
         specifier: workspace:*
         version: link:../media-ranking
+      '@cineflow/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.1
+        version: 22.20.1
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
+
+  packages/youtube:
+    dependencies:
+      '@cineflow/platforms':
+        specifier: workspace:*
+        version: link:../platforms
       '@cineflow/shared':
         specifier: workspace:*
         version: link:../shared

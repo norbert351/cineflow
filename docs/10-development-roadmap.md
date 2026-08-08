@@ -222,16 +222,30 @@ threshold force a targeted revision, and the loop is bounded. Vision and
 speech providers are interfaces only, no credentials required. See
 `docs/20-video-qa.md`.
 
-## Phase 13: Publishing
+## Phase 13: Publishing and Distribution
 
-| Module | Scope |
+| Package | Scope |
 |---|---|
-| YouTube publisher | upload, metadata, thumbnails, scheduling |
-| TikTok, Instagram publishers | platform payloads |
-| Publisher Agent | fan-out, per-platform payloads |
-| Publication records | external IDs, URLs, status |
+| `packages/platforms` | provider interface: upload, status, verify, publish, cancel, credentials |
+| `packages/youtube` | YouTube adapter (injected HTTP client, real calls, no creds in code) |
+| `packages/metadata` | metadata validation + grounded title/description/chapter generation |
+| `packages/upload` | upload lifecycle, retry policy, idempotency, verify-before-retry |
+| `packages/scheduling` | timezone-aware scheduling |
+| `packages/publication` | publication state machine + provider verification |
+| `packages/publishing-qa` | pre-publication gate: quality, approval, files, credentials |
+| `packages/analytics` | analytics foundation: publication identity records |
+| `packages/publishing` | package builder, orchestrator, queue job payloads, stage output |
 
-Exit criteria: one production publishes to multiple platforms from a single render.
+The platform turns an APPROVED video into a validated PublishingPackage,
+then gates it (quality report PASS, approval policy, readable video, valid
+metadata, configured credentials), uploads with verify-before-retry
+idempotency, and only marks a video PUBLISHED after provider verification.
+Human approval is a first-class state (AUTO_PUBLISH / REQUIRES_APPROVAL).
+See `docs/21-publishing.md`.
+
+Exit criteria: one approved render publishes to a platform through a verified,
+recorded artifact; TikTok and Instagram adapters reuse the same provider
+interface.
 
 ## Phase 14: SaaS
 

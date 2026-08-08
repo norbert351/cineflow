@@ -56,9 +56,20 @@ The only variable between niches. Captured as `config_snapshot` on every product
   "captions": { "enabled": true, "style": "bottom-center", "maxCharsPerLine": 42 },
   "thumbnail": { "palette": "channel", "textStyle": "bold headline" },
   "qualityGate": { "passThreshold": 8, "maxRevisions": 3 },
-  "platform": { "targets": ["youtube"] }
+  "platform": { "targets": ["youtube"] },
+  "publishing": {
+    "approval": "AUTO_PUBLISH",
+    "defaultVisibility": "unlisted",
+    "madeForKids": false,
+    "license": "standard",
+    "allowScheduling": true,
+    "maxRetries": 2
+  }
 }
 ```
+
+The `publishing` section is Phase 13 and optional: when absent it defaults to
+AUTO_PUBLISH with unlisted visibility, so older channel configs stay valid.
 
 ## 3. Research Output (research-output.v1)
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { publishingPolicySchema } from './publishing-platform.js';
 
 /**
  * ChannelConfig is the only variable between niches. Captured as
@@ -118,8 +119,28 @@ export const channelConfigSchema = z
     thumbnail: thumbnailConfigSchema,
     qualityGate: qualityGateSchema,
     platform: platformConfigSchema,
+    /** Phase 13: publication policy. Optional in the type, defaulted at parse,
+     *  so older channel configs stay valid without changes. */
+    publishing: publishingPolicySchema.default({
+      approval: 'AUTO_PUBLISH',
+      defaultVisibility: 'public',
+      madeForKids: false,
+      license: 'standard',
+      allowScheduling: true,
+      maxRetries: 2,
+    } satisfies z.infer<typeof publishingPolicySchema>).optional(),
   })
   .strict();
 
 export type ChannelConfig = z.infer<typeof channelConfigSchema>;
+
+/** Shared fallback: matches what channelConfigSchema.parse applies. */
+export const DEFAULT_PUBLISHING_POLICY: z.infer<typeof publishingPolicySchema> = {
+  approval: 'AUTO_PUBLISH',
+  defaultVisibility: 'public',
+  madeForKids: false,
+  license: 'standard',
+  allowScheduling: true,
+  maxRetries: 2,
+};
 export type BrandConfig = z.infer<typeof brandSchema>;
