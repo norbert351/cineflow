@@ -138,6 +138,8 @@ Transitions (fade, cross-dissolve, cut, wipe) map to Remotion transition compone
 
 The quality reviewer works against a draft-preview render before the final render is requested. The revision loop runs on the draft. The final render is only scheduled after a pass verdict, which keeps render cost out of the revision cycle.
 
+After the final render, Phase 12 runs the Video Quality Assurance and Film Critic pipeline against the actual artifact. It measures the rendered pixels with local deterministic analysis (ffprobe and ffmpeg filters) and produces a VideoQualityReport with a PASS, REVISION_REQUIRED or REJECTED decision. Any critical issue rejects the production. A revision stays targeted: the report names the affected regions and the upstream plan that must change. See `docs/20-video-qa.md`.
+
 ## 8. Failure Handling
 
 | Failure | Reaction |

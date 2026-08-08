@@ -26,3 +26,4 @@ export * from './contracts/visual-platform.js';
 export * from './contracts/timeline-platform.js';
 export * from './contracts/edit-planning.js';
 export * from './contracts/render-planning.js';
+export * from './contracts/quality-platform.js';

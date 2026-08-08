@@ -200,17 +200,27 @@ The renderer executes only: missing assets fail the render, every render is
 validated, artifacts are reproducible (hash-recorded), and both FFmpeg and
 Remotion produce real fixture videos in CI. See `docs/19-rendering-engine.md`.
 
-## Phase 12: Quality Control
+## Phase 12: Video Quality Assurance and Film Critic
 
-| Module | Scope |
+| Package | Scope |
 |---|---|
-| Quality Reviewer | dimension scoring, verdicts |
-| Revision loop | bounded, stage-targeted, cascade |
-| Narration, visual, audio match agents | automated verification |
-| Retention predictor | abandonment-point flags |
-| Repetition detector, continuity checker | automated guards |
+| `packages/video-analysis` | deterministic measurement: probe, black, frozen, scene changes, frame hashes, silence, levels |
+| `packages/audio-qa` | voiceover presence, clipping, silence, levels, duration, sync |
+| `packages/visual-qa` | repeated footage, frozen frames, black sections, aspect, density, coverage |
+| `packages/narration-qa` | narration over black or frozen, visual support, boundary drift |
+| `packages/caption-qa` | coverage, timing sync, overflow, render presence |
+| `packages/creative-qa` | opening, progression, ending, variety, over-editing |
+| `packages/retention-qa` | static sequences, slow openings, dead sections, density |
+| `packages/film-critic` | structured criticism from measured facts, never a rewrite |
+| `packages/quality-aggregation` | scores, gate, targeted revision, approval, bounded loop |
+| `packages/video-qa` | orchestrator: analysis pass, QA packages, critic, report |
 
-Exit criteria: first-pass pass rate at or above 85%, revisions demonstrably improve next pass.
+The QA system inspects the actual rendered artifact with free local
+determinism and produces a VideoQualityReport with a PASS, REVISION_REQUIRED
+or REJECTED decision. Any critical issue rejects, high issues above the
+threshold force a targeted revision, and the loop is bounded. Vision and
+speech providers are interfaces only, no credentials required. See
+`docs/20-video-qa.md`.
 
 ## Phase 13: Publishing
 

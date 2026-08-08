@@ -1,0 +1,270 @@
+import type { ChannelConfig, EditPlan, QaConfig, QualityIssue, RenderPlan, TimelinePlan, VideoQualityReport } from '@cineflow/shared';
+import { qaConfigSchema, videoQualityReportSchema } from '@cineflow/shared';
+import { checkTechnical } from '@cineflow/video-analysis';
+import {
+  audioLevels,
+  detectBlackSegments,
+  detectDecodeErrors,
+  detectFrozenSegments,
+  detectSceneChanges,
+  detectSilenceSegments,
+  groupRepeatedFrames,
+  probeVideo,
+  sampleFrameHashes,
+  type AnalysisContext,
+  type TechnicalCheck,
+} from '@cineflow/video-analysis';
+import { analyzeAudio } from '@cineflow/audio-qa';
+import { analyzeVisual } from '@cineflow/visual-qa';
+import { analyzeCaptions } from '@cineflow/caption-qa';
+import { analyzeNarration } from '@cineflow/narration-qa';
+import { analyzeCreative } from '@cineflow/creative-qa';
+import { analyzeRetention } from '@cineflow/retention-qa';
+import { writeCritique } from '@cineflow/film-critic';
+import { approvalFor, buildRevisionDecision, computeScores, decideGate, shouldContinueRevision } from '@cineflow/quality-aggregation';
+import { QaProviderUnavailableError, noopQaProviders, type AudioAnalysisProvider, type VisionProvider } from './providers.js';
+
+/**
+ * Video QA orchestrator: renders nothing, edits nothing. It analyzes the
+ * actual rendered artifact and produces the VideoQualityReport. Deterministic
+ * local analysis runs first and free; AI providers are optional extensions
+ * that never replace the measured evidence.
+ */
+
+export interface QaInput {
+  videoPath: string;
+  renderPlan: RenderPlan;
+  timelinePlan: TimelinePlan;
+  channel: ChannelConfig;
+  editPlan?: EditPlan;
+  config?: Partial<QaConfig>;
+  revisionNumber?: number;
+  previousOverall?: number;
+  revisionHistory?: VideoQualityReport['revisionHistory'];
+  visionProvider?: VisionProvider;
+  audioProvider?: AudioAnalysisProvider;
+}
+
+export interface QaResult {
+  report: VideoQualityReport;
+  critique: ReturnType<typeof writeCritique>;
+  technicalChecks: TechnicalCheck[];
+}
+
+export function analyzeRenderPlan(input: QaInput): { scenes: Array<{ sceneId: string; startMs: number; endMs: number; assetRefs: string[] }>; boundariesMs: number[]; narration: Array<{ sentenceId: string; text: string; startMs: number; endMs: number; sceneId?: string }> } {
+  const scenes = input.renderPlan.videoTracks.map((track) => ({
+    sceneId: track.id,
+    startMs: track.startMs,
+    endMs: track.endMs,
+    assetRefs: track.assetRef ? [track.assetRef] : [],
+  }));
+  const boundariesMs = scenes.slice(1).map((scene) => scene.startMs);
+  const narration = (input.timelinePlan.synchronization?.narration ?? []).map((entry) => ({
+    sentenceId: entry.sentenceId,
+    text: entry.text,
+    startMs: entry.startMs,
+    endMs: entry.endMs,
+    sceneId: entry.sceneId,
+  }));
+  return { scenes, boundariesMs, narration };
+}
+
+export async function runVideoQa(input: QaInput): Promise<QaResult> {
+  const config = qaConfigSchema.parse(input.config ?? {});
+  const startedAt = Date.now();
+  const { scenes, boundariesMs, narration } = analyzeRenderPlan(input);
+  const fallback = noopQaProviders();
+  const visionProvider = input.visionProvider ?? fallback.vision;
+  const audioProvider = input.audioProvider ?? fallback.audio;
+
+  const issues: QualityIssue[] = [];
+  let analysis: AnalysisContext;
+  let technicalChecks: TechnicalCheck[] = [];
+  let probeFailed = false;
+
+  try {
+    const probe = await probeVideo(input.videoPath);
+    const [blackSegments, frozenSegments, sceneChangesSec, silenceSegments, levels, decodeErrors] = await Promise.all([
+      detectBlackSegments(input.videoPath, { pixThreshold: config.blackPixThreshold, minDurationMs: 300 }),
+      detectFrozenSegments(input.videoPath, { minDurationMs: 500, durationMs: probe.durationMs }),
+      detectSceneChanges(input.videoPath, config.sceneChangeThreshold),
+      detectSilenceSegments(input.videoPath, { thresholdDb: config.silenceThresholdDb, minDurationMs: 300 }),
+      audioLevels(input.videoPath),
+      detectDecodeErrors(input.videoPath),
+    ]);
+    const frameHashes = await sampleFrameHashes(input.videoPath, config.sampleFrameRate);
+    analysis = {
+      probe,
+      blackSegments,
+      frozenSegments,
+      sceneChangesSec,
+      frameHashes,
+      repeatedRanges: groupRepeatedFrames(frameHashes),
+      silenceSegments,
+      levels,
+      decodeErrors,
+    };
+    technicalChecks = checkTechnical(probe, {
+      width: input.renderPlan.project.resolution.width,
+      height: input.renderPlan.project.resolution.height,
+      fps: input.renderPlan.project.fps,
+      durationMs: input.renderPlan.project.durationMs,
+      expectedCodec: input.renderPlan.output.videoCodec,
+      hasAudio: input.renderPlan.audioTracks.length > 0,
+    });
+  } catch (error) {
+    probeFailed = true;
+    issues.push({
+      issueId: 'technical-1',
+      category: 'technical',
+      severity: 'critical',
+      startMs: 0,
+      endMs: input.renderPlan.project.durationMs,
+      description: 'Corrupt or unreadable render',
+      evidence: { method: 'ffprobe', detail: error instanceof Error ? error.message : String(error) },
+      expectedBehavior: 'the artifact must be readable by ffprobe',
+      actualBehavior: 'the file cannot be probed',
+      source: 'video-qa',
+      confidence: 0.99,
+      recommendedAction: 're-render the video',
+    });
+    analysis = {
+      probe: { container: 'unknown', durationMs: input.renderPlan.project.durationMs, sizeBytes: 0, bitrateBps: 0 },
+      blackSegments: [],
+      frozenSegments: [],
+      sceneChangesSec: [],
+      frameHashes: [],
+      repeatedRanges: [],
+      silenceSegments: [],
+      levels: { meanVolumeDb: null, maxVolumeDb: null, rmsDb: null, peakDb: null, clipping: false, channels: 0 },
+      decodeErrors: { errorCount: 1, sampleErrors: [] },
+    };
+  }
+
+  if (!probeFailed) {
+    issues.push(...technicalIssues(technicalChecks, input));
+    issues.push(...analyzeAudio({ analysis, audioTracks: input.renderPlan.audioTracks, expectedDurationMs: input.renderPlan.project.durationMs }));
+    issues.push(...analyzeVisual({ analysis, scenes, plannedSceneBoundariesMs: boundariesMs, expectedDurationMs: input.renderPlan.project.durationMs }));
+    issues.push(...analyzeNarration({ analysis, narration, plannedSceneBoundariesMs: boundariesMs }));
+    issues.push(...analyzeCreative({ analysis, scenes, expectedDurationMs: input.renderPlan.project.durationMs }));
+    issues.push(...analyzeRetention({ analysis, expectedDurationMs: input.renderPlan.project.durationMs }));
+    issues.push(...analyzeCaptions({
+      captionsEnabled: input.renderPlan.captions?.enabled ?? false,
+      captions: (input.renderPlan.captions?.entries ?? []).map((entry, index) => ({ id: `cap-${index}`, text: entry.text, startMs: entry.startMs, endMs: entry.endMs })),
+      narration,
+      maxCharsPerLine: input.channel.captions?.maxCharsPerLine ?? 42,
+      resolution: input.renderPlan.project.resolution,
+    }));
+
+    // Optional AI-assisted analysis never replaces measured evidence.
+    if (visionProvider) {
+      issues.push(...(await visionIssues(visionProvider, input, narration)));
+    }
+    if (audioProvider) {
+      const extra = await audioProvider.analyze(input.videoPath);
+      issues.push(...extra.issues);
+    }
+  }
+
+  const scores = computeScores(issues);
+  const gate = decideGate(issues, scores, config);
+  const revision = buildRevisionDecision(issues, gate.decision, config, {
+    revisionNumber: input.revisionNumber ?? 0,
+    previousOverall: input.previousOverall,
+    sceneAt: (ms) => scenes.find((scene) => ms >= scene.startMs && ms <= scene.endMs)?.sceneId,
+  });
+  const approval = approvalFor(gate.decision, config);
+  const framesAnalyzed = analysis.frameHashes.length;
+  const audioAnalyzedMs = analysis.probe.durationMs;
+  const silenceRatio = analysis.probe.durationMs > 0 ? analysis.silenceSegments.reduce((sum, s) => sum + s.durationMs, 0) / analysis.probe.durationMs : 0;
+
+  const critique = writeCritique({
+    issues,
+    scores,
+    expectedDurationMs: input.renderPlan.project.durationMs,
+    sceneCount: scenes.length,
+    detectedSceneCount: analysis.sceneChangesSec.length,
+    repeatedFootageCount: analysis.repeatedRanges.filter((range) => range.occurrences > 1).length,
+    silenceRatio,
+  });
+
+  const report = videoQualityReportSchema.parse({
+    schemaVersion: '1.0.0',
+    reportId: `vqa-${input.renderPlan.renderPlanId}`,
+    videoRef: input.videoPath,
+    renderPlanId: input.renderPlan.renderPlanId,
+    editPlanId: input.renderPlan.editPlanId,
+    timelineId: input.renderPlan.timelineId,
+    analyzedAt: new Date().toISOString(),
+    decision: gate.decision,
+    approval,
+    scores,
+    issues,
+    revision,
+    revisionHistory: input.revisionHistory ?? [],
+    observability: {
+      analysisDurationMs: Date.now() - startedAt,
+      providers: ['ffmpeg', ...(visionProvider ? [visionProvider.id] : []), ...(audioProvider ? [audioProvider.id] : [])],
+      models: [],
+      framesAnalyzed,
+      audioAnalyzedMs,
+      issuesFound: issues.length,
+      revisionCount: input.revisionHistory?.length ?? 0,
+      finalDecision: gate.decision,
+    },
+  });
+
+  return { report, critique, technicalChecks };
+}
+
+export function canContinueRevision(completedRevisions: number, config: Partial<QaConfig> = {}): boolean {
+  return shouldContinueRevision(completedRevisions, qaConfigSchema.parse(config));
+}
+
+function technicalIssues(checks: TechnicalCheck[], input: QaInput): QualityIssue[] {
+  const issues: QualityIssue[] = [];
+  let index = 0;
+  for (const check of checks) {
+    if (check.passed) continue;
+    index += 1;
+    const severity: QualityIssue['severity'] = check.name === 'video-stream' || check.name === 'audio-stream' ? 'critical' : check.name === 'resolution' || check.name === 'duration' ? 'high' : 'medium';
+    issues.push({
+      issueId: `technical-${index}`,
+      category: 'technical',
+      severity,
+      startMs: 0,
+      endMs: input.renderPlan.project.durationMs,
+      description: `Technical check failed: ${check.name}`,
+      evidence: { method: 'ffprobe', detail: check.detail },
+      expectedBehavior: `${check.name} must match the approved render expectations`,
+      actualBehavior: check.detail,
+      source: 'video-qa',
+      confidence: 0.97,
+      recommendedAction: check.name === 'audio-stream' ? 're-render with the audio track muxed' : 're-render with the correct output settings',
+    });
+  }
+  return issues;
+}
+
+async function visionIssues(provider: VisionProvider, input: QaInput, narration: Array<{ startMs: number; endMs: number }>): Promise<QualityIssue[]> {
+  try {
+    const sampleTimes = narration.slice(0, 8).map((entry) => Math.round((entry.startMs + entry.endMs) / 2));
+    const vision = await provider.analyzeFrames(input.videoPath, sampleTimes);
+    return vision.observations.map((observation, index) => ({
+      issueId: `vision-${index}`,
+      category: 'narration' as const,
+      severity: 'low' as const,
+      startMs: observation.startMs,
+      endMs: observation.endMs,
+      description: observation.description,
+      evidence: { method: 'vision-provider', detail: provider.id },
+      expectedBehavior: 'the frame content should match the narration',
+      actualBehavior: observation.description,
+      source: 'vision-llm',
+      confidence: observation.confidence,
+      recommendedAction: 'review the affected scene in the visual plan',
+    }));
+  } catch {
+    throw new QaProviderUnavailableError(provider.id);
+  }
+}
