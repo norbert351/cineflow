@@ -9,6 +9,7 @@ import { renderManifestSchema as renderOutputSchema } from './render-planning.js
 import { motionGraphicsOutputSchema } from './motion-graphics.js';
 import { publishOutputSchema } from './publish.js';
 import { publishingPackageSchema, publishedArtifactSchema } from './publishing-platform.js';
+import { channelLearningProfileSchema, learningSignalSchema, performanceSnapshotSchema, recommendationSchema, retentionAnalysisSchema } from './analytics-platform.js';
 import { qualityVerdictSchema } from './quality-verdict.js';
 import { renderManifestSchema } from './render-manifest.js';
 import { researchOutputSchema } from './research.js';
@@ -41,6 +42,11 @@ export const CONTRACT_SCHEMAS = {
   'publish-output.v1': publishOutputSchema,
   'publishing-package.v1': publishingPackageSchema,
   'published-artifact.v1': publishedArtifactSchema,
+  'performance-snapshot.v1': performanceSnapshotSchema,
+  'retention-analysis.v1': retentionAnalysisSchema,
+  'learning-signal.v1': learningSignalSchema,
+  'channel-learning-profile.v1': channelLearningProfileSchema,
+  'recommendation.v1': recommendationSchema,
   'render-manifest.v1': renderManifestSchema,
   'render-output.v1': renderOutputSchema,
 } as const;

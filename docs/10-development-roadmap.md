@@ -247,7 +247,35 @@ Exit criteria: one approved render publishes to a platform through a verified,
 recorded artifact; TikTok and Instagram adapters reuse the same provider
 interface.
 
-## Phase 14: SaaS
+## Phase 14: Analytics and Continuous Learning
+
+| Package | Scope |
+|---|---|
+| `packages/metrics` | metric ids, derived metrics, time windows, window compatibility, stats, outliers |
+| `packages/performance` | immutable PerformanceSnapshot store, rolling channel baseline, experiments |
+| `packages/analytics` | data quality assessment, collection jobs with retry/backoff/incremental sync |
+| `packages/analytics-providers` | AnalyticsProvider interface, YouTube adapter (injected HTTP, no creds), mock/unconfigured providers |
+| `packages/retention-analysis` | retention curve events mapped to chapters/scenes/beats, evidence levels |
+| `packages/ctr-analysis` | CTR quadrant patterns as hypotheses, never CTR alone |
+| `packages/topic-analysis` | topic/subtopic outcomes with sample-size discipline |
+| `packages/content-analysis` | feature-performance correlations, never causation |
+| `packages/learning` | LearningSignals + ChannelLearningProfile, channel isolation |
+| `packages/recommendations` | recommendation engine with evidence, confidence, impact, risk, expiry |
+
+The platform observes published content, measures outcomes and explains
+patterns without rewriting production decisions. Raw analytics data never
+mutates plans directly: downstream stages consume structured
+LearningSignals and the ChannelLearningProfile, which are channel-specific
+by default. Confidence and sample size are tracked on every signal and
+recommendation; small samples never produce strong conclusions.
+See `docs/22-analytics.md`.
+
+Exit criteria: a published artifact flows through provider collection to
+snapshots, retention/CTR/topic/content analyses, learning signals, a
+channel learning profile and evidence-backed recommendations, all tested
+with the full mocked integration flow.
+
+## Phase 15: SaaS
 
 | Module | Scope |
 |---|---|

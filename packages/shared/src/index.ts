@@ -17,6 +17,7 @@ export * from './contracts/seo.js';
 export * from './contracts/quality-verdict.js';
 export * from './contracts/publish.js';
 export * from './contracts/publishing-platform.js';
+export * from './contracts/analytics-platform.js';
 export { renderManifestSchema as legacyRenderManifestSchema, type RenderManifest as LegacyRenderManifest } from './contracts/render-manifest.js';
 export * from './contracts/provider.js';
 export * from './contracts/research-platform.js';

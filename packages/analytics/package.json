@@ -18,7 +18,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cineflow/shared": "workspace:*"
+    "@cineflow/shared": "workspace:*",
+    "@cineflow/metrics": "workspace:*",
+    "@cineflow/performance": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
