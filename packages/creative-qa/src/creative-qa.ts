@@ -60,15 +60,26 @@ export function analyzeCreative(input: CreativeQaInput): QualityIssue[] {
   const { analysis, scenes, expectedDurationMs } = input;
   const openingMs = input.openingChangeMs ?? 2500;
   const maxFinalMs = input.maxFinalSceneMs ?? 6000;
+  // Editorial scene changes are confirmed against the PLAN; raw scdet events
+  // that do not coincide with a planned boundary are technical frame changes
+  // (fades, motion, compression) and never count as editorial scenes.
+  const confirmed = analysis.sceneChangeStats?.confirmedBoundarySec ?? [];
+  const confirmedMs = confirmed.map((seconds) => Math.round(seconds * 1000));
+  const technicalChanges = analysis.sceneChangeStats?.technicalFrameChanges ?? analysis.sceneChangesSec.length;
   const detectedMs = analysis.sceneChangesSec.map((seconds) => Math.round(seconds * 1000));
+  // Opening strength uses the earliest RAW visual change (motion reads as a
+  // technical frame change); editorial confirmation is not required for the
+  // opening to be considered alive.
+  const rawFirst = detectedMs.length > 0 ? (detectedMs[0] ?? Number.POSITIVE_INFINITY) : Number.POSITIVE_INFINITY;
+  const confirmedFirst = confirmedMs.length > 0 ? (confirmedMs[0] ?? Number.POSITIVE_INFINITY) : Number.POSITIVE_INFINITY;
+  const firstChange = Math.min(rawFirst, confirmedFirst);
 
   // Opening strength: the first scene must establish visual motion early.
-  const firstChange = detectedMs.length > 0 ? detectedMs[0] ?? Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY;
-  if (firstChange > openingMs || detectedMs.length === 0) {
+  if (firstChange > openingMs || (confirmedMs.length === 0 && detectedMs.length === 0)) {
     const firstScene = scenes[0];
     issues.push(
       issue('high', 0, Math.min(openingMs, expectedDurationMs), 'Weak opening',
-        firstChange === Number.POSITIVE_INFINITY ? 'no visual change detected' : 'first change at ' + firstChange + 'ms',
+        firstChange === Number.POSITIVE_INFINITY ? 'no visual change detected' : 'first confirmed change at ' + firstChange + 'ms',
         'the opening should hook the viewer within the first seconds',
         'the first visual holds without change past the opening window',
         're-cut the opening scene in the edit plan', 0.88),
@@ -91,9 +102,9 @@ export function analyzeCreative(input: CreativeQaInput): QualityIssue[] {
     }
   }
 
-  // Narrative progression: planned scene order should be visible as detected
-  // scene changes; a missing change between consecutive distinct scenes means
-  // the render collapsed two scenes into one.
+  // Narrative progression: planned scene order should be visible as confirmed
+  // editorial scene changes; a missing change between consecutive distinct
+  // scenes means the render collapsed two scenes into one.
   for (let i = 1; i < scenes.length; i += 1) {
     const prev = scenes[i - 1];
     const current = scenes[i];
@@ -101,11 +112,12 @@ export function analyzeCreative(input: CreativeQaInput): QualityIssue[] {
     const sameAssets = prev.assetRefs.length > 0 && prev.assetRefs.join(',') === current.assetRefs.join(',');
     if (sameAssets) continue;
     const boundary = current.startMs;
-    const changeNearby = detectedMs.some((detected) => Math.abs(detected - boundary) <= 450);
+    const changeNearby = confirmedMs.some((detected) => Math.abs(detected - boundary) <= 450) ||
+      (confirmedMs.length === 0 && detectedMs.some((detected) => Math.abs(detected - boundary) <= 450));
     if (!changeNearby) {
       issues.push(
         issue('medium', prev.endMs - 250, current.startMs + 250, 'Missing scene change',
-          'scene ' + prev.sceneId + ' to ' + current.sceneId + ' shows no visual change at ' + boundary + 'ms',
+          'scene ' + prev.sceneId + ' to ' + current.sceneId + ' shows no confirmed visual change at ' + boundary + 'ms',
           'distinct planned scenes should be visible as visual changes',
           'the render plays two planned scenes as one continuous visual',
           'check the render segment order for the affected region', 0.82),
@@ -126,13 +138,14 @@ export function analyzeCreative(input: CreativeQaInput): QualityIssue[] {
     );
   }
 
-  // Pacing: measured scene count vs planned scene count.
-  if (scenes.length >= 3 && detectedMs.length > 0) {
-    const ratio = detectedMs.length / scenes.length;
+  // Pacing: measured TECHNICAL frame changes vs planned scene count. A high
+  // technical count with healthy editorial confirmation is not over-editing.
+  if (scenes.length >= 3 && technicalChanges > 0) {
+    const ratio = technicalChanges / scenes.length;
     if (ratio > 2.2) {
       issues.push(
         issue('low', 0, expectedDurationMs, 'Over-edited',
-          detectedMs.length + ' detected changes for ' + scenes.length + ' planned scenes',
+          technicalChanges + ' technical frame changes for ' + scenes.length + ' planned scenes',
           'the edit should stay close to the approved scene count',
           'the render changes visuals far more often than planned',
           'review the edit plan rhythm decisions', 0.7),

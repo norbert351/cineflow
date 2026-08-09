@@ -68,6 +68,12 @@ export const qualityIssueSchema = z
     source: z.string().min(1),
     confidence: z.number().min(0).max(1),
     recommendedAction: z.string().min(1),
+    /** Why the problem exists (deterministic diagnosis where possible). */
+    rootCause: z.string().optional(),
+    /** What the targeted revision should change in measurable terms. */
+    expectedImprovement: z.string().optional(),
+    /** Scene ids affected by this issue, when resolvable from the plan. */
+    affectedSceneIds: z.array(z.string().min(1)).optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -116,20 +122,104 @@ export type QualityScores = z.infer<typeof qualityScoresSchema>;
 // Gate decision and approval
 // ---------------------------------------------------------------------------
 
-export const QA_GATE_DECISIONS = ['PASS', 'REVISION_REQUIRED', 'REJECTED'] as const;
+/**
+ * Two-dimensional gate model (production validation fix):
+ * - TECHNICAL_VALIDITY answers "does the MP4 work" (no critical/high issues,
+ *   technical gate passes).
+ * - VIEWER_QUALITY answers "is this actually a good video" (every quality
+ *   gate passes and the aggregate meets the minimum).
+ * PASS requires BOTH. A technically valid but creatively failing production
+ * is TECHNICALLY_VALID, never PASS, never VIDEO_READY.
+ */
+export const QA_GATE_DECISIONS = ['PASS', 'TECHNICALLY_VALID', 'REVISION_REQUIRED', 'REJECTED'] as const;
 
 export type QaGateDecision = (typeof QA_GATE_DECISIONS)[number];
+
+export const QA_GATE_NAMES = [
+  'TECHNICAL',
+  'CONTENT',
+  'NARRATION',
+  'VISUAL',
+  'AUDIO',
+  'CREATIVE',
+  'RETENTION',
+  'FINAL',
+] as const;
+
+export type QaGateName = (typeof QA_GATE_NAMES)[number];
 
 export const QA_APPROVAL_STATUSES = ['AUTO_APPROVED', 'AWAITING_APPROVAL', 'REVISION_REQUIRED', 'REJECTED'] as const;
 
 export type QaApprovalStatus = (typeof QA_APPROVAL_STATUSES)[number];
 
+/** One gate result: its score, its configured minimum and whether it passed. */
+export const qaGateResultSchema = z
+  .object({
+    gate: z.enum(QA_GATE_NAMES),
+    score: z.number().min(0).max(10),
+    threshold: z.number().min(0).max(10),
+    passed: z.boolean(),
+    blockingIssueIds: z.array(z.string().min(1)).default([]),
+  })
+  .strict();
+
+export type QaGateResult = z.infer<typeof qaGateResultSchema>;
+
+/** Editorial vs technical scene-change accounting (never conflated). */
+export const sceneChangeStatsSchema = z
+  .object({
+    /** Scene count from the approved timeline plan (source of truth). */
+    plannedScenes: z.number().int().nonnegative(),
+    /** Planned boundaries that are visible in the render as visual changes. */
+    editorialBoundaries: z.number().int().nonnegative(),
+    /** Raw FFmpeg scdet events NOT explained by a planned boundary (fades, motion, compression). */
+    technicalFrameChanges: z.number().int().nonnegative(),
+    /** Planned boundaries that could NOT be confirmed in the render. */
+    missingBoundaries: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type SceneChangeStats = z.infer<typeof sceneChangeStatsSchema>;
+
+/** Repeated asset usage with intentional-vs-lazy classification. */
+export const repeatedAssetSchema = z
+  .object({
+    hash: z.string().min(1),
+    occurrences: z.number().int().positive(),
+    timeMs: z.number().nonnegative(),
+    durationMs: z.number().nonnegative(),
+    scenes: z.array(z.string().min(1)).default([]),
+    classification: z.enum(['intentional', 'lazy']),
+    recommendation: z.string().min(1),
+  })
+  .strict();
+
+export type RepeatedAsset = z.infer<typeof repeatedAssetSchema>;
+
+/** Per-beat narration-to-visual alignment evidence. */
+export const alignmentEntrySchema = z
+  .object({
+    sentenceId: z.string().min(1),
+    text: z.string().min(1),
+    startMs: z.number().nonnegative(),
+    endMs: z.number().nonnegative(),
+    sceneId: z.string().min(1),
+    assetRefs: z.array(z.string().min(1)).default([]),
+    /** image | video | diagram | graphics | unknown */
+    visualType: z.string().default('unknown'),
+    /** From the approved VisualPlan when provided; null when not measured (never invented). */
+    relevanceScore: z.number().min(0).max(1).nullable().default(null),
+  })
+  .strict();
+
+export type AlignmentEntry = z.infer<typeof alignmentEntrySchema>;
+
 /**
- * The gate decision is the deterministic verdict of the quality aggregator:
- * any CRITICAL issue rejects the production, HIGH issues above the configured
- * threshold force a revision, everything else passes. A critical failure must
- * stay visible even when the aggregate score is high, so the gate is derived
- * from issues, never from the overall score alone.
+ * The gate decision is the deterministic verdict of the quality aggregator.
+ * Any CRITICAL issue rejects, HIGH issues above the threshold force a
+ * revision, and every quality gate must pass before a production can be
+ * considered PASS (approvable). A production with zero visual/audio/creative/
+ * retention quality can never pass, regardless of how clean the render is.
  */
 export const qaGateDecisionSchema = z.enum(QA_GATE_DECISIONS);
 
@@ -240,6 +330,21 @@ export const qaConfigSchema = z
     silenceThresholdDb: z.number().negative().default(-35),
     minSilenceMs: z.number().nonnegative().default(300),
     frozenMinMs: z.number().nonnegative().default(800),
+    // Per-gate minimums: every gate must pass before a production is PASS.
+    gateTechnicalMin: z.number().min(0).max(10).default(6),
+    gateContentMin: z.number().min(0).max(10).default(5),
+    gateNarrationMin: z.number().min(0).max(10).default(5),
+    gateVisualMin: z.number().min(0).max(10).default(5),
+    gateAudioMin: z.number().min(0).max(10).default(5),
+    gateCreativeMin: z.number().min(0).max(10).default(5),
+    gateRetentionMin: z.number().min(0).max(10).default(5),
+    // Categories where a zero score blocks approval unconditionally when the
+    // production requires them (a video always does).
+    zeroScoreBlockCategories: z
+      .array(z.enum(['visual', 'audio', 'creative', 'retention']))
+      .default(['visual', 'audio', 'creative', 'retention']),
+    // Scene change classification tolerance.
+    boundaryToleranceSec: z.number().positive().default(0.45),
   })
   .strict();
 
@@ -260,10 +365,20 @@ export const videoQualityReportSchema = z
     analyzedAt: z.string().min(1),
     decision: z.enum(QA_GATE_DECISIONS),
     approval: z.enum(QA_APPROVAL_STATUSES),
+    /** "Does the MP4 work": no criticals, no excess highs, technical gate passes. */
+    technicalValidity: z.enum(['PASS', 'FAIL']),
+    /** "Is this actually a good video": every quality gate passes. */
+    viewerQuality: z.enum(['PASS', 'FAIL']),
+    gates: z.array(qaGateResultSchema).default([]),
     scores: qualityScoresSchema,
     issues: z.array(qualityIssueSchema).default([]),
     revision: revisionDecisionSchema,
     revisionHistory: z.array(revisionHistoryEntrySchema).default([]),
+    sceneChangeStats: sceneChangeStatsSchema.default({
+      plannedScenes: 0, editorialBoundaries: 0, technicalFrameChanges: 0, missingBoundaries: 0,
+    }),
+    reuse: z.object({ repeatedAssets: z.array(repeatedAssetSchema).default([]) }).default({ repeatedAssets: [] }),
+    alignment: z.array(alignmentEntrySchema).default([]),
     observability: qaObservabilitySchema,
   })
   .strict()
@@ -273,6 +388,12 @@ export const videoQualityReportSchema = z
     }
     if (value.decision === 'REVISION_REQUIRED' && !value.revision.required) {
       ctx.addIssue({ code: 'custom', message: 'a REVISION_REQUIRED report must carry a required revision decision', path: ['revision'] });
+    }
+    if (value.decision === 'TECHNICALLY_VALID' && (value.technicalValidity !== 'PASS' || value.viewerQuality !== 'FAIL')) {
+      ctx.addIssue({ code: 'custom', message: 'a TECHNICALLY_VALID report must have technicalValidity PASS and viewerQuality FAIL', path: ['decision'] });
+    }
+    if (value.decision === 'PASS' && (value.technicalValidity !== 'PASS' || value.viewerQuality !== 'PASS')) {
+      ctx.addIssue({ code: 'custom', message: 'a PASS report must have both technicalValidity PASS and viewerQuality PASS', path: ['decision'] });
     }
   });
 

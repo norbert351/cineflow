@@ -12,14 +12,15 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cineflow/shared": "workspace:*",
-    "@cineflow/control-plane": "workspace:*",
-    "@cineflow/artifacts": "workspace:*",
-    "@cineflow/production-runs": "workspace:*",
-    "@cineflow/identity": "workspace:*",
-    "@cineflow/usage": "workspace:*",
     "@cineflow/agent-api": "workspace:*",
-    "@cineflow/storage": "workspace:*"
+    "@cineflow/artifacts": "workspace:*",
+    "@cineflow/control-plane": "workspace:*",
+    "@cineflow/identity": "workspace:*",
+    "@cineflow/production-runs": "workspace:*",
+    "@cineflow/shared": "workspace:*",
+    "@cineflow/storage": "workspace:*",
+    "@cineflow/usage": "workspace:*",
+    "@cineflow/video-qa": "workspace:*"
   },
   "devDependencies": {
     "vitest": "^4.1.10",

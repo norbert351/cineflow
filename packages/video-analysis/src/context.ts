@@ -1,4 +1,4 @@
-import type { AudioLevels, DecodeErrorReport, FrameSample, RegionStats, RepeatedRange, TimeSegment, VideoProbe } from './analysis.js';
+import type { AudioLevels, DecodeErrorReport, FrameSample, RegionStats, RepeatedRange, SceneChangeStats, TimeSegment, VideoProbe } from './analysis.js';
 
 /**
  * Everything the deterministic analysis pass measured about the rendered
@@ -11,6 +11,8 @@ export interface AnalysisContext {
   blackSegments: TimeSegment[];
   frozenSegments: TimeSegment[];
   sceneChangesSec: number[];
+  /** Editorial vs technical scene-change accounting (planned boundaries are the source of truth). */
+  sceneChangeStats?: SceneChangeStats;
   frameHashes: FrameSample[];
   repeatedRanges: RepeatedRange[];
   silenceSegments: TimeSegment[];

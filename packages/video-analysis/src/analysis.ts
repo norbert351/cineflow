@@ -200,6 +200,49 @@ export async function detectFrozenSegments(path: string, options: { noiseDb?: nu
 }
 
 /** Scene change timestamps via scdet. Returns seconds. */
+export interface SceneChangeStats {
+  /** Scene count from the approved timeline plan (source of truth). */
+  plannedScenes: number;
+  /** Planned boundaries visible in the render as confirmed visual changes. */
+  editorialBoundaries: number;
+  /** Raw FFmpeg scdet events NOT explained by a planned boundary. */
+  technicalFrameChanges: number;
+  /** Planned boundaries that could NOT be confirmed in the render. */
+  missingBoundaries: number;
+  /** Planned boundary times (seconds) that were confirmed by a detected change. */
+  confirmedBoundarySec: number[];
+}
+
+/**
+ * Classify raw FFmpeg scdet events against the PLANNED editorial boundaries.
+ * The planned timeline is the source of truth for the editorial scene count;
+ * scdet events that do not coincide with a planned boundary are technical
+ * frame changes (fades, camera motion, compression noise, brightness shifts)
+ * and must never be counted as editorial scenes.
+ */
+export async function detectEditorialSceneChanges(
+  path: string,
+  plannedBoundariesSec: number[],
+  options: { threshold?: number; boundaryToleranceSec?: number } = {},
+): Promise<SceneChangeStats> {
+  const tolerance = options.boundaryToleranceSec ?? 0.45;
+  const raw = await detectSceneChanges(path, options.threshold);
+  const confirmedBoundarySec: number[] = [];
+  for (const boundary of plannedBoundariesSec) {
+    if (raw.some((event) => Math.abs(event - boundary) <= tolerance)) {
+      confirmedBoundarySec.push(boundary);
+    }
+  }
+  const technicalFrameChanges = raw.filter((event) => !plannedBoundariesSec.some((boundary) => Math.abs(event - boundary) <= tolerance));
+  return {
+    plannedScenes: plannedBoundariesSec.length + 1,
+    editorialBoundaries: confirmedBoundarySec.length,
+    technicalFrameChanges: technicalFrameChanges.length,
+    missingBoundaries: plannedBoundariesSec.length - confirmedBoundarySec.length,
+    confirmedBoundarySec,
+  };
+}
+
 export async function detectSceneChanges(path: string, threshold = 1.0): Promise<number[]> {
   const args = buildArgs([
     ['-i', path],

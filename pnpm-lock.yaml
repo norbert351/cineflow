@@ -2443,6 +2443,9 @@ importers:
       '@cineflow/usage':
         specifier: workspace:*
         version: link:../usage
+      '@cineflow/video-qa':
+        specifier: workspace:*
+        version: link:../video-qa
     devDependencies:
       '@types/node':
         specifier: 22.20.1

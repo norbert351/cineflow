@@ -56,6 +56,12 @@ export const artifactRecordSchema = z.object({
   /** Signed download URL with expiry; never a filesystem path. */
   downloadUrl: z.string().url().optional(),
   expiresAt: z.string().datetime().optional(),
+  /** Set once the artifact bytes passed deterministic validation. */
+  validated: z.boolean().default(false),
+  /** SHA-256 of the stored bytes; the downloaded bytes must match it. */
+  sha256: z.string().optional(),
+  /** Deterministic validation result (checks, duration, resolution, codecs). */
+  validation: z.record(z.string(), z.unknown()).optional(),
 });
 export type ArtifactRecord = z.infer<typeof artifactRecordSchema>;
 export type ArtifactType = z.infer<typeof artifactTypeSchema>;
@@ -73,6 +79,10 @@ export const videoResultSchema = z.object({
   thumbnailUrl: z.string().url().optional(),
   captionsUrl: z.string().url().optional(),
   summary: z.string().optional(),
+  /** Validated VIDEO artifact identity (production validation fix). */
+  artifactId: z.string().optional(),
+  sha256: z.string().optional(),
+  validationChecks: z.array(z.record(z.string(), z.unknown())).optional(),
 });
 export type VideoResult = z.infer<typeof videoResultSchema>;
 

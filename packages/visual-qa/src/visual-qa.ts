@@ -1,5 +1,5 @@
-import type { QualityIssue } from '@cineflow/shared';
-import type { AnalysisContext } from '@cineflow/video-analysis';
+import type { QualityIssue, RepeatedAsset } from '@cineflow/shared';
+import type { AnalysisContext, RepeatedRange } from '@cineflow/video-analysis';
 
 /**
  * Visual QA evaluates what actually appears on screen: repeated footage,
@@ -105,14 +105,18 @@ export function analyzeVisual(input: VisualQaInput): QualityIssue[] {
     const firstSeen = seenHashes.get(range.hash);
     if (firstSeen !== undefined && Math.abs(firstSeen - range.timeMs) > 800) {
       const severity: QualityIssue['severity'] = range.durationMs >= 1500 ? 'high' : 'medium';
-      issues.push(
-        issue(severity, Math.min(firstSeen, range.timeMs), Math.max(firstSeen, range.timeMs) + range.durationMs,
+      const affectedScenes = scenesForRange(scenes, range.timeMs, range.durationMs);
+      issues.push({
+        ...issue(severity, Math.min(firstSeen, range.timeMs), Math.max(firstSeen, range.timeMs) + range.durationMs,
           'Repeated footage',
           'identical frames at ' + firstSeen + 'ms and ' + range.timeMs + 'ms',
           'each scene should show distinct visual material',
           'the same footage appears twice in the render',
           'swap the repeated asset in the visual plan', 0.92),
-      );
+        rootCause: 'the same source asset or a visually identical segment plays in more than one region',
+        expectedImprovement: 'each repeated occurrence uses a distinct asset, reducing repeated footage to zero',
+        affectedSceneIds: affectedScenes.length > 0 ? affectedScenes : undefined,
+      });
     } else {
       seenHashes.set(range.hash, range.timeMs);
     }
@@ -185,4 +189,65 @@ export function analyzeVisual(input: VisualQaInput): QualityIssue[] {
 
 export function resetVisualQaCounter(): void {
   counter = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Asset reuse classification (intentional continuity vs lazy reuse)
+// ---------------------------------------------------------------------------
+
+function sceneIndexFor(scenes: VisualQaInput['scenes'], ms: number): number {
+  return scenes.findIndex((scene) => ms >= scene.startMs && ms < scene.endMs);
+}
+
+function scenesForRange(scenes: VisualQaInput['scenes'], startMs: number, durationMs: number): string[] {
+  const start = sceneIndexFor(scenes, startMs);
+  const end = sceneIndexFor(scenes, startMs + Math.min(durationMs, 2000));
+  const ids = new Set<string>();
+  for (const idx of [start, end]) {
+    const scene = idx >= 0 ? scenes[idx] : undefined;
+    if (scene) ids.add(scene.sceneId);
+  }
+  return [...ids];
+}
+
+/**
+ * Classify every repeated footage range: intentional when all occurrences sit
+ * inside one scene or in adjacent scenes (continuity), lazy when the same
+ * footage recurs across unrelated, non-adjacent regions. The report can then
+ * distinguish a deliberate visual motif from asset-reuse shortcuts.
+ */
+export function analyzeReuse(analysis: AnalysisContext, scenes: VisualQaInput['scenes']): RepeatedAsset[] {
+  const repeatedAssets: RepeatedAsset[] = [];
+  const byHash = new Map<string, RepeatedRange[]>();
+  for (const range of analysis.repeatedRanges) {
+    const list = byHash.get(range.hash) ?? [];
+    list.push(range);
+    byHash.set(range.hash, list);
+  }
+  for (const [hash, ranges] of byHash) {
+    if (ranges.length < 2) continue;
+    const occurrences = ranges.length;
+    const first = ranges[0]!;
+    const sceneIndices = ranges.map((range) => sceneIndexFor(scenes, range.timeMs)).filter((idx) => idx >= 0);
+    const unique = new Set(sceneIndices);
+    let classification: RepeatedAsset['classification'];
+    let recommendation: string;
+    if (unique.size <= 1 || (unique.size === 2 && Math.abs([...unique][0]! - [...unique][1]!) <= 1)) {
+      classification = 'intentional';
+      recommendation = 'keep: the footage serves one continuous idea or an adjacent-scene motif';
+    } else {
+      classification = 'lazy';
+      recommendation = 'swap the repeated asset in the visual plan for the non-adjacent scene usages';
+    }
+    repeatedAssets.push({
+      hash,
+      occurrences,
+      timeMs: first.timeMs,
+      durationMs: first.durationMs,
+      scenes: sceneIndices.map((idx) => scenes[idx]?.sceneId ?? 'unknown'),
+      classification,
+      recommendation,
+    });
+  }
+  return repeatedAssets;
 }

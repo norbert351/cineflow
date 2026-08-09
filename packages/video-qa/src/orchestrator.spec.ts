@@ -37,21 +37,30 @@ function timeline() {
   return timelinePlanSchema.parse({
     schemaVersion: '1.0.0', planId: 'timeline-qa', scriptId: 'script-1',
     sourceRefs: { scenePlan: '1.0.0', visualPlan: '1.0.0' },
-    metadata: { fps: 24, timecodeMode: 'non-drop-frame', vfrAware: false, timebase: 'milliseconds', resolution: { width: 160, height: 90 }, aspectRatio: '16:9', durationMs: 2000 },
+    metadata: { fps: 24, timecodeMode: 'non-drop-frame', vfrAware: false, timebase: 'milliseconds', resolution: { width: 160, height: 90 }, aspectRatio: '16:9', durationMs: 6000 },
     tracks: [{ id: 'video-1', kind: 'video', name: 'Video 1', index: 0 }, { id: 'voiceover-1', kind: 'voiceover', name: 'Voiceover 1', index: 2 }],
-    layers: [{ id: 'video-base', name: 'Base', kind: 'video', trackId: 'video-1', startMs: 0, endMs: 2000, priority: 0 }],
+    layers: [{ id: 'video-base', name: 'Base', kind: 'video', trackId: 'video-1', startMs: 0, endMs: 6000, priority: 0 }],
     regions: [
-      { id: 'region-sc1', kind: 'scene', startMs: 0, endMs: 1000, sceneId: 'sc1', assetRefs: ['a1'], label: 'sc1' },
-      { id: 'region-sc2', kind: 'scene', startMs: 1000, endMs: 2000, sceneId: 'sc2', assetRefs: ['a2'], label: 'sc2' },
+      { id: 'region-sc1', kind: 'scene', startMs: 0, endMs: 3000, sceneId: 'sc1', assetRefs: ['a1'], label: 'sc1' },
+      { id: 'region-sc2', kind: 'scene', startMs: 3000, endMs: 6000, sceneId: 'sc2', assetRefs: ['a2'], label: 'sc2' },
     ],
     cuePoints: [],
-    transitions: [{ id: 'tr-1', fromSceneId: 'sc1', toSceneId: 'sc2', type: 'cross-dissolve', durationMs: 200, boundaryMs: 1000, overlapMs: 200 }],
+    transitions: [{ id: 'tr-1', fromSceneId: 'sc1', toSceneId: 'sc2', type: 'cross-dissolve', durationMs: 200, boundaryMs: 3000, overlapMs: 200 }],
     effects: [],
-    captions: { enabled: true, style: 'bottom-center', maxCharsPerLine: 42, entries: [{ id: 'cap-1', sentenceId: 's1', sceneId: 'sc1', groupId: 'g1', startMs: 0, endMs: 2000, text: 'Deep water hides strange lights', lines: ['Deep water hides strange lights'] }] },
+    captions: {
+      enabled: true, style: 'bottom-center', maxCharsPerLine: 42,
+      entries: [
+        { id: 'cap-1', sentenceId: 's1', sceneId: 'sc1', groupId: 'g1', startMs: 0, endMs: 3000, text: 'Deep water hides strange lights', lines: ['Deep water hides strange lights'] },
+        { id: 'cap-2', sentenceId: 's2', sceneId: 'sc2', groupId: 'g2', startMs: 3000, endMs: 6000, text: 'The current carries them past', lines: ['The current carries them past'] },
+      ],
+    },
     graphics: { entries: [] },
     synchronization: {
-      narration: [{ sentenceId: 's1', chapterId: 'chapter-1', sceneId: 'sc1', text: 'Deep water hides strange lights.', startMs: 0, endMs: 2000, wpm: 60 }],
-      music: [{ id: 'm1', kind: 'music', startMs: 0, endMs: 2000, label: 'bed' }],
+      narration: [
+        { sentenceId: 's1', chapterId: 'chapter-1', sceneId: 'sc1', text: 'Deep water hides strange lights.', startMs: 0, endMs: 3000, wpm: 60 },
+        { sentenceId: 's2', chapterId: 'chapter-2', sceneId: 'sc2', text: 'The current carries them past.', startMs: 3000, endMs: 6000, wpm: 60 },
+      ],
+      music: [{ id: 'm1', kind: 'music', startMs: 0, endMs: 6000, label: 'bed' }],
       sfx: [], silence: [],
     },
     validation: { passed: true, issues: [] },
@@ -78,15 +87,22 @@ function editPlan() {
 function renderPlan() {
   return renderPlanSchema.parse({
     schemaVersion: '1.0.0', renderPlanId: 'rp-qa', editPlanId: 'edit-qa-v1', timelineId: 'timeline-qa',
-    project: { title: 'QA Fixture', durationMs: 2000, resolution: { width: 1920, height: 1080 }, fps: 24, aspectRatio: '16:9', timecodeMode: 'non-drop-frame' },
+    project: { title: 'QA Fixture', durationMs: 6000, resolution: { width: 1920, height: 1080 }, fps: 24, aspectRatio: '16:9', timecodeMode: 'non-drop-frame' },
     output: { format: 'mp4', videoCodec: 'h264', audioCodec: 'aac', quality: { crf: 23, preset: 'veryfast' } },
     videoTracks: [
-      { id: 'vt-1', kind: 'video', assetRef: 'a1', sourcePath: assetA, startMs: 0, endMs: 1000, sourceInMs: 0, sourceOutMs: 1000 },
-      { id: 'vt-2', kind: 'video', assetRef: 'a2', sourcePath: assetB, startMs: 1000, endMs: 2000, sourceInMs: 0, sourceOutMs: 1000 },
+      { id: 'sc1', kind: 'video', assetRef: 'a1', sourcePath: assetA, startMs: 0, endMs: 3000, sourceInMs: 0, sourceOutMs: 3000 },
+      { id: 'sc2', kind: 'video', assetRef: 'a2', sourcePath: assetB, startMs: 3000, endMs: 6000, sourceInMs: 0, sourceOutMs: 3000 },
     ],
-    transitions: [{ id: 't1', atMs: 1000, type: 'cross-dissolve', durationMs: 200, fromTrackId: 'vt-1', toTrackId: 'vt-2' }],
-    audioTracks: [{ id: 'at-1', kind: 'voiceover', assetRef: 'vo', startMs: 0, endMs: 2000, volume: 1, fadeInMs: 0, fadeOutMs: 0 }],
-    captions: { enabled: true, style: { position: 'bottom-center', fontFamily: 'Inter', fontSize: 12, fontWeight: 700, color: '#ffffff', highlightColor: '#ff00ff', backgroundOpacity: 0.5, safeZone: 'tv' }, entries: [{ startMs: 0, endMs: 2000, text: 'Deep water hides strange lights', highlightWordIndex: 0 }] },
+    transitions: [{ id: 't1', atMs: 3000, type: 'cross-dissolve', durationMs: 200, fromTrackId: 'sc1', toTrackId: 'sc2' }],
+    audioTracks: [{ id: 'at-1', kind: 'voiceover', assetRef: 'vo', startMs: 0, endMs: 6000, volume: 1, fadeInMs: 0, fadeOutMs: 0 }],
+    captions: {
+      enabled: true,
+      style: { position: 'bottom-center', fontFamily: 'Inter', fontSize: 12, fontWeight: 700, color: '#ffffff', highlightColor: '#ff00ff', backgroundOpacity: 0.5, safeZone: 'tv' },
+      entries: [
+        { startMs: 0, endMs: 3000, text: 'Deep water hides strange lights', highlightWordIndex: 0 },
+        { startMs: 3000, endMs: 6000, text: 'The current carries them past', highlightWordIndex: 0 },
+      ],
+    },
     graphics: [],
     fonts: [],
     hashes: { editPlanHash: 'a'.repeat(64), configHash: 'b'.repeat(64) },
@@ -101,7 +117,7 @@ async function renderFixture(): Promise<string> {
   await executeRender({
     editPlan: editPlan(), timelinePlan: timeline(), channel: channel(),
     assets: { a1: assetA, a2: assetB },
-    audioAssets: { 'vo:sc1': vo, 'music:m1': music },
+    audioAssets: { 'vo:sc1': vo, 'vo:sc2': vo, 'music:m1': music },
     config: { aspectRatio: '16:9', fps: 24, format: 'mp4', videoCodec: 'h264', audioCodec: 'aac', crf: 23, preset: 'veryfast', renderVersion: '12.0.0', providerVersion: '6.1.1' },
     provider: 'ffmpeg', workDir: join(work, 'render-work'), outputPath, job,
   });
@@ -114,11 +130,13 @@ beforeAll(() => {
   assetA = join(work, 'a.mp4');
   assetB = join(work, 'b.mp4');
   vo = join(work, 'vo.wav');
-  execFileSync('ffmpeg', ['-f', 'lavfi', '-i', 'color=c=0x2233cc:s=320x180:d=2:r=24', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', assetA], { stdio: 'ignore' });
-  execFileSync('ffmpeg', ['-f', 'lavfi', '-i', 'color=c=0xcc3322:s=320x180:d=2:r=24', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', assetB], { stdio: 'ignore' });
-  execFileSync('ffmpeg', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', '-y', vo], { stdio: 'ignore' });
   music = join(work, 'music.wav');
-  execFileSync('ffmpeg', ['-f', 'lavfi', '-i', 'sine=frequency=220:duration=2', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', '-y', music], { stdio: 'ignore' });
+  // Moving test patterns (not solid colors): a static fixture would correctly
+  // fail the visual gates as a bad video.
+  execFileSync('ffmpeg', ['-f', 'lavfi', '-i', 'testsrc2=s=320x180:d=3:r=24', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', assetA], { stdio: 'ignore' });
+  execFileSync('ffmpeg', ['-f', 'lavfi', '-i', 'testsrc2=s=320x180:d=3:r=24', '-vf', 'hue=h=90', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', assetB], { stdio: 'ignore' });
+  execFileSync('ffmpeg', ['-f', 'lavfi', '-i', 'sine=frequency=220:duration=6', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', '-y', vo], { stdio: 'ignore' });
+  execFileSync('ffmpeg', ['-f', 'lavfi', '-i', 'sine=frequency=110:duration=6', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', '-y', music], { stdio: 'ignore' });
 });
 
 afterAll(() => {

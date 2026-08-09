@@ -25,6 +25,39 @@ boundaries, caption presence, opening and ending behavior. Every issue carries
 a timestamp, evidence, expected and actual behavior, confidence and a
 recommended action.
 
+## Editorial vs technical scene changes
+
+FFmpeg's scdet events are NOT editorial scenes. The planned timeline is the
+source of truth: `detectEditorialSceneChanges` classifies each raw event as a
+confirmed editorial boundary (within tolerance of a planned boundary) or a
+technical frame change (fades, crossfades, motion, compression noise,
+brightness shifts). The report carries `sceneChangeStats`
+(plannedScenes, editorialBoundaries, technicalFrameChanges, missingBoundaries)
+and the creative QA reasons from the plan first, using raw detections only as
+supporting evidence.
+
+## Asset reuse
+
+Repeated footage is classified per occurrence into intentional continuity
+(same or adjacent scenes) and lazy reuse (non-adjacent regions) in
+`report.reuse.repeatedAssets`, so a deliberate motif is never conflated with
+an asset-reuse shortcut.
+
+## Artifact delivery (VIDEO_READY means a real video)
+
+The web/agent delivery layer only reports a finished video when ALL of these
+hold: the production run status is VIDEO_READY (the QA gate PASSED), a VIDEO
+artifact is registered, and `validateArtifactBytes` (ffprobe + full decode)
+passes on the stored bytes: non-zero size, valid container, video stream,
+audio stream when required, valid resolution, valid duration, valid codecs,
+duration consistent with the plan, decodes cleanly. The artifact record stores
+its sha256 and validation checks; the signed download URL
+(`/v1/artifacts/{org}/{id}/download?expires&token`) serves the actual bytes
+with `video/mp4`, and the downloaded bytes are re-validated and hash-compared
+in the acceptance test (`packages/web-api/src/acceptance.spec.ts`). A
+thumbnail, a manifest or a revision-required production is never reported as
+the final video.
+
 ## Credential rule
 
 Phase 12 needs no credentials. All analysis is local and deterministic:
@@ -49,38 +82,54 @@ reports what cannot be answered instead of inventing AI analysis.
 | `packages/film-critic` | structured criticism from measured facts across six perspectives, never a rewrite |
 | `packages/quality-aggregation` | scores, gate decision, targeted revision plan, approval state, bounded loop, orchestration mapping |
 | `packages/video-qa` | orchestrator: one analysis pass, all QA packages, critic, report (render-output QA) |
-
 ## The issue model
 
 Every issue contains: issue id, category (technical, visual, audio, narration,
 caption, creative, pacing, retention), severity (low, medium, high, critical),
 start and end time, description, evidence (method + detail), expected behavior,
-actual behavior, source, confidence and recommended action.
+actual behavior, source, confidence, recommended action, and where
+deterministically diagnosable: root cause, expected improvement and the
+affected scene ids. Nothing is reported without evidence.
 
-## Scores and the gate
+## The gate model (production validation fix)
+
+The report is two-dimensional:
+
+- TECHNICAL_VALIDITY answers "does the MP4 work": no critical issues, no
+  excess HIGH issues in the technical category, and the TECHNICAL gate passes.
+- VIEWER_QUALITY answers "is this actually a good video": every quality gate
+  (CONTENT, NARRATION, VISUAL, AUDIO, CREATIVE, RETENTION, FINAL) passes.
+
+Each gate has a configured minimum (qaConfigSchema `gate*Min`, defaults 5 for
+the quality gates, 6 for TECHNICAL and FINAL) and carries its score, threshold,
+pass/fail and the blocking issue ids. A zero score in a required category
+(visual/audio/creative/retention) blocks approval unconditionally.
+
+Decisions:
+
+| technicalValidity | viewerQuality | decision | approval |
+|---|---|---|---|
+| FAIL | FAIL | REJECTED (critical issues) or REVISION_REQUIRED (defects) | REJECTED / REVISION_REQUIRED |
+| PASS | FAIL | TECHNICALLY_VALID | REVISION_REQUIRED (held, never approved) |
+| PASS | PASS | PASS | AUTO_APPROVED (or AWAITING_APPROVAL) |
+
+A technically valid render with failing quality is TECHNICALLY_VALID and is
+NEVER reported as ready. VIDEO_READY requires PASS + a validated artifact.
+
+## Scores
 
 Nine scores: technical, visual, narration alignment, audio, caption, creative,
 pacing, retention potential and overall. Category scores start at 10 and lose
 severity-weighted points per issue. A critical issue caps its category at 4,
 so a category failure stays visible even when the aggregate is high.
 
-The gate is derived from issues, never from the score alone:
-
-| Condition | Decision |
-|---|---|
-| any CRITICAL issue | REJECTED |
-| HIGH issues above the configured threshold | REVISION_REQUIRED |
-| overall below the configured minimum | REVISION_REQUIRED |
-| otherwise | PASS |
-
-Thresholds are configurable in `qaConfigSchema` (maxHighIssues, minOverallScore,
-maxRevisions, requireHumanApproval, analysis parameters).
-
-## Revision engine
+## Revision
 
 When revision is required the report names the affected regions (with scene
-ids when known) and the upstream plan that must change. The mapping is
-category-based and never touches factual source material:
+ids when known), the responsible upstream plans, and the reasons. Actionable
+issues are high/critical issues plus non-low issues in the categories of the
+failing gates, so an aggregate-only quality failure still names its targets.
+The mapping is category-based and never touches factual source material:
 
 | Category | Revision target |
 |---|---|

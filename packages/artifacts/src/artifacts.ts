@@ -12,8 +12,9 @@ import { artifactRecordSchema } from '@cineflow/shared';
  */
 
 export interface ArtifactStorage {
-  /** Persist bytes under an artifact id; returns the record. */
-  store(record: Omit<ArtifactRecord, 'downloadUrl' | 'expiresAt'>, bytes: Uint8Array): Promise<ArtifactRecord>;
+  /** Persist bytes under an artifact id; returns the record. Validation fields
+   * are filled in later by updateValidation, never at store time. */
+  store(record: Omit<ArtifactRecord, 'downloadUrl' | 'expiresAt' | 'validated' | 'sha256' | 'validation'>, bytes: Uint8Array): Promise<ArtifactRecord>;
   /** Fetch bytes for an artifact owned by the organization. */
   read(organizationId: string, artifactId: string): Promise<{ record: ArtifactRecord; bytes: Uint8Array }>;
   get(organizationId: string, artifactId: string): Promise<ArtifactRecord | undefined>;
@@ -22,6 +23,8 @@ export interface ArtifactStorage {
   signDownloadUrl(organizationId: string, artifactId: string, ttlMs?: number): Promise<{ url: string; expiresAt: string }>;
   /** Validate a signed URL token; returns the artifact when valid. */
   resolveSignedToken(organizationId: string, artifactId: string, token: string): Promise<ArtifactRecord | undefined>;
+  /** Persist deterministic validation results on the artifact record. */
+  updateValidation(organizationId: string, artifactId: string, validated: boolean, sha256: string, validation: Record<string, unknown>): Promise<ArtifactRecord>;
 }
 
 export class LocalArtifactStorage implements ArtifactStorage {
@@ -40,7 +43,7 @@ export class LocalArtifactStorage implements ArtifactStorage {
     return createHash('sha256').update(`${organizationId}:${artifactId}:${expiresAt}:${this.signer.secret}`).digest('hex').slice(0, 32);
   }
 
-  async store(record: Omit<ArtifactRecord, 'downloadUrl' | 'expiresAt'>, bytes: Uint8Array): Promise<ArtifactRecord> {
+  async store(record: Omit<ArtifactRecord, 'downloadUrl' | 'expiresAt' | 'validated' | 'sha256' | 'validation'>, bytes: Uint8Array): Promise<ArtifactRecord> {
     const parsed = artifactRecordSchema.parse({ ...record, downloadUrl: undefined, expiresAt: undefined });
     await this.driver.put(`artifacts/${this.key(parsed.organizationId, parsed.artifactId)}`, bytes);
     this.records.set(this.key(parsed.organizationId, parsed.artifactId), structuredClone(parsed));
@@ -71,7 +74,9 @@ export class LocalArtifactStorage implements ArtifactStorage {
     if (!record) throw new Error(`artifact ${artifactId} not found in organization ${organizationId}`);
     const expiresAt = new Date(Date.now() + ttlMs).toISOString();
     const token = this.sign(organizationId, artifactId, expiresAt);
-    const url = `${this.signer.baseUrl}/v1/artifacts/${artifactId}/download?expires=${encodeURIComponent(expiresAt)}&token=${token}`;
+    // Organization id is part of the signed path so the server can resolve the
+    // token without iterating tenants; the token itself authorizes access.
+    const url = `${this.signer.baseUrl}/v1/artifacts/${encodeURIComponent(organizationId)}/${artifactId}/download?expires=${encodeURIComponent(expiresAt)}&token=${token}`;
     const updated = artifactRecordSchema.parse({ ...record, downloadUrl: url, expiresAt });
     this.records.set(this.key(organizationId, artifactId), updated);
     return { url, expiresAt };
@@ -84,6 +89,14 @@ export class LocalArtifactStorage implements ArtifactStorage {
     const expected = this.sign(organizationId, artifactId, record.expiresAt);
     if (token !== expected) return undefined;
     return record;
+  }
+
+  async updateValidation(organizationId: string, artifactId: string, validated: boolean, sha256: string, validation: Record<string, unknown>): Promise<ArtifactRecord> {
+    const record = await this.get(organizationId, artifactId);
+    if (!record) throw new Error(`artifact ${artifactId} not found in organization ${organizationId}`);
+    const updated = artifactRecordSchema.parse({ ...record, validated, sha256, validation });
+    this.records.set(this.key(organizationId, artifactId), updated);
+    return structuredClone(updated);
   }
 }
 

@@ -13,6 +13,16 @@ export interface AudioQaInput {
   audioTracks: Array<{ id: string; kind: string; startMs: number; endMs?: number }>;
   expectedDurationMs: number;
   minSilenceMs?: number;
+  /**
+   * Narration windows from the approved timeline. Silence at a window edge is
+   * an intentional pause; silence fully inside a window is an unnatural gap.
+   */
+  narrationWindows?: Array<{ startMs: number; endMs: number }>;
+  /**
+   * Silence explicitly planned by the edit (timeline synchronization.silence).
+   * Planned silence is intentional by definition and never flagged as a defect.
+   */
+  plannedSilence?: Array<{ startMs: number; endMs: number }>;
 }
 
 let counter = 0;
@@ -87,21 +97,61 @@ export function analyzeAudio(input: AudioQaInput): QualityIssue[] {
     );
   }
 
-  // Unexpected silence during scheduled audio.
+  // Unexpected silence during scheduled audio. Silence inside a planned
+  // silence window is intentional. Silence at a narration window edge is a
+  // natural pause (low). Silence fully inside a narration window is an
+  // unnatural gap (medium/high) and the revision target.
   const scheduled = audioTracks.flatMap((track) => (track.endMs ? [{ start: track.startMs, end: track.endMs }] : []));
+  const planned = input.plannedSilence ?? [];
+  const narration = input.narrationWindows ?? [];
   for (const segment of analysis.silenceSegments) {
     if (segment.durationMs < minSilenceMs) continue;
+    const inPlannedSilence = planned.some((window) => segment.startMs >= window.startMs - 150 && segment.endMs <= window.endMs + 150);
+    if (inPlannedSilence) continue;
     const overlaps = scheduled.some((range) => segment.startMs < range.end && segment.endMs > range.start);
-    if (overlaps) {
-      const severity: QualityIssue['severity'] = segment.durationMs >= 2000 ? 'high' : segment.durationMs >= 800 ? 'medium' : 'low';
-      issues.push(
-        issue('audio', severity, segment.startMs, segment.endMs, 'Unexpected silence inside scheduled audio',
+    if (!overlaps) continue;
+    const nearNarrationEdge = narration.some(
+      (window) => Math.abs(segment.startMs - window.startMs) <= 600 || Math.abs(segment.endMs - window.endMs) <= 600,
+    );
+    const fullyInsideNarration = narration.some((window) => segment.startMs >= window.startMs + 250 && segment.endMs <= window.endMs - 250);
+    const severity: QualityIssue['severity'] = segment.durationMs >= 2000 ? 'high' : segment.durationMs >= 800 ? 'medium' : 'low';
+    if (nearNarrationEdge && !fullyInsideNarration && segment.durationMs < 2000) {
+      issues.push({
+        ...issue('audio', 'low', segment.startMs, segment.endMs, 'Natural speech pause at a narration boundary',
           'silence ' + segment.durationMs + 'ms at ' + segment.startMs + '-' + segment.endMs + 'ms',
-          'scheduled audio tracks should carry sound throughout their range',
-          'the mix is silent in a scheduled region',
-          'check the audio track source and the mix for the affected region', 0.9),
-      );
+          'pauses between narration segments are part of the delivery rhythm',
+          'a pause sits at a narration window edge',
+          'no action: record it as an intentional pause', 0.85),
+        rootCause: 'the narrator pauses between sentences or the edit spaces scenes with silence',
+        expectedImprovement: 'no change required; pause stays at low severity when it stays under 2s',
+      });
+      continue;
     }
+    issues.push({
+      ...issue('audio', severity, segment.startMs, segment.endMs, 'Unexpected silence inside scheduled audio',
+        'silence ' + segment.durationMs + 'ms at ' + segment.startMs + '-' + segment.endMs + 'ms',
+        'scheduled audio tracks should carry sound throughout their range',
+        'the mix is silent in a scheduled region',
+        'check the audio track source and the mix for the affected region', 0.9),
+      rootCause: fullyInsideNarration
+        ? 'a gap in the narration or a missing bed leaves an unnatural hole mid-sentence'
+        : 'the audio track has no signal in this scheduled region',
+      expectedImprovement: 'the region carries narration or a bed, eliminating the hole',
+    });
+  }
+
+  // Narration dominance: when a voiceover is planned, the mix must carry
+  // audible narration energy (the narration is the primary track).
+  if (hasVoiceover && probeAudio && analysis.levels.maxVolumeDb !== null && analysis.levels.maxVolumeDb < -35) {
+    issues.push({
+      ...issue('audio', 'medium', 0, expectedDurationMs, 'Narration buried in the mix',
+        'max volume ' + analysis.levels.maxVolumeDb + ' dB with a planned voiceover',
+        'narration should remain the dominant element of the mix',
+        'the strongest signal in the mix is very quiet, so the narration cannot dominate',
+        'raise narration level or duck the bed underneath it', 0.8),
+      rootCause: 'the narration or the overall mix level is too low',
+      expectedImprovement: 'max mix level rises above -35 dB with the narration audible',
+    });
   }
 
   // Excessive total silence.

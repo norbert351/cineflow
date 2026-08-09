@@ -1,14 +1,23 @@
-import type { AffectedRegion, QaApprovalStatus, QaCategory, QaConfig, QaGateDecision, QualityIssue, QualityScores, RevisionDecision, RevisionTargetStage } from '@cineflow/shared';
-import { SEVERITY_WEIGHTS } from '@cineflow/shared';
+import type { AffectedRegion, QaApprovalStatus, QaCategory, QaConfig, QaGateDecision, QaGateName, QaGateResult, QualityIssue, QualityScores, RevisionDecision, RevisionTargetStage } from '@cineflow/shared';
+import { QA_GATE_NAMES, SEVERITY_WEIGHTS } from '@cineflow/shared';
 
 /**
- * Quality aggregation turns issues into scores, a gate decision, a revision
- * plan and an approval state. Rules:
- * - any CRITICAL issue rejects the production (gate stays visible even when
- *   the aggregate score is high)
- * - HIGH issues above the configured threshold force a revision
- * - the revision targets only the affected regions and the responsible plan
- * - the revision loop is bounded by maxRevisions, infinite loops are impossible
+ * Quality aggregation turns issues into scores, per-gate decisions, a
+ * two-dimensional verdict (technical validity vs viewer quality), a targeted
+ * revision plan and an approval state.
+ *
+ * Rules (production validation fix):
+ * - any CRITICAL issue rejects the production
+ * - HIGH issues above the configured threshold fail technical validity
+ * - every quality gate (CONTENT/NARRATION/VISUAL/AUDIO/CREATIVE/RETENTION/
+ *   FINAL) must pass for viewer quality; a zero score in a required category
+ *   blocks approval unconditionally
+ * - PASS requires BOTH technical validity AND viewer quality; a production
+ *   that is technically valid but fails viewer quality is TECHNICALLY_VALID
+ *   (revision required), never PASS
+ * - the revision targets only the affected regions and the responsible plans,
+ *   and always names at least one target stage
+ * - the revision loop is bounded by maxRevisions
  */
 
 export const CATEGORY_WEIGHTS: Record<QaCategory, number> = {
@@ -90,33 +99,147 @@ export function computeScores(issues: QualityIssue[]): QualityScores {
   };
 }
 
+/** Category that a gate evaluates (CONTENT covers caption+pacing; FINAL covers the aggregate). */
+const CATEGORY_FOR_GATE: Record<QaGateName, QaCategory[]> = {
+  TECHNICAL: ['technical'],
+  CONTENT: ['caption', 'pacing'],
+  NARRATION: ['narration'],
+  VISUAL: ['visual'],
+  AUDIO: ['audio'],
+  CREATIVE: ['creative'],
+  RETENTION: ['retention'],
+  FINAL: ['visual', 'audio', 'caption', 'creative', 'narration', 'pacing', 'retention', 'technical'],
+};
+
+function gateScore(gate: QaGateName, scores: QualityScores): number {
+  switch (gate) {
+    case 'TECHNICAL':
+      return scores.technical;
+    case 'CONTENT':
+      return Math.min(scores.caption, scores.pacing);
+    case 'NARRATION':
+      return scores.narrationAlignment;
+    case 'VISUAL':
+      return scores.visual;
+    case 'AUDIO':
+      return scores.audio;
+    case 'CREATIVE':
+      return scores.creative;
+    case 'RETENTION':
+      return scores.retentionPotential;
+    case 'FINAL':
+      return scores.overall;
+  }
+}
+
+function gateMinimum(gate: QaGateName, config: QaConfig): number {
+  switch (gate) {
+    case 'TECHNICAL':
+      return config.gateTechnicalMin;
+    case 'CONTENT':
+      return config.gateContentMin;
+    case 'NARRATION':
+      return config.gateNarrationMin;
+    case 'VISUAL':
+      return config.gateVisualMin;
+    case 'AUDIO':
+      return config.gateAudioMin;
+    case 'CREATIVE':
+      return config.gateCreativeMin;
+    case 'RETENTION':
+      return config.gateRetentionMin;
+    case 'FINAL':
+      return config.minOverallScore;
+  }
+}
+
+/** Non-low issues in the categories a gate evaluates. */
+function blockingIssuesFor(gate: QaGateName, issues: QualityIssue[]): QualityIssue[] {
+  const categories = CATEGORY_FOR_GATE[gate];
+  return issues.filter((issue) => categories.includes(issue.category) && issue.severity !== 'low');
+}
+
+/**
+ * Evaluate every hard gate. A zero score in a required category blocks the
+ * gate unconditionally, even if the configured minimum is lower.
+ */
+export function evaluateGates(issues: QualityIssue[], scores: QualityScores, config: QaConfig): QaGateResult[] {
+  const zeroBlock = new Set<QaCategory>(config.zeroScoreBlockCategories);
+  return QA_GATE_NAMES.map((gate) => {
+    const score = gateScore(gate, scores);
+    const threshold = gateMinimum(gate, config);
+    const blocking = blockingIssuesFor(gate, issues);
+    let passed = score >= threshold;
+    // Unconditional block: a required category at zero can never pass.
+    if (score === 0 && CATEGORY_FOR_GATE[gate].some((category) => zeroBlock.has(category))) {
+      passed = false;
+    }
+    return {
+      gate,
+      score,
+      threshold,
+      passed,
+      blockingIssueIds: passed ? [] : blocking.slice(0, 12).map((issue) => issue.issueId),
+    };
+  });
+}
+
 export interface GateResult {
   decision: QaGateDecision;
+  technicalValidity: 'PASS' | 'FAIL';
+  viewerQuality: 'PASS' | 'FAIL';
+  gates: QaGateResult[];
   reasons: string[];
 }
 
+/**
+ * Two-dimensional gate: technical validity ("does the MP4 work") and viewer
+ * quality ("is this actually a good video"). PASS requires both. A clean
+ * render with failing quality is TECHNICALLY_VALID, never PASS.
+ */
 export function decideGate(issues: QualityIssue[], scores: QualityScores, config: QaConfig): GateResult {
+  const gates = evaluateGates(issues, scores, config);
+  const reasons: string[] = [];
+
   const criticals = issues.filter((issue) => issue.severity === 'critical');
   if (criticals.length > 0) {
     return {
       decision: 'REJECTED',
+      technicalValidity: 'FAIL',
+      viewerQuality: 'FAIL',
+      gates,
       reasons: [`${criticals.length} critical issue(s): ` + criticals.map((issue) => issue.category + ' ' + issue.issueId).join(', ')],
     };
   }
+
   const highs = issues.filter((issue) => issue.severity === 'high');
+  const technicalHighs = highs.filter((issue) => issue.category === 'technical');
+  const technicalGate = gates.find((gate) => gate.gate === 'TECHNICAL')!;
+  // Technical validity = "does the MP4 work": only TECHNICAL-category defects
+  // and the technical gate count against it. High issues in other categories
+  // are quality defects, not render failures.
+  const technicalValidity: 'PASS' | 'FAIL' =
+    technicalHighs.length <= config.maxHighIssues && technicalGate.passed ? 'PASS' : 'FAIL';
+
   if (highs.length > config.maxHighIssues) {
-    return {
-      decision: 'REVISION_REQUIRED',
-      reasons: [`${highs.length} high issue(s) exceeds the threshold of ${config.maxHighIssues}`],
-    };
+    reasons.push(`${highs.length} high issue(s) exceeds the threshold of ${config.maxHighIssues}`);
+    return { decision: 'REVISION_REQUIRED', technicalValidity, viewerQuality: 'FAIL', gates, reasons };
   }
-  if (scores.overall < config.minOverallScore) {
-    return {
-      decision: 'REVISION_REQUIRED',
-      reasons: [`overall score ${scores.overall} below the minimum ${config.minOverallScore}`],
-    };
+  if (!technicalGate.passed) {
+    reasons.push(`technical gate score ${technicalGate.score} below the minimum ${technicalGate.threshold}`);
+    return { decision: 'REVISION_REQUIRED', technicalValidity: 'FAIL', viewerQuality: 'FAIL', gates, reasons };
   }
-  return { decision: 'PASS', reasons: ['no critical issues, high issues within threshold, overall above minimum'] };
+
+  const qualityGates = gates.filter((gate) => gate.gate !== 'TECHNICAL');
+  const failing = qualityGates.filter((gate) => !gate.passed);
+  const viewerQuality: 'PASS' | 'FAIL' = failing.length === 0 ? 'PASS' : 'FAIL';
+
+  if (viewerQuality === 'FAIL') {
+    reasons.push(failing.map((gate) => `${gate.gate} gate score ${gate.score} below the minimum ${gate.threshold}`).join('; '));
+    return { decision: 'TECHNICALLY_VALID', technicalValidity: 'PASS', viewerQuality: 'FAIL', gates, reasons };
+  }
+
+  return { decision: 'PASS', technicalValidity: 'PASS', viewerQuality: 'PASS', gates, reasons: ['technical validity and viewer quality both pass'] };
 }
 
 const STAGE_BY_CATEGORY: Record<QaCategory, RevisionTargetStage> = {
@@ -139,18 +262,55 @@ function regionFor(issue: QualityIssue, sceneAt: (ms: number) => string | undefi
   };
 }
 
+/**
+ * Build the targeted revision decision. Actionable issues are high/critical
+ * issues plus non-low issues in the categories of failing gates, so an
+ * aggregate-only quality failure still names the responsible plans and the
+ * affected regions. The result always names at least one target stage.
+ */
 export function buildRevisionDecision(
   issues: QualityIssue[],
   decision: QaGateDecision,
   config: QaConfig,
-  options: { revisionNumber?: number; previousOverall?: number; sceneAt?: (ms: number) => string | undefined } = {},
+  options: {
+    revisionNumber?: number;
+    previousOverall?: number;
+    sceneAt?: (ms: number) => string | undefined;
+    scores?: QualityScores;
+    gates?: QaGateResult[];
+  } = {},
 ): RevisionDecision {
-  if (decision !== 'REVISION_REQUIRED') {
+  if (decision === 'PASS' || decision === 'REJECTED') {
     return { required: false, revisionNumber: options.revisionNumber ?? 0, targetStages: [], affectedRegions: [], reason: '', recommendedActions: [] };
   }
   const sceneAt = options.sceneAt ?? (() => undefined);
-  const actionable = issues.filter((issue) => issue.severity === 'high' || issue.severity === 'critical');
+
+  let actionable = issues.filter((issue) => issue.severity === 'high' || issue.severity === 'critical');
+
+  // Aggregate/quality failures: include non-low issues in failing gate categories.
+  const gates = options.gates ?? (options.scores ? evaluateGates(issues, options.scores, config) : []);
+  const failingCategories = new Set<QaCategory>();
+  for (const gate of gates) {
+    if (!gate.passed) {
+      for (const category of CATEGORY_FOR_GATE[gate.gate]) failingCategories.add(category);
+    }
+  }
+  if (failingCategories.size > 0) {
+    actionable = [
+      ...actionable,
+      ...issues.filter((issue) => failingCategories.has(issue.category) && issue.severity !== 'low' && !actionable.includes(issue)),
+    ];
+  }
+
   const targetStages = Array.from(new Set(actionable.map((issue) => STAGE_BY_CATEGORY[issue.category]))).filter((stage): stage is RevisionTargetStage => stage !== undefined);
+  // Aggregate failures map to the quality categories even when no individual
+  // issue was classified above low; name the responsible stages explicitly.
+  if (targetStages.length === 0 && failingCategories.size > 0) {
+    for (const category of failingCategories) {
+      const stage = STAGE_BY_CATEGORY[category];
+      if (stage && !targetStages.includes(stage)) targetStages.push(stage);
+    }
+  }
   const affectedRegions = actionable.map((issue) => regionFor(issue, sceneAt));
   const reasons = actionable.slice(0, 5).map((issue) => `${issue.category}: ${issue.description}`);
   const revisionNumber = options.revisionNumber ?? 0;
@@ -159,7 +319,8 @@ export function buildRevisionDecision(
     revisionNumber,
     targetStages,
     affectedRegions,
-    reason: 'high/critical issues require a targeted revision: ' + reasons.join('; '),
+    reason:
+      (reasons.length > 0 ? 'targeted revision: ' + reasons.join('; ') : 'quality gates failed: ' + gates.filter((gate) => !gate.passed).map((gate) => gate.gate).join(', ')),
     recommendedActions: actionable.slice(0, 5).map((issue) => issue.recommendedAction),
     previousOverall: options.previousOverall,
   };
@@ -168,6 +329,7 @@ export function buildRevisionDecision(
 /** Approval state, honouring the optional human-approval gate. */
 export function approvalFor(decision: QaGateDecision, config: QaConfig): QaApprovalStatus {
   if (decision === 'REJECTED') return 'REJECTED';
+  if (decision === 'TECHNICALLY_VALID') return 'REVISION_REQUIRED';
   if (decision === 'REVISION_REQUIRED') return 'REVISION_REQUIRED';
   return config.requireHumanApproval ? 'AWAITING_APPROVAL' : 'AUTO_APPROVED';
 }
@@ -180,7 +342,7 @@ export function shouldContinueRevision(completedRevisions: number, config: QaCon
 /**
  * Maps the QA approval state onto the orchestration stage statuses so the
  * render stage handler can wire the report into the existing engine without
- * any orchestration changes.
+ * any orchestration changes. TECHNICALLY_VALID is never Completed.
  */
 export function toOrchestrationStatus(approval: QaApprovalStatus): 'Completed' | 'AwaitingApproval' | 'Revising' | 'Failed' {
   switch (approval) {

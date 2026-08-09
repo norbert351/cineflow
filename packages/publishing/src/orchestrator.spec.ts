@@ -37,12 +37,21 @@ function channel(approval: 'AUTO_PUBLISH' | 'REQUIRES_APPROVAL'): ChannelConfig 
 }
 
 function report(decision: VideoQualityReport['decision']): VideoQualityReport {
+  const passed = decision === 'PASS';
   return {
     schemaVersion: '1.0.0', reportId: 'r1', videoRef: videoPath, renderPlanId: 'rp', editPlanId: 'ep', timelineId: 'tl',
-    analyzedAt: new Date().toISOString(), decision, approval: decision === 'PASS' ? 'AUTO_APPROVED' : 'REJECTED',
+    analyzedAt: new Date().toISOString(), decision,
+    technicalValidity: passed || decision === 'TECHNICALLY_VALID' ? 'PASS' : 'FAIL',
+    viewerQuality: passed ? 'PASS' : 'FAIL',
+    gates: [],
+    approval: passed ? 'AUTO_APPROVED' : decision === 'TECHNICALLY_VALID' ? 'REVISION_REQUIRED' : 'REJECTED',
     scores: { technical: 9, visual: 9, narrationAlignment: 9, audio: 9, caption: 9, creative: 9, pacing: 9, retentionPotential: 9, overall: 9 },
     issues: [], revision: { required: false, revisionNumber: 0, targetStages: [], affectedRegions: [], reason: '', recommendedActions: [] },
-    revisionHistory: [], observability: { analysisDurationMs: 1, providers: ['ffmpeg'], models: [], framesAnalyzed: 1, audioAnalyzedMs: 1, issuesFound: 0, revisionCount: 0, finalDecision: decision },
+    revisionHistory: [],
+    sceneChangeStats: { plannedScenes: 1, editorialBoundaries: 0, technicalFrameChanges: 0, missingBoundaries: 0 },
+    reuse: { repeatedAssets: [] },
+    alignment: [],
+    observability: { analysisDurationMs: 1, providers: ['ffmpeg'], models: [], framesAnalyzed: 1, audioAnalyzedMs: 1, issuesFound: 0, revisionCount: 0, finalDecision: decision },
   };
 }
 

@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, beforeAll } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { WebApi, type WebSessionStore } from './web-api.js';
 import type { AgentBackend } from '@cineflow/agent-api';
 import { LocalArtifactStorage, type ArtifactStorage } from '@cineflow/artifacts';
@@ -10,6 +14,17 @@ import type { StorageDriver, StoredObject } from '@cineflow/storage';
  * path and the agent path share the SAME backend instance, and production
  * completion never publishes anywhere.
  */
+
+// A REAL playable MP4 shared by all harnesses: VIDEO_READY must mean a real
+// video artifact, never fake bytes.
+let videoBytes: Uint8Array;
+beforeAll(() => {
+  const dir = mkdtempSync(join(tmpdir(), 'cineflow-webapi-'));
+  const video = join(dir, 'fixture.mp4');
+  execFileSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:d=2:r=24', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', video], { stdio: 'ignore' });
+  videoBytes = new Uint8Array(readFileSync(video));
+  rmSync(dir, { recursive: true, force: true });
+});
 
 class MemoryDriver implements StorageDriver {
   readonly name = 'local' as const;
@@ -77,10 +92,11 @@ function makeHarness() {
     run.qualityStatus = qualityPass ? 'PASSING' : 'FAILING';
     run.status = qualityPass ? 'VIDEO_READY' : 'FAILED';
     if (qualityPass) {
+      // A REAL playable MP4, not fake bytes: VIDEO_READY must mean a real video.
       await artifacts.store({
         schemaVersion: '1.0.0', artifactId: `art_${productionId}_video_xyz`, organizationId,
-        productionId, channelId: 'c1', type: 'VIDEO', mimeType: 'video/mp4', sizeBytes: 64, createdAt: new Date().toISOString(),
-      }, new Uint8Array([7, 7, 7]));
+        productionId, channelId: 'c1', type: 'VIDEO', mimeType: 'video/mp4', sizeBytes: videoBytes.length, createdAt: new Date().toISOString(),
+      }, videoBytes);
     }
   }
 
@@ -127,10 +143,14 @@ describe('web access', () => {
     await web.startProduction(token, created.productionId);
     await completeProduction('org1', created.productionId, true);
     const { result } = await web.getResult(token, created.productionId);
-    const video = result as { videoUrl: string; downloadRef: string; format?: string };
+    const video = result as { videoUrl: string; downloadRef: string; format?: string; artifactId?: string; sha256?: string };
     expect(video.videoUrl).toContain('/v1/artifacts/');
+    expect(video.artifactId).toBe(`art_${created.productionId}_video_xyz`);
+    expect(video.sha256).toBeTruthy();
     const download = await web.downloadArtifact(token, video.downloadRef.replace('download:', ''));
-    expect(download.bytes.length).toBe(3);
+    // The downloaded bytes are the exact real MP4 bytes that were registered.
+    expect(download.bytes.length).toBe(videoBytes.length);
+    expect(Buffer.from(download.bytes).equals(Buffer.from(videoBytes))).toBe(true);
     // Completion never touched any social publishing path.
     expect(publishAttempts.length).toBe(0);
     expect(JSON.stringify(result)).not.toMatch(/sk-|api[_-]?key|secret/i);

@@ -46,7 +46,7 @@ describe('artifacts', () => {
     const { artifacts } = storage();
     await store(artifacts, 'org1', 'pr1', 'art1');
     const { url, expiresAt } = await artifacts.signDownloadUrl('org1', 'art1');
-    expect(url).toContain('/v1/artifacts/art1/download');
+    expect(url).toContain('/v1/artifacts/org1/art1/download');
     const token = new URL(url).searchParams.get('token')!;
     expect(await artifacts.resolveSignedToken('org1', 'art1', token)).toBeDefined();
     expect(await artifacts.resolveSignedToken('org1', 'art1', 'forged')).toBeUndefined();

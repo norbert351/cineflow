@@ -3,6 +3,7 @@ import type { ArtifactRecord, CreateVideoRequest } from '@cineflow/shared';
 import { createVideoRequestSchema, videoResultSchema } from '@cineflow/shared';
 import type { AgentBackend } from '@cineflow/agent-api';
 import type { ArtifactStorage } from '@cineflow/artifacts';
+import { validateArtifactBytes, type ArtifactValidationResult } from '@cineflow/artifacts';
 
 /**
  * Web API (Web access). Session-authenticated routes over the SAME backend
@@ -85,12 +86,24 @@ export class WebApi {
     return this.deps.backend.getProduction(ctx.organizationId, productionId);
   }
 
-  /** Finished video: player URL, download reference, metadata. */
+  /** Finished video: player URL, download reference, metadata. VIDEO_READY is
+   * only reachable when the production QA gate PASSED (run status VIDEO_READY)
+   * AND the artifact exists and passed deterministic validation; a thumbnail,
+   * a manifest or a revision-required production is never reported as ready. */
   async getResult(token: string, productionId: string): Promise<{ result: unknown }> {
     const ctx = await this.context(token);
+    const run = await this.deps.backend.getProduction(ctx.organizationId, productionId) as { run?: { status?: string } };
+    const status = (run as { run?: { status?: string } })?.run?.status ?? (run as { status?: string })?.status;
+    if (status !== 'VIDEO_READY') {
+      throw new WebApiError('NOT_READY', `the production is not ready (status ${status ?? 'unknown'})`, true);
+    }
     const videos = (await this.deps.artifacts.listForProduction(ctx.organizationId, productionId)).filter((artifact) => artifact.type === 'VIDEO');
     if (videos.length === 0) throw new WebApiError('NOT_READY', 'your video is still being made', true);
     const video = videos[0]!;
+    const validated = await this.ensureValidated(ctx.organizationId, video);
+    if (!validated.record.validated) {
+      throw new WebApiError('NOT_READY', `the video artifact failed validation: ${validated.result?.failure ?? 'invalid media file'}`, true);
+    }
     const signed = await this.deps.artifacts.signDownloadUrl(ctx.organizationId, video.artifactId);
     const result = videoResultSchema.parse({
       schemaVersion: '1.0.0',
@@ -98,8 +111,53 @@ export class WebApi {
       videoUrl: signed.url,
       downloadRef: `download:${video.artifactId}`,
       format: video.mimeType.includes('mp4') ? 'mp4' : undefined,
+      durationSeconds: validated.result?.durationMs ? Math.round(validated.result.durationMs / 1000) : undefined,
+      resolution: validated.result?.width && validated.result?.height ? `${validated.result.width}x${validated.result.height}` : undefined,
+      artifactId: video.artifactId,
+      sha256: validated.result?.sha256,
+      validationChecks: validated.result?.checks,
     });
     return { result };
+  }
+
+  /**
+   * Deterministic validation of the VIDEO artifact bytes: ffprobe readable,
+   * non-zero, valid container/streams/resolution/duration/codecs, decodes
+   * cleanly. Cached on the record so repeated calls stay cheap.
+   */
+  private async ensureValidated(
+    organizationId: string,
+    record: ArtifactRecord,
+  ): Promise<{ record: ArtifactRecord; result: ArtifactValidationResult | undefined }> {
+    if (record.validated && record.sha256 && record.validation) {
+      return { record, result: record.validation as unknown as ArtifactValidationResult };
+    }
+    try {
+      const { bytes } = await this.deps.artifacts.read(organizationId, record.artifactId);
+      const result = validateArtifactBytes(bytes, { requireAudio: true, expectedDurationMs: undefined });
+      const updated = await this.deps.artifacts.updateValidation(
+        organizationId,
+        record.artifactId,
+        result.valid,
+        result.sha256,
+        result as unknown as Record<string, unknown>,
+      );
+      return { record: updated, result };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'validation failed';
+      return { record, result: { valid: false, failure: message } as unknown as ArtifactValidationResult };
+    }
+  }
+
+  /** Resolve a signed download token and return the artifact bytes. */
+  async signedDownload(organizationId: string, artifactId: string, expires: string, token: string): Promise<{ record: ArtifactRecord; bytes: Uint8Array } | undefined> {
+    const record = await this.deps.artifacts.resolveSignedToken(organizationId, artifactId, token);
+    if (!record) return undefined;
+    try {
+      return await this.deps.artifacts.read(organizationId, artifactId);
+    } catch {
+      return undefined;
+    }
   }
 
   /** Download artifact bytes for the requesting organization. */
@@ -142,6 +200,28 @@ export function createCineflowServer(
       body = undefined;
     }
     try {
+      // Signed artifact download: /v1/artifacts/{org}/{id}/download?expires&token
+      // is PUBLIC (no session, no agent key): the signature IS the credential.
+      const signedDownload = url.pathname.match(/^\/v1\/artifacts\/([^/]+)\/([^/]+)\/download$/);
+      if (signedDownload) {
+        const expires = url.searchParams.get('expires') ?? '';
+        const token = url.searchParams.get('token') ?? '';
+        const served = await web.signedDownload(decodeURIComponent(signedDownload[1]!), signedDownload[2]!, expires, token);
+        if (!served) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ code: 'FORBIDDEN', message: 'invalid or expired download token', requestId: 'signed', retryable: false }));
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': served.record.mimeType || 'video/mp4',
+          'Content-Length': served.bytes.byteLength,
+          'Content-Disposition': `attachment; filename="${served.record.artifactId}.mp4"`,
+          'X-Artifact-Id': served.record.artifactId,
+          'X-Artifact-Sha256': served.record.sha256 ?? '',
+        });
+        res.end(Buffer.from(served.bytes));
+        return;
+      }
       if (url.pathname.startsWith('/v1/')) {
         await agentRoutes.handle(req, res, body, url);
         return;

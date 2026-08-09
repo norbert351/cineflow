@@ -92,7 +92,7 @@ manager is required in this phase.
 
 Immutable `UsageEvent` records (duplicate event ids rejected) track
 provider, operation, units, timestamp and cost. Costs carry an explicit
-kind: `ESTIMATED`, `ACTUAL` or `UNKNOWN` — an estimate is never presented
+kind: `ESTIMATED`, `ACTUAL` or `UNKNOWN`: an estimate is never presented
 as exact. Quotas are configurable limits (monthly productions, rendered
 minutes, AI calls, storage, channels, members, analytics requests) with
 `BLOCK`, `WARN` or `ALLOW_OVERAGE` behavior.

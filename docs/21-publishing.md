@@ -64,11 +64,11 @@ PublishedArtifact + AnalyticsIdentity + publish-output.v1 stage output
 
 New in Phase 13 (registered in the shared contract registry):
 
-- `publishing-package.v1` — the validated package: platform, channel, video
+- `publishing-package.v1`: the validated package: platform, channel, video
   ref, title, description, tags, category, language, visibility, playlists,
   chapters, captions, hashtags, thumbnail artifact ref + score, publish time,
   made-for-kids, license, approval state, publication state.
-- `published-artifact.v1` — the recorded result: video id, url, state,
+- `published-artifact.v1`: the recorded result: video id, url, state,
   visibility, verification checks, provider response, analytics identity.
 
 The `publish-output.v1` stage contract (Phase 1) is unchanged; the

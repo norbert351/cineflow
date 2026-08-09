@@ -5,6 +5,7 @@ import {
   audioLevels,
   detectBlackSegments,
   detectDecodeErrors,
+  detectEditorialSceneChanges,
   detectFrozenSegments,
   detectSceneChanges,
   detectSilenceSegments,
@@ -15,7 +16,7 @@ import {
   type TechnicalCheck,
 } from '@cineflow/video-analysis';
 import { analyzeAudio } from '@cineflow/audio-qa';
-import { analyzeVisual } from '@cineflow/visual-qa';
+import { analyzeVisual, analyzeReuse } from '@cineflow/visual-qa';
 import { analyzeCaptions } from '@cineflow/caption-qa';
 import { analyzeNarration } from '@cineflow/narration-qa';
 import { analyzeCreative } from '@cineflow/creative-qa';
@@ -29,6 +30,11 @@ import { QaProviderUnavailableError, noopQaProviders, type AudioAnalysisProvider
  * actual rendered artifact and produces the VideoQualityReport. Deterministic
  * local analysis runs first and free; AI providers are optional extensions
  * that never replace the measured evidence.
+ *
+ * The report is two-dimensional since the production validation fix:
+ * technicalValidity ("does the MP4 work") and viewerQuality ("is this
+ * actually a good video"). PASS requires both; a clean render with failing
+ * quality gates is TECHNICALLY_VALID and carries a targeted revision.
  */
 
 export interface QaInput {
@@ -43,6 +49,17 @@ export interface QaInput {
   revisionHistory?: VideoQualityReport['revisionHistory'];
   visionProvider?: VisionProvider;
   audioProvider?: AudioAnalysisProvider;
+  /**
+   * Optional approved VisualPlan used to score narration-to-visual relevance
+   * in the alignment table. When absent the relevance score stays null: the
+   * QA never invents a semantic measurement it did not perform.
+   */
+  visualPlan?: {
+    scenes: Array<{
+      sceneId: string;
+      selectedAssets: Array<{ assetRef: string; score?: { narrationMatch?: number } }>;
+    }>;
+  };
 }
 
 export interface QaResult {
@@ -69,6 +86,17 @@ export function analyzeRenderPlan(input: QaInput): { scenes: Array<{ sceneId: st
   return { scenes, boundariesMs, narration };
 }
 
+/** Best approved narration-match score for a scene from the VisualPlan (null when absent). */
+function relevanceFor(visualPlan: QaInput['visualPlan'] | undefined, sceneId: string): number | null {
+  const scene = visualPlan?.scenes.find((entry) => entry.sceneId === sceneId);
+  if (!scene || scene.selectedAssets.length === 0) return null;
+  const scores = scene.selectedAssets
+    .map((asset) => asset.score?.narrationMatch)
+    .filter((score): score is number => typeof score === 'number' && Number.isFinite(score));
+  if (scores.length === 0) return null;
+  return Math.max(...scores);
+}
+
 export async function runVideoQa(input: QaInput): Promise<QaResult> {
   const config = qaConfigSchema.parse(input.config ?? {});
   const startedAt = Date.now();
@@ -93,11 +121,19 @@ export async function runVideoQa(input: QaInput): Promise<QaResult> {
       detectDecodeErrors(input.videoPath),
     ]);
     const frameHashes = await sampleFrameHashes(input.videoPath, config.sampleFrameRate);
+    // Editorial vs technical scene changes: the planned boundaries are the
+    // source of truth; raw scdet events elsewhere are technical changes.
+    const sceneChangeStats = await detectEditorialSceneChanges(
+      input.videoPath,
+      boundariesMs.map((ms) => ms / 1000),
+      { threshold: config.sceneChangeThreshold, boundaryToleranceSec: config.boundaryToleranceSec },
+    );
     analysis = {
       probe,
       blackSegments,
       frozenSegments,
       sceneChangesSec,
+      sceneChangeStats,
       frameHashes,
       repeatedRanges: groupRepeatedFrames(frameHashes),
       silenceSegments,
@@ -127,6 +163,8 @@ export async function runVideoQa(input: QaInput): Promise<QaResult> {
       source: 'video-qa',
       confidence: 0.99,
       recommendedAction: 're-render the video',
+      rootCause: 'the artifact is not a valid media file',
+      expectedImprovement: 'the artifact is readable and reports duration, streams and codecs',
     });
     analysis = {
       probe: { container: 'unknown', durationMs: input.renderPlan.project.durationMs, sizeBytes: 0, bitrateBps: 0 },
@@ -143,7 +181,13 @@ export async function runVideoQa(input: QaInput): Promise<QaResult> {
 
   if (!probeFailed) {
     issues.push(...technicalIssues(technicalChecks, input));
-    issues.push(...analyzeAudio({ analysis, audioTracks: input.renderPlan.audioTracks, expectedDurationMs: input.renderPlan.project.durationMs }));
+    issues.push(...analyzeAudio({
+      analysis,
+      audioTracks: input.renderPlan.audioTracks,
+      expectedDurationMs: input.renderPlan.project.durationMs,
+      narrationWindows: narration,
+      plannedSilence: (input.timelinePlan.synchronization?.silence ?? []).map((entry) => ({ startMs: entry.startMs, endMs: entry.endMs })),
+    }));
     issues.push(...analyzeVisual({ analysis, scenes, plannedSceneBoundariesMs: boundariesMs, expectedDurationMs: input.renderPlan.project.durationMs }));
     issues.push(...analyzeNarration({ analysis, narration, plannedSceneBoundariesMs: boundariesMs }));
     issues.push(...analyzeCreative({ analysis, scenes, expectedDurationMs: input.renderPlan.project.durationMs }));
@@ -166,12 +210,25 @@ export async function runVideoQa(input: QaInput): Promise<QaResult> {
     }
   }
 
-  const scores = computeScores(issues);
-  const gate = decideGate(issues, scores, config);
-  const revision = buildRevisionDecision(issues, gate.decision, config, {
+  // Enrich every issue with the scene ids it touches (when resolvable).
+  const sceneAt = (ms: number) => scenes.find((scene) => ms >= scene.startMs && ms <= scene.endMs)?.sceneId;
+  const enriched = issues.map((issue) => {
+    const ids = new Set<string>();
+    for (const ms of [issue.startMs, issue.endMs, (issue.startMs + issue.endMs) / 2]) {
+      const sceneId = sceneAt(ms);
+      if (sceneId) ids.add(sceneId);
+    }
+    return ids.size > 0 && !issue.affectedSceneIds ? { ...issue, affectedSceneIds: [...ids] } : issue;
+  });
+
+  const scores = computeScores(enriched);
+  const gate = decideGate(enriched, scores, config);
+  const revision = buildRevisionDecision(enriched, gate.decision, config, {
     revisionNumber: input.revisionNumber ?? 0,
     previousOverall: input.previousOverall,
-    sceneAt: (ms) => scenes.find((scene) => ms >= scene.startMs && ms <= scene.endMs)?.sceneId,
+    scores,
+    gates: gate.gates,
+    sceneAt,
   });
   const approval = approvalFor(gate.decision, config);
   const framesAnalyzed = analysis.frameHashes.length;
@@ -179,14 +236,26 @@ export async function runVideoQa(input: QaInput): Promise<QaResult> {
   const silenceRatio = analysis.probe.durationMs > 0 ? analysis.silenceSegments.reduce((sum, s) => sum + s.durationMs, 0) / analysis.probe.durationMs : 0;
 
   const critique = writeCritique({
-    issues,
+    issues: enriched,
     scores,
     expectedDurationMs: input.renderPlan.project.durationMs,
     sceneCount: scenes.length,
-    detectedSceneCount: analysis.sceneChangesSec.length,
+    detectedSceneCount: analysis.sceneChangeStats?.technicalFrameChanges ?? analysis.sceneChangesSec.length,
     repeatedFootageCount: analysis.repeatedRanges.filter((range) => range.occurrences > 1).length,
     silenceRatio,
   });
+
+  const reuse = analyzeReuse(analysis, scenes);
+  const alignment = narration.map((entry) => ({
+    sentenceId: entry.sentenceId,
+    text: entry.text,
+    startMs: entry.startMs,
+    endMs: entry.endMs,
+    sceneId: entry.sceneId ?? 'unknown',
+    assetRefs: scenes.find((scene) => scene.sceneId === entry.sceneId)?.assetRefs ?? [],
+    visualType: 'unknown',
+    relevanceScore: entry.sceneId ? relevanceFor(input.visualPlan, entry.sceneId) : null,
+  }));
 
   const report = videoQualityReportSchema.parse({
     schemaVersion: '1.0.0',
@@ -198,10 +267,28 @@ export async function runVideoQa(input: QaInput): Promise<QaResult> {
     analyzedAt: new Date().toISOString(),
     decision: gate.decision,
     approval,
+    technicalValidity: gate.technicalValidity,
+    viewerQuality: gate.viewerQuality,
+    gates: gate.gates,
     scores,
-    issues,
+    issues: enriched,
     revision,
     revisionHistory: input.revisionHistory ?? [],
+    sceneChangeStats: analysis.sceneChangeStats
+      ? {
+          plannedScenes: analysis.sceneChangeStats.plannedScenes,
+          editorialBoundaries: analysis.sceneChangeStats.editorialBoundaries,
+          technicalFrameChanges: analysis.sceneChangeStats.technicalFrameChanges,
+          missingBoundaries: analysis.sceneChangeStats.missingBoundaries,
+        }
+      : {
+          plannedScenes: scenes.length,
+          editorialBoundaries: 0,
+          technicalFrameChanges: analysis.sceneChangesSec.length,
+          missingBoundaries: boundariesMs.length,
+        },
+    reuse: { repeatedAssets: reuse },
+    alignment,
     observability: {
       analysisDurationMs: Date.now() - startedAt,
       providers: ['ffmpeg', ...(visionProvider ? [visionProvider.id] : []), ...(audioProvider ? [audioProvider.id] : [])],
@@ -241,6 +328,8 @@ function technicalIssues(checks: TechnicalCheck[], input: QaInput): QualityIssue
       source: 'video-qa',
       confidence: 0.97,
       recommendedAction: check.name === 'audio-stream' ? 're-render with the audio track muxed' : 're-render with the correct output settings',
+      rootCause: `the render output does not satisfy the ${check.name} expectation`,
+      expectedImprovement: `the ${check.name} check passes on re-render`,
     });
   }
   return issues;

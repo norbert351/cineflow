@@ -55,10 +55,16 @@ function makeReport(overrides: Record<string, unknown> = {}) {
     analyzedAt: '2026-08-08T00:00:00.000Z',
     decision: 'PASS',
     approval: 'AUTO_APPROVED',
+    technicalValidity: 'PASS',
+    viewerQuality: 'PASS',
+    gates: [],
     scores: makeScores(),
     issues: [],
     revision: { required: false, revisionNumber: 0, targetStages: [], affectedRegions: [], reason: '' },
     revisionHistory: [],
+    sceneChangeStats: { plannedScenes: 1, editorialBoundaries: 0, technicalFrameChanges: 0, missingBoundaries: 0 },
+    reuse: { repeatedAssets: [] },
+    alignment: [],
     observability: {
       analysisDurationMs: 1200,
       providers: ['ffmpeg'],
@@ -153,7 +159,7 @@ describe('quality-platform contracts', () => {
   it('exposes the canonical enums', () => {
     expect(QA_CATEGORIES).toContain('technical');
     expect(QA_CATEGORIES).toContain('retention');
-    expect(QA_GATE_DECISIONS).toEqual(['PASS', 'REVISION_REQUIRED', 'REJECTED']);
+    expect(QA_GATE_DECISIONS).toEqual(['PASS', 'TECHNICALLY_VALID', 'REVISION_REQUIRED', 'REJECTED']);
     expect(QA_APPROVAL_STATUSES).toEqual(['AUTO_APPROVED', 'AWAITING_APPROVAL', 'REVISION_REQUIRED', 'REJECTED']);
     expect(REVISION_TARGET_STAGES).toContain('creative-blueprint');
     expect(REVISION_TARGET_STAGES).toContain('renderer');
