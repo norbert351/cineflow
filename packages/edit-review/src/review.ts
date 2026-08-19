@@ -5,7 +5,8 @@ import { clamp01 } from '@cineflow/edit-decisions';
  * Edit quality review. Evaluates narration alignment, pacing, rhythm, visual
  * diversity, continuity, emotional alignment, transition quality, motion
  * quality, attention risk, effect discipline, audio interaction, creative
- * blueprint compliance, and timeline integrity. HIGH and CRITICAL issues
+ * blueprint compliance, timeline integrity, and the boredom metrics and
+ * opening alignment check carried in the plan. HIGH and CRITICAL issues
  * always prevent approval, regardless of the overall score.
  */
 
@@ -60,6 +61,59 @@ export function reviewEdit(plan: EditPlan, options: ReviewOptions = {}): EditRev
   const narrationAlignment = clamp01(1 - narrationSyncRisks.length / Math.max(1, attentionRisks.length));
   for (const risk of narrationSyncRisks) {
     addIssue(risk.level === 'high' || risk.level === 'critical' ? 'high' : 'medium', 'narrationAlignment', risk.detail, risk.regionId);
+  }
+
+  // --- boredom metrics (professional editor phase) ---
+  const boredom = plan.boredomMetrics;
+  if (boredom && boredom.assetNovelty < 0.5) {
+    addIssue('high', 'visualDiversity', `asset novelty ${boredom.assetNovelty.toFixed(2)}: repeated assets without editorial justification`);
+  }
+  if (boredom && boredom.visualVariety < 0.4) {
+    addIssue('medium', 'visualDiversity', `visual variety ${boredom.visualVariety.toFixed(2)}: the edit repeats shot types`);
+  }
+  if (boredom && boredom.openingStrength < 0.5) {
+    addIssue('high', 'attentionRisk', `opening strength ${boredom.openingStrength.toFixed(2)}: the hook does not visibly change early`);
+  }
+  if (boredom && boredom.chapterProgression < 0.5) {
+    addIssue('medium', 'pacing', `chapter progression ${boredom.chapterProgression.toFixed(2)}: chapters open with the same visual as the previous one ended`);
+  }
+  if (boredom && boredom.shotDurationVariance < 0.3) {
+    addIssue('medium', 'rhythm', `shot duration variance ${boredom.shotDurationVariance.toFixed(2)}: every shot is the same length`);
+  }
+  if (boredom && boredom.audioVariety < 0.4) {
+    addIssue('medium', 'audioInteraction', `audio variety ${boredom.audioVariety.toFixed(2)}: the same sfx or music pattern repeats across beats`);
+  }
+
+  // --- opening alignment (professional editor phase) ---
+  if (plan.openingAlignment?.checked && !plan.openingAlignment.passed) {
+    for (const detail of plan.openingAlignment.issues.slice(0, 2)) {
+      addIssue('high', 'narrationAlignment', `opening alignment: ${detail}`);
+    }
+  }
+
+  // --- editorial checklist (Phase 16: human-like editorial decision making) ---
+  const checklist = plan.editorialChecklist;
+  if (checklist?.checked) {
+    const failedAnswers = [
+      ['visualCommunicatesNarration', 'narrationAlignment', 'a beat visual does not communicate its narration'],
+      ['visualAddsInformation', 'visualDiversity', 'a beat visual adds no new information (semantic repeat)'],
+      ['overRepresented', 'visualDiversity', 'a visual is represented too many times'],
+      ['betterModalityAvailable', 'visualDiversity', 'a different visual modality would communicate better'],
+      ['storyDrivenCuts', 'pacing', 'cuts are not story-driven'],
+      ['musicMatchesEmotion', 'emotionalAlignment', 'music does not match the emotional state'],
+      ['sfxHasReason', 'audioInteraction', 'an SFX lacks a reason'],
+      ['enoughVisualVariety', 'visualDiversity', 'the viewer is not seeing enough visual variety'],
+      ['openingCompelling', 'attentionRisk', 'the opening is not immediately compelling'],
+      ['endingEarned', 'pacing', 'the ending does not feel earned'],
+    ] as const;
+    for (const [key, metric, label] of failedAnswers) {
+      if (checklist[key] === false) {
+        addIssue('high', metric, `editorial checklist: ${label}`);
+      }
+    }
+    for (const detail of checklist.issues ?? []) {
+      addIssue('medium', 'pacing', `editorial checklist note: ${detail}`);
+    }
   }
 
   // --- pacing ---

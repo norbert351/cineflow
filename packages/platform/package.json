@@ -1,0 +1,26 @@
+{
+  "name": "@cineflow/platform",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.build.json --noEmit",
+    "lint": "tsc -p tsconfig.build.json --noEmit"
+  },
+  "dependencies": {
+    "@cineflow/agent-api": "workspace:*",
+    "@cineflow/artifacts": "workspace:*",
+    "@cineflow/control-plane": "workspace:*",
+    "@cineflow/shared": "workspace:*",
+    "@cineflow/storage": "workspace:*",
+    "postgres": "^3.4.9"
+  },
+  "devDependencies": {
+    "@types/node": "^26.2.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
+  }
+}

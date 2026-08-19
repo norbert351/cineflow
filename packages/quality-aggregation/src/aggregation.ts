@@ -21,14 +21,15 @@ import { QA_GATE_NAMES, SEVERITY_WEIGHTS } from '@cineflow/shared';
  */
 
 export const CATEGORY_WEIGHTS: Record<QaCategory, number> = {
-  technical: 0.15,
-  visual: 0.15,
-  narration: 0.15,
-  audio: 0.1,
-  caption: 0.1,
-  creative: 0.15,
-  pacing: 0.1,
-  retention: 0.1,
+  technical: 0.14,
+  visual: 0.14,
+  narration: 0.14,
+  audio: 0.09,
+  caption: 0.09,
+  creative: 0.14,
+  pacing: 0.09,
+  retention: 0.09,
+  editorial: 0.08,
 };
 
 export const SCORE_FOR_CATEGORY: Record<QaCategory, keyof QualityScores> = {
@@ -40,6 +41,7 @@ export const SCORE_FOR_CATEGORY: Record<QaCategory, keyof QualityScores> = {
   creative: 'creative',
   pacing: 'pacing',
   retention: 'retentionPotential',
+  editorial: 'editorial',
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -72,6 +74,7 @@ export function computeScores(issues: QualityIssue[]): QualityScores {
   const creative = scoreCategory(issues, 'creative');
   const pacing = scoreCategory(issues, 'pacing');
   const retentionPotential = scoreCategory(issues, 'retention');
+  const editorial = scoreCategory(issues, 'editorial');
 
   const weighted =
     technical * CATEGORY_WEIGHTS.technical +
@@ -81,7 +84,8 @@ export function computeScores(issues: QualityIssue[]): QualityScores {
     caption * CATEGORY_WEIGHTS.caption +
     creative * CATEGORY_WEIGHTS.creative +
     pacing * CATEGORY_WEIGHTS.pacing +
-    retentionPotential * CATEGORY_WEIGHTS.retention;
+    retentionPotential * CATEGORY_WEIGHTS.retention +
+    editorial * CATEGORY_WEIGHTS.editorial;
 
   const criticalCount = issues.filter((issue) => issue.severity === 'critical').length;
   let overall = weighted;
@@ -95,6 +99,7 @@ export function computeScores(issues: QualityIssue[]): QualityScores {
     creative,
     pacing,
     retentionPotential,
+    editorial,
     overall: Math.round(overall * 100) / 100,
   };
 }
@@ -108,7 +113,8 @@ const CATEGORY_FOR_GATE: Record<QaGateName, QaCategory[]> = {
   AUDIO: ['audio'],
   CREATIVE: ['creative'],
   RETENTION: ['retention'],
-  FINAL: ['visual', 'audio', 'caption', 'creative', 'narration', 'pacing', 'retention', 'technical'],
+  EDITORIAL: ['editorial'],
+  FINAL: ['visual', 'audio', 'caption', 'creative', 'narration', 'pacing', 'retention', 'editorial', 'technical'],
 };
 
 function gateScore(gate: QaGateName, scores: QualityScores): number {
@@ -127,6 +133,8 @@ function gateScore(gate: QaGateName, scores: QualityScores): number {
       return scores.creative;
     case 'RETENTION':
       return scores.retentionPotential;
+    case 'EDITORIAL':
+      return scores.editorial ?? 10;
     case 'FINAL':
       return scores.overall;
   }
@@ -148,6 +156,8 @@ function gateMinimum(gate: QaGateName, config: QaConfig): number {
       return config.gateCreativeMin;
     case 'RETENTION':
       return config.gateRetentionMin;
+    case 'EDITORIAL':
+      return config.gateEditorialMin;
     case 'FINAL':
       return config.minOverallScore;
   }
@@ -251,6 +261,7 @@ const STAGE_BY_CATEGORY: Record<QaCategory, RevisionTargetStage> = {
   creative: 'edit-plan',
   pacing: 'edit-plan',
   retention: 'edit-plan',
+  editorial: 'edit-plan',
 };
 
 /** Region of an issue, refined with the scene id when one matches. */

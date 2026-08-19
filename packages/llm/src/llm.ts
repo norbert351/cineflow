@@ -50,7 +50,10 @@ function toMessages(request: LlmRequest): ChatMessage[] {
   return messages;
 }
 
-const OPENAI_CHAT_URL = 'https://api.openai.com/v1/chat/completions';
+function openAiChatUrl(env: Env): string {
+  const base = env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1';
+  return `${base.replace(/\/+$/, '')}/chat/completions`;
+}
 
 export class OpenAIProvider implements LlmProvider {
   readonly providerId = 'OPENAI' as const;
@@ -71,7 +74,7 @@ export class OpenAIProvider implements LlmProvider {
 
   async complete(request: LlmRequest): Promise<LlmResponse> {
     const apiKey = assertCredential(this.env, 'OPENAI_API_KEY');
-    const result = await this.transport.post(OPENAI_CHAT_URL, {
+    const result = await this.transport.post(openAiChatUrl(this.env), {
       model: this.model,
       messages: toMessages(request),
       ...(request.temperature ?? this.config.temperature ? { temperature: request.temperature ?? this.config.temperature } : {}),
@@ -92,7 +95,11 @@ export class OpenAIProvider implements LlmProvider {
   }
 }
 
-const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
+function anthropicMessagesUrl(env: Env): string {
+  // AgentRouter style: base URL WITHOUT /v1 (e.g. https://agentrouter.org).
+  const base = env.ANTHROPIC_BASE_URL ?? 'https://api.anthropic.com';
+  return `${base.replace(/\/+$/, '')}/v1/messages`;
+}
 
 export class AnthropicProvider implements LlmProvider {
   readonly providerId = 'ANTHROPIC' as const;
@@ -112,16 +119,18 @@ export class AnthropicProvider implements LlmProvider {
   private readonly config: LlmProviderConfig;
 
   async complete(request: LlmRequest): Promise<LlmResponse> {
-    const apiKey = assertCredential(this.env, 'ANTHROPIC_API_KEY');
+    const apiKey = this.env.ANTHROPIC_AUTH_TOKEN ?? assertCredential(this.env, 'ANTHROPIC_API_KEY');
     const system = request.system;
-    const result = await this.transport.post(ANTHROPIC_MESSAGES_URL, {
+    const result = await this.transport.post(anthropicMessagesUrl(this.env), {
       model: this.model,
       system,
       messages: request.messages.filter((message) => message.role !== 'system').map((message) => ({ role: message.role, content: message.content })),
       max_tokens: request.maxTokens ?? this.config.maxTokens ?? 1024,
       ...(request.temperature ?? this.config.temperature ? { temperature: request.temperature ?? this.config.temperature } : {}),
     }, {
-      'x-api-key': apiKey,
+      ...(this.env.ANTHROPIC_AUTH_TOKEN
+        ? { Authorization: `Bearer ${this.env.ANTHROPIC_AUTH_TOKEN}` }
+        : { 'x-api-key': apiKey }),
       'anthropic-version': '2023-06-01',
       'Content-Type': 'application/json',
     });

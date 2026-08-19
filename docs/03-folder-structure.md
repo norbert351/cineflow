@@ -36,8 +36,8 @@ cineflow/
 ├── packages/                     # reusable libraries, no deployables
 │   ├── shared/                   # Zod contracts, domain types, envelope, error codes
 │   ├── config/                   # env loader, ChannelConfig, workflow config loader
-│   ├── ai/                       # LLM router: capability routing, structured output
-│   ├── agents/                   # agent runtime framework: base class, registry, retry
+│   ├── llm/                      # LLM layer: OpenAI + Anthropic adapters, structured output
+│   ├── providers/                # provider registry: LLM, stock media, TTS, music, SFX
 │   ├── orchestration/            # workflow engine: DAG, event bus, revision loop
 │   ├── timeline/                 # timeline model, scene beats, render manifest builder
 │   ├── media/                    # asset ranking, dedup, licensing checks

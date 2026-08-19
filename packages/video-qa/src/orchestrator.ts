@@ -21,6 +21,7 @@ import { analyzeCaptions } from '@cineflow/caption-qa';
 import { analyzeNarration } from '@cineflow/narration-qa';
 import { analyzeCreative } from '@cineflow/creative-qa';
 import { analyzeRetention } from '@cineflow/retention-qa';
+import { analyzeEditorial } from './editorial-qa.js';
 import { writeCritique } from '@cineflow/film-critic';
 import { approvalFor, buildRevisionDecision, computeScores, decideGate, shouldContinueRevision } from '@cineflow/quality-aggregation';
 import { QaProviderUnavailableError, noopQaProviders, type AudioAnalysisProvider, type VisionProvider } from './providers.js';
@@ -68,7 +69,7 @@ export interface QaResult {
   technicalChecks: TechnicalCheck[];
 }
 
-export function analyzeRenderPlan(input: QaInput): { scenes: Array<{ sceneId: string; startMs: number; endMs: number; assetRefs: string[] }>; boundariesMs: number[]; narration: Array<{ sentenceId: string; text: string; startMs: number; endMs: number; sceneId?: string }> } {
+export function analyzeRenderPlan(input: QaInput): { scenes: Array<{ sceneId: string; startMs: number; endMs: number; assetRefs: string[] }>; boundariesMs: number[]; narration: Array<{ sentenceId: string; text: string; startMs: number; endMs: number; sceneId?: string }>; renderStartOffsetMs: number } {
   const scenes = input.renderPlan.videoTracks.map((track) => ({
     sceneId: track.id,
     startMs: track.startMs,
@@ -76,14 +77,23 @@ export function analyzeRenderPlan(input: QaInput): { scenes: Array<{ sceneId: st
     assetRefs: track.assetRef ? [track.assetRef] : [],
   }));
   const boundariesMs = scenes.slice(1).map((scene) => scene.startMs);
-  const narration = (input.timelinePlan.synchronization?.narration ?? []).map((entry) => ({
+  // The render plan is normalized to render time (time zero = first emitted
+  // frame, pre-roll lead-in stripped); the timeline plan carries absolute
+  // times including the pre-roll. Rebase narration to render time so QA
+  // compares like for like: offset = timeline pre-roll minus the render
+  // plan's first track start (the renderer emits its first frame at 0).
+  const timelineNarration = input.timelinePlan.synchronization?.narration ?? [];
+  const firstTimelineStartMs = timelineNarration.length > 0 ? Math.min(...timelineNarration.map((entry) => entry.startMs)) : 0;
+  const firstRenderStartMs = scenes.length > 0 ? Math.min(...scenes.map((scene) => scene.startMs)) : 0;
+  const renderStartOffsetMs = Math.max(0, firstTimelineStartMs - firstRenderStartMs);
+  const narration = timelineNarration.map((entry) => ({
     sentenceId: entry.sentenceId,
     text: entry.text,
-    startMs: entry.startMs,
-    endMs: entry.endMs,
+    startMs: Math.max(0, entry.startMs - renderStartOffsetMs),
+    endMs: Math.max(0, entry.endMs - renderStartOffsetMs),
     sceneId: entry.sceneId,
   }));
-  return { scenes, boundariesMs, narration };
+  return { scenes, boundariesMs, narration, renderStartOffsetMs };
 }
 
 /** Best approved narration-match score for a scene from the VisualPlan (null when absent). */
@@ -100,7 +110,7 @@ function relevanceFor(visualPlan: QaInput['visualPlan'] | undefined, sceneId: st
 export async function runVideoQa(input: QaInput): Promise<QaResult> {
   const config = qaConfigSchema.parse(input.config ?? {});
   const startedAt = Date.now();
-  const { scenes, boundariesMs, narration } = analyzeRenderPlan(input);
+  const { scenes, boundariesMs, narration, renderStartOffsetMs } = analyzeRenderPlan(input);
   const fallback = noopQaProviders();
   const visionProvider = input.visionProvider ?? fallback.vision;
   const audioProvider = input.audioProvider ?? fallback.audio;
@@ -123,10 +133,21 @@ export async function runVideoQa(input: QaInput): Promise<QaResult> {
     const frameHashes = await sampleFrameHashes(input.videoPath, config.sampleFrameRate);
     // Editorial vs technical scene changes: the planned boundaries are the
     // source of truth; raw scdet events elsewhere are technical changes.
+    // Story-beat (chapter) boundaries are measured separately.
+    const chapterBoundariesMs = Array.from(new Set((input.timelinePlan.synchronization?.narration ?? []).map((entry) => entry.chapterId)))
+      .map((chapterId) => {
+        const first = (input.timelinePlan.synchronization?.narration ?? []).find((entry) => entry.chapterId === chapterId);
+        return first?.startMs === undefined ? null : Math.max(0, first.startMs - renderStartOffsetMs);
+      })
+      .filter((ms): ms is number => ms !== null && ms > 0);
     const sceneChangeStats = await detectEditorialSceneChanges(
       input.videoPath,
       boundariesMs.map((ms) => ms / 1000),
-      { threshold: config.sceneChangeThreshold, boundaryToleranceSec: config.boundaryToleranceSec },
+      {
+        threshold: config.sceneChangeThreshold,
+        boundaryToleranceSec: config.boundaryToleranceSec,
+        storyBeatBoundariesSec: chapterBoundariesMs.map((ms) => ms / 1000),
+      },
     );
     analysis = {
       probe,
@@ -186,12 +207,21 @@ export async function runVideoQa(input: QaInput): Promise<QaResult> {
       audioTracks: input.renderPlan.audioTracks,
       expectedDurationMs: input.renderPlan.project.durationMs,
       narrationWindows: narration,
-      plannedSilence: (input.timelinePlan.synchronization?.silence ?? []).map((entry) => ({ startMs: entry.startMs, endMs: entry.endMs })),
+      plannedSilence: (input.timelinePlan.synchronization?.silence ?? []).map((entry) => ({ startMs: Math.max(0, entry.startMs - renderStartOffsetMs), endMs: Math.max(0, entry.endMs - renderStartOffsetMs) })),
     }));
     issues.push(...analyzeVisual({ analysis, scenes, plannedSceneBoundariesMs: boundariesMs, expectedDurationMs: input.renderPlan.project.durationMs }));
-    issues.push(...analyzeNarration({ analysis, narration, plannedSceneBoundariesMs: boundariesMs }));
+    issues.push(...analyzeNarration({ analysis, narration, plannedSceneBoundariesMs: boundariesMs, expectedDurationMs: input.renderPlan.project.durationMs }));
     issues.push(...analyzeCreative({ analysis, scenes, expectedDurationMs: input.renderPlan.project.durationMs }));
     issues.push(...analyzeRetention({ analysis, expectedDurationMs: input.renderPlan.project.durationMs }));
+    issues.push(...analyzeEditorial({
+      analysis,
+      scenes,
+      narration,
+      editPlan: input.editPlan,
+      visualPlan: input.visualPlan,
+      channel: input.channel,
+      expectedDurationMs: input.renderPlan.project.durationMs,
+    }));
     issues.push(...analyzeCaptions({
       captionsEnabled: input.renderPlan.captions?.enabled ?? false,
       captions: (input.renderPlan.captions?.entries ?? []).map((entry, index) => ({ id: `cap-${index}`, text: entry.text, startMs: entry.startMs, endMs: entry.endMs })),
@@ -240,7 +270,15 @@ export async function runVideoQa(input: QaInput): Promise<QaResult> {
     scores,
     expectedDurationMs: input.renderPlan.project.durationMs,
     sceneCount: scenes.length,
-    detectedSceneCount: analysis.sceneChangeStats?.technicalFrameChanges ?? analysis.sceneChangesSec.length,
+    detectedSceneCount: analysis.sceneChangeStats?.editorialBoundaries ?? analysis.sceneChangesSec.length,
+    confirmedEditorialCuts: analysis.sceneChangeStats?.editorialBoundaries,
+    technicalFrameChanges: analysis.sceneChangeStats?.technicalFrameChanges ?? analysis.sceneChangesSec.length,
+    storyBeatChanges: analysis.sceneChangeStats?.storyBeatChanges,
+    firstVisualChangeMs: analysis.sceneChangeStats?.confirmedBoundarySec.length
+      ? Math.round((analysis.sceneChangeStats.confirmedBoundarySec[0] ?? 0) * 1000)
+      : analysis.sceneChangesSec.length > 0
+        ? Math.round((analysis.sceneChangesSec[0] ?? 0) * 1000)
+        : undefined,
     repeatedFootageCount: analysis.repeatedRanges.filter((range) => range.occurrences > 1).length,
     silenceRatio,
   });
@@ -280,12 +318,16 @@ export async function runVideoQa(input: QaInput): Promise<QaResult> {
           editorialBoundaries: analysis.sceneChangeStats.editorialBoundaries,
           technicalFrameChanges: analysis.sceneChangeStats.technicalFrameChanges,
           missingBoundaries: analysis.sceneChangeStats.missingBoundaries,
+          storyBeatChanges: analysis.sceneChangeStats.storyBeatChanges,
+          missingStoryBeatBoundaries: analysis.sceneChangeStats.missingStoryBeatBoundaries,
         }
       : {
           plannedScenes: scenes.length,
           editorialBoundaries: 0,
           technicalFrameChanges: analysis.sceneChangesSec.length,
           missingBoundaries: boundariesMs.length,
+          storyBeatChanges: 0,
+          missingStoryBeatBoundaries: 0,
         },
     reuse: { repeatedAssets: reuse },
     alignment,

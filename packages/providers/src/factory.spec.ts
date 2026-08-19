@@ -4,10 +4,8 @@ import { buildRegistry } from './factory.js';
 const FULL_ENV = {
   NODE_ENV: 'test',
   DATABASE_URL: 'postgres://localhost:5432/cineflow',
-  GEMINI_API_KEY: 'g-key',
   OPENAI_API_KEY: 'o-key',
   ANTHROPIC_API_KEY: 'a-key',
-  OPENROUTER_API_KEY: 'or-key',
   PEXELS_API_KEY: 'p-key',
   PIXABAY_API_KEY: 'pi-key',
   UNSPLASH_ACCESS_KEY: 'u-key',
@@ -31,10 +29,8 @@ describe('buildRegistry', () => {
     const registry = buildRegistry(FULL_ENV as never);
     const ids = registry.ids();
     for (const expected of [
-      'gemini',
       'openai',
       'claude',
-      'openrouter',
       'pexels',
       'pixabay',
       'pixabay-music',

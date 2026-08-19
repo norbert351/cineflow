@@ -5,5 +5,6 @@ coverage/
 .env
 .env.local
 .env.production
+.env.backup-*
 *.log
 .DS_Store

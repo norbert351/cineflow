@@ -1,4 +1,5 @@
 import { ProviderBase } from '../base.js';
+import { hashArtifact } from '../hash.js';
 import { failureFromHttpStatus } from '../errors.js';
 import type { TtsProvider, TtsRequest, TtsResult } from '../families.js';
 import type { ProviderOptions } from '../types.js';
@@ -55,9 +56,15 @@ export class GoogleTtsProvider extends ProviderBase implements TtsProvider {
         throw failureFromHttpStatus(this.id, response.status, text);
       }
       const body = JSON.parse(text) as GoogleSynthesizeResponse;
+      const audio = Buffer.from(body.audioContent ?? '', 'base64');
       return {
-        audio: Buffer.from(body.audioContent ?? '', 'base64'),
+        artifactId: `google-tts-${hashArtifact(request.text, request.voice ?? this.defaultVoice)}`,
+        audio,
         mimeType: 'audio/mpeg',
+        format: 'mp3',
+        voiceId: request.voice ?? this.defaultVoice,
+        engine: 'google-cloud-tts',
+        transcript: request.text,
       };
     });
   }

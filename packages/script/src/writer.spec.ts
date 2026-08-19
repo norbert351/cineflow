@@ -62,9 +62,10 @@ describe('resolveStyle', () => {
 
 describe('personaFor', () => {
   it('derives a persona from the channel', () => {
-    const persona = personaFor(makeInput().channel);
+    const channel = makeInput().channel;
+    const persona = personaFor(channel);
     expect(persona.channelId).toBe('documentary-deep-currents');
-    expect(persona.voice).toBe('en-US-News-N');
+    expect(persona.voice).toBe(channel.voice.voice);
     expect(persona.tone).toContain('documentary');
   });
 });

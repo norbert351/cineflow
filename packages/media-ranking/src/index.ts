@@ -29,6 +29,15 @@ export const SCORE_WEIGHTS = {
   generationCost: 0.1,
 } as const;
 
+/** Weights for the professional-editor relevance axes blended into the overall. */
+export const RELEVANCE_WEIGHTS = {
+  semanticRelevance: 0.2,
+  narrationAlignment: 0.25,
+  storyImportance: 0.15,
+  novelty: 0.15,
+  temporalFit: 0.25,
+} as const;
+
 /** Provider trust baseline. Unknown providers get a neutral 6. */
 export const PROVIDER_REPUTATION: Record<string, number> = {
   pexels: 9,
@@ -127,6 +136,7 @@ export function scoreCandidate(
   blueprint: CreativeBlueprint,
   channel: ChannelConfig,
   source: 'cache' | 'stock' | 'ai' = 'stock',
+  priorUses = 0,
 ): AssetScore {
   const license = licenseScore(validateLicense(item));
   const overlap = tagOverlap(item, scene);
@@ -168,8 +178,25 @@ export function scoreCandidate(
   const providerConfidence = PROVIDER_REPUTATION[item.provider] ?? 6;
   const generationCost = source === 'cache' ? 10 : source === 'stock' ? 9 : 4;
 
+  // Professional-editor relevance axes. narrationAlignment derives from the
+  // same tag-overlap evidence as narrationMatch (deterministic first pass;
+  // an LLM vision pass can refine semanticRelevance later without changing
+  // this contract). novelty starts at 10 and is discounted per prior use
+  // (the visual memory feeds priorUses); storyImportance and temporalFit
+  // derive from the scene's place in the story.
+  const narrationAlignment = narrationMatch;
+  const semanticRelevance = round(clamp(5 + 5 * overlap + (hasHistoricalTag(item) && scene.historicalPeriod ? 1 : 0), 0, 10));
+  const storyImportance = round(scene.narrativePurpose === 'reveal' || scene.narrativePurpose === 'climax' ? 9 : scene.narrativePurpose === 'establish' ? 7 : 6);
+  const novelty = round(clamp(10 - 2 * (priorUses ?? 0), 0, 10));
+  const temporalFit = round(scene.startTimeSec < 30 ? 7 : ['climax', 'payoff'].includes(scene.revealStage) ? 9 : 8);
+
   const axes = {
     narrationMatch,
+    semanticRelevance,
+    narrationAlignment,
+    storyImportance,
+    novelty,
+    temporalFit,
     visualQuality,
     authenticity,
     motionQuality,
@@ -211,8 +238,9 @@ export function buildCandidate(
   directive: VisualDirective,
   blueprint: CreativeBlueprint,
   channel: ChannelConfig,
+  priorUses = 0,
 ): CandidateAsset {
-  const score = scoreCandidate(item, scene, directive, blueprint, channel, source);
+  const score = scoreCandidate(item, scene, directive, blueprint, channel, source, priorUses);
   return { asset: item, query, source, score, rationale: rationaleFor(item, score, source) };
 }
 

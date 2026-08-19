@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { SCENE_TRANSITIONS } from './scene-platform.js';
 import { EFFECT_KINDS } from './timeline-platform.js';
+import { VISUAL_TYPES, semanticSignatureSchema } from './visual-platform.js';
 
 /**
  * Phase 10 edit planning contracts. The Editing Director consumes the
@@ -333,6 +334,238 @@ export const revisionHistorySchema = z
 
 export const EDIT_APPROVAL_STATUSES = ['pending', 'approved', 'rejected'] as const;
 
+// ---------------------------------------------------------------------------
+// Editorial beat layer (professional editor): every narration beat carries a
+// complete shot design so no scene exists merely to fill the screen. Each beat
+// names the narration it serves, the story/emotional/visual purpose, the exact
+// asset with its crop and motion, the transition with its reason, the music
+// state, the SFX with timestamps, the ambience, caption behavior, emphasis
+// moments, silence behavior, visual intensity, retention importance,
+// confidence, and the source trace back to the upstream plan.
+// ---------------------------------------------------------------------------
+
+/** The professional shot vocabulary the editor draws from. */
+export const SHOT_TYPES = [
+  'extreme-wide',
+  'wide',
+  'medium',
+  'close-up',
+  'extreme-close-up',
+  'macro',
+  'overhead',
+  'low-angle',
+  'high-angle',
+  'pov',
+  'tracking',
+  'establishing',
+  'detail-insert',
+  'reaction',
+  'environmental',
+  'object-focused',
+  'subject-focused',
+  'diagram',
+  'map',
+  'infographic',
+  'text-emphasis',
+  'generated-reconstruction',
+] as const;
+
+export type ShotType = (typeof SHOT_TYPES)[number];
+
+/** Music state for one beat: how the score behaves under the narration. */
+export const MUSIC_STATES = ['none', 'bed', 'riser', 'drop', 'resolve', 'suspense'] as const;
+
+export type MusicState = (typeof MUSIC_STATES)[number];
+
+/** SFX kinds the editor may schedule on a beat. */
+export const BEAT_SFX_KINDS = [
+  'impact',
+  'whoosh',
+  'riser',
+  'hit',
+  'water',
+  'wind',
+  'crowd',
+  'machinery',
+  'footsteps',
+  'nature',
+  'tension',
+  'transition-cue',
+] as const;
+
+export type BeatSfxKind = (typeof BEAT_SFX_KINDS)[number];
+
+/** One scheduled sound effect on a beat: timestamped, purpose-driven, volume-controlled. */
+export const beatSfxSchema = z
+  .object({
+    sfxId: z.string().min(1),
+    kind: z.enum(BEAT_SFX_KINDS),
+    atMs: z.number().int().nonnegative(),
+    durationMs: z.number().int().positive(),
+    purpose: z.string().min(1),
+    gain: z.number().min(0).max(1).default(0.5),
+    source: z.string().min(1),
+  })
+  .strict();
+
+export type BeatSfx = z.infer<typeof beatSfxSchema>;
+
+/**
+ * One editorial beat: the atomic unit of the EditPlan. Every field answers a
+ * deliberate editorial question; nothing is decorative. The narration segment
+ * is the anchor, and every visual/audio decision traces back to it.
+ */
+export const editorialBeatSchema = z
+  .object({
+    beatId: z.string().min(1),
+    sceneId: z.string().min(1),
+    regionId: z.string().min(1),
+    // Narration anchor.
+    narrationRef: z.string().min(1),
+    narrationStartMs: z.number().int().nonnegative(),
+    narrationEndMs: z.number().int().positive(),
+    // Why this beat exists.
+    storyPurpose: z.string().min(1),
+    emotionalPurpose: z.string().min(1),
+    visualPurpose: z.string().min(1),
+    // The shot itself.
+    primaryVisual: z.string().min(1),
+    secondaryVisual: z.string().optional(),
+    shotType: z.enum(SHOT_TYPES),
+    /** Visual modality: diagram, map, macro, comparison, generated image... */
+    visualType: z.enum(VISUAL_TYPES).optional(),
+    /** Story arc stage this beat occupies (HOOK, EXPLANATION, REVEAL, PAYOFF...). */
+    arcStage: z.string().optional(),
+    /** Semantic signature for reuse detection: two beats with the same
+     *  signature look identical even if the asset files differ. */
+    semanticSignature: semanticSignatureSchema.optional(),
+    /** Narration delivery direction: emphasis, pauses, delivery mode. */
+    narrationDirection: z
+      .object({
+        emphasis: z.array(z.string()).default([]),
+        pauseBeforeMs: z.number().int().nonnegative().default(0),
+        pauseAfterMs: z.number().int().nonnegative().default(0),
+        delivery: z.string().default('measured documentary narration'),
+        sentenceRhythm: z.string().default('neutral'),
+      })
+      .optional(),
+    assetRef: z.string().min(1),
+    assetStartMs: z.number().int().nonnegative(),
+    assetEndMs: z.number().int().positive(),
+    cropScale: z
+      .object({
+        scale: z.number().positive().optional(),
+        crop: z.string().optional(),
+      })
+      .optional(),
+    cameraMotion: z.string().min(1),
+    // How we get out of this beat.
+    transition: z.enum(SCENE_TRANSITIONS),
+    transitionDurationMs: z.number().int().nonnegative().default(0),
+    transitionReason: z.string().min(1),
+    // Sound design.
+    musicState: z.enum(MUSIC_STATES),
+    musicIntensity: z.number().min(0).max(1).default(0.4),
+    sfx: z.array(beatSfxSchema).default([]),
+    ambience: z.string().default(''),
+    // Caption and emphasis behavior.
+    captionBehavior: z.string().default('default'),
+    emphasisMomentsMs: z.array(z.number().int().nonnegative()).default([]),
+    silenceBehavior: z.string().default('none'),
+    // Retention and quality accounting.
+    visualIntensity: z.number().min(0).max(1),
+    retentionImportance: z.number().min(0).max(1),
+    confidence: z.number().min(0).max(1),
+    sourceTrace: z.string().min(1),
+    /** Present when this beat reuses an asset already used elsewhere. */
+    reuseReason: z.string().optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.assetEndMs <= value.assetStartMs) {
+      ctx.addIssue({ code: 'custom', message: 'assetEndMs must be greater than assetStartMs', path: ['assetEndMs'] });
+    }
+    if (value.narrationEndMs <= value.narrationStartMs) {
+      ctx.addIssue({ code: 'custom', message: 'narrationEndMs must be greater than narrationStartMs', path: ['narrationEndMs'] });
+    }
+  });
+
+export type EditorialBeat = z.infer<typeof editorialBeatSchema>;
+
+/**
+ * Boredom detector metrics: the measurable signals that separate a directed
+ * edit from an automated slideshow. Computed deterministically from the beats
+ * and maps before rendering and re-measured against the artifact in QA.
+ */
+export const boredomMetricsSchema = z
+  .object({
+    visualVariety: z.number().min(0).max(1),
+    assetNovelty: z.number().min(0).max(1),
+    shotVariety: z.number().min(0).max(1),
+    shotDurationVariance: z.number().min(0).max(1),
+    motionVariety: z.number().min(0).max(1),
+    audioVariety: z.number().min(0).max(1),
+    transitionVariety: z.number().min(0).max(1),
+    chapterProgression: z.number().min(0).max(1),
+    openingStrength: z.number().min(0).max(1),
+    repetitionRate: z.number().min(0).max(1),
+  })
+  .strict();
+
+export type BoredomMetrics = z.infer<typeof boredomMetricsSchema>;
+
+/** Result of the explicit opening alignment check run before rendering. */
+export const openingAlignmentSchema = z
+  .object({
+    checked: z.boolean(),
+    passed: z.boolean(),
+    firstVisualChangeMs: z.number().int().nonnegative().optional(),
+    hookNarrationStartMs: z.number().int().nonnegative().optional(),
+    hookNarrationText: z.string().optional(),
+    firstBeatVisualPurpose: z.string().optional(),
+    detail: z.string().min(1),
+    issues: z.array(z.string()).default([]),
+  })
+  .strict();
+
+export type OpeningAlignment = z.infer<typeof openingAlignmentSchema>;
+
+/**
+ * The Editing Director's editorial checklist: the structured answers to the
+ * ten human-like editorial questions. Each answer names the beats or regions
+ * it relies on, so QA can audit that the decision was actually made rather
+ * than assumed. A video must not pass the quality gate when these answers
+ * expose real editorial weakness — regardless of technical validity.
+ */
+export const editorialChecklistSchema = z
+  .object({
+    checked: z.boolean().default(true),
+    /** Q1: does the visual communicate the exact narration? */
+    visualCommunicatesNarration: z.boolean().optional(),
+    /** Q2: does this visual add new information? */
+    visualAddsInformation: z.boolean().optional(),
+    /** Q3: is this visual already represented too many times? */
+    overRepresented: z.boolean().optional(),
+    /** Q4: would a different modality communicate better? */
+    betterModalityAvailable: z.boolean().optional(),
+    /** Q5: does the cut happen because the story changed? */
+    storyDrivenCuts: z.boolean().optional(),
+    /** Q6: does the music match the emotional state? */
+    musicMatchesEmotion: z.boolean().optional(),
+    /** Q7: does the SFX have a reason? */
+    sfxHasReason: z.boolean().optional(),
+    /** Q8: is the viewer seeing enough visual variety? */
+    enoughVisualVariety: z.boolean().optional(),
+    /** Q9: is the opening immediately compelling? */
+    openingCompelling: z.boolean().optional(),
+    /** Q10: does the ending feel earned? */
+    endingEarned: z.boolean().optional(),
+    issues: z.array(z.string()).default([]),
+  })
+  .strict();
+
+export type EditorialChecklist = z.infer<typeof editorialChecklistSchema>;
+
 /** The final EditPlan: the only source of truth for rendering decisions. */
 export const editPlanSchema = z
   .object({
@@ -354,6 +587,14 @@ export const editPlanSchema = z
     motionMap: motionMapSchema,
     attentionMap: attentionMapSchema,
     audioInteractionMap: audioInteractionMapSchema,
+    /** The per-beat editorial layer: every narration beat gets a full shot design. */
+    beats: z.array(editorialBeatSchema).default([]),
+    /** Deterministic boredom measurements over the beats and maps. */
+    boredomMetrics: boredomMetricsSchema,
+    /** Explicit opening alignment check performed before rendering. */
+    openingAlignment: openingAlignmentSchema,
+    /** The ten human-like editorial questions, answered with structure. */
+    editorialChecklist: editorialChecklistSchema.optional(),
     revisionHistory: revisionHistorySchema,
     qualityScore: z.number().min(0).max(1),
     confidence: z.number().min(0).max(1),

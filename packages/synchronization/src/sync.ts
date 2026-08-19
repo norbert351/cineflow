@@ -18,6 +18,24 @@ export interface SynchronizationInput {
   script: ScriptReport;
   scenePlan: ScenePlan;
   sequence: SequencePlan;
+  /**
+   * Measured narration timing from the TTS layer. When provided for a
+   * chapter, it is the timing authority: sentence spans are derived from
+   * the actual generated audio instead of the WPM estimate.
+   */
+  narrationAudio?: NarrationTimingEntry[];
+}
+
+/** Measured narration timing for one chapter, from the TTS artifact. */
+export interface NarrationTimingEntry {
+  chapterId: string;
+  /** Actual audio duration in ms. */
+  durationMs: number;
+  /**
+   * Optional per-sentence timestamps from the engine. startMs/endMs are
+   * relative to the chapter audio start.
+   */
+  sentences?: Array<{ text: string; startMs: number; endMs: number }>;
 }
 
 /** Default reading rate used when estimating sentence durations. */
@@ -28,11 +46,12 @@ export const SILENCE_LEAD_MS = 600;
 export const MIN_SENTENCE_MS = 500;
 
 export function buildSynchronizationMap(input: SynchronizationInput): SynchronizationMap {
-  const { script, scenePlan, sequence } = input;
+  const { script, scenePlan, sequence, narrationAudio } = input;
   const chapterById = new Map(script.narration.map((chapter) => [chapter.chapterId, chapter]));
   const clipBySceneId = new Map(sequence.clips.map((clip) => [clip.sceneId, clip]));
+  const timingByChapter = new Map((narrationAudio ?? []).map((entry) => [entry.chapterId, entry]));
 
-  const narration = syncNarration(scenePlan, chapterById, clipBySceneId);
+  const narration = syncNarration(scenePlan, chapterById, clipBySceneId, timingByChapter);
   const silence = syncSilence(scenePlan, sequence);
   const music = syncMusic(scenePlan, sequence);
   const sfx = syncSfx(scenePlan, sequence);
@@ -52,6 +71,7 @@ function syncNarration(
   scenePlan: ScenePlan,
   chapterById: Map<string, NarrationChapter>,
   clipBySceneId: Map<string, { startMs: number; endMs: number; durationMs: number }>,
+  timingByChapter: Map<string, NarrationTimingEntry>,
 ): SynchronizationMap['narration'] {
   const entries: SynchronizationMap['narration'] = [];
   let sentenceCounter = 0;
@@ -64,10 +84,57 @@ function syncNarration(
     const sentences = chapter.paragraphs.flatMap((paragraph) => splitSentences(paragraph.text));
     if (sentences.length === 0) continue;
 
+    const timing = timingByChapter.get(chapter.chapterId);
     const words = sentences.map((text) => wordCount(text));
+
+    // Measured narration is the timing authority: spans come from the actual
+    // generated audio, not the WPM estimate. Sentence timestamps from the
+    // engine (relative to chapter audio) are pinned directly when available;
+    // otherwise the measured chapter duration is distributed across
+    // sentences by word share, clamped to the scene clip.
+    if (timing) {
+      const sceneSpanMs = clip.durationMs;
+      if (timing.sentences && timing.sentences.length > 0) {
+        const sentenceByText = new Map(timing.sentences.map((entry) => [normalize(entry.text), entry]));
+        let cursor = clip.startMs;
+        sentences.forEach((text, index) => {
+          const measured = sentenceByText.get(normalize(text));
+          if (measured) {
+            const startMs = clip.startMs + measured.startMs;
+            const endMs = Math.min(clip.endMs, clip.startMs + measured.endMs);
+            const wpm = Math.min(400, Math.max(100, Math.round((wordCount(text) / Math.max(1, (endMs - startMs) / 1000)) * 60)));
+            entries.push({ sentenceId: `${scene.narrationRef}:s${sentenceCounter++}`, chapterId: chapter.chapterId, sceneId: scene.id, text, startMs, endMs, wpm });
+            cursor = Math.max(cursor, endMs);
+          } else {
+            // Fall back to a word-share slice of the measured duration.
+            const totalWords = words.reduce((a, b) => a + b, 0) || 1;
+            const spanMs = Math.min(sceneSpanMs, Math.round(timing.durationMs * (words[index]! / totalWords)));
+            const startMs = cursor;
+            const endMs = Math.min(clip.endMs, startMs + spanMs);
+            const wpm = Math.min(400, Math.max(100, Math.round((wordCount(text) / (spanMs / 1000)) * 60)));
+            entries.push({ sentenceId: `${scene.narrationRef}:s${sentenceCounter++}`, chapterId: chapter.chapterId, sceneId: scene.id, text, startMs, endMs, wpm });
+            cursor = endMs;
+          }
+        });
+      } else {
+        const totalWords = words.reduce((sum, count) => sum + count, 0) || 1;
+        let cursor = clip.startMs;
+        sentences.forEach((text, index) => {
+          const share = words[index]! / totalWords;
+          const spanMs = Math.max(MIN_SENTENCE_MS, Math.min(sceneSpanMs, Math.round(timing.durationMs * share)));
+          const startMs = cursor;
+          const endMs = Math.min(clip.endMs, startMs + spanMs);
+          const wpm = Math.min(400, Math.max(100, Math.round((words[index]! / (spanMs / 1000)) * 60)));
+          entries.push({ sentenceId: `${scene.narrationRef}:s${sentenceCounter++}`, chapterId: chapter.chapterId, sceneId: scene.id, text, startMs, endMs, wpm });
+          cursor = endMs;
+        });
+      }
+      continue;
+    }
+
+    // Fallback: WPM-based estimate when no measured narration exists.
     const totalWords = words.reduce((sum, count) => sum + count, 0) || 1;
     const sceneSpanMs = clip.durationMs;
-
     let cursor = clip.startMs;
     sentences.forEach((text, index) => {
       const share = words[index]! / totalWords;
@@ -89,6 +156,10 @@ function syncNarration(
   }
 
   return entries;
+}
+
+function normalize(text: string): string {
+  return text.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 function syncSilence(scenePlan: ScenePlan, sequence: SequencePlan): SynchronizationMap['silence'] {

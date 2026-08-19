@@ -81,6 +81,7 @@ export type CompositionPlan = z.infer<typeof compositionPlanSchema>;
 // ---------------------------------------------------------------------------
 
 export const VISUAL_TYPES = [
+  // Legacy values (kept for backward compatibility).
   'stock-video',
   'stock-image',
   'ai-image',
@@ -90,6 +91,23 @@ export const VISUAL_TYPES = [
   'archive',
   'satellite',
   'animation',
+  // Phase 16 editorial correction: the full visual modality vocabulary.
+  'stock-photo',
+  'archival-image',
+  'generated-image',
+  'generated-video',
+  'scientific-diagram',
+  'infographic',
+  'timeline',
+  'chart',
+  'motion-graphic',
+  'typography',
+  'reconstruction',
+  'environmental-footage',
+  'macro-footage',
+  'comparison-visual',
+  'subject-close-up',
+  'wide-establishing',
 ] as const;
 
 export type VisualType = (typeof VISUAL_TYPES)[number];

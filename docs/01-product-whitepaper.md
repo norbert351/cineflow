@@ -64,7 +64,7 @@ The renderer is deliberately almost the last thing in the pipeline. Everything i
 3. Configuration-driven channel model: voice, pacing, visual language, watermark, brand, and platform all live in one ChannelConfig.
 4. Deterministic rendering: Remotion compositions plus FFmpeg media assembly, driven entirely by a render manifest.
 5. Durable orchestration: BullMQ queues with retries, dead-lettering, priorities, and resumable productions.
-6. Provider abstraction: LLM (Gemini, GPT, Claude), stock (Pexels, Pixabay, Unsplash), image generation (Fal AI), TTS (Google, OpenAI, ElevenLabs), music (Pixabay, ZapSplat).
+6. Provider abstraction: LLM (OpenAI, Anthropic), stock (Pexels, Pixabay, Unsplash), image generation (Fal AI), TTS (Google, OpenAI, ElevenLabs), music (Pixabay, ZapSplat).
 7. Quality gate: automated review scoring, bounded revision loop, and confidence gating before any render is exported.
 8. Multi-platform publishing: one production engine, many destinations (YouTube, TikTok, Instagram, X, Facebook, podcast feeds).
 

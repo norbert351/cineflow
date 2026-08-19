@@ -27,7 +27,13 @@ function assTime(ms: number): string {
 }
 
 function escapeAss(text: string): string {
-  return text.replace(/\{/g, '｛').replace(/\}/g, '｝').replace(/\\n/g, ' ');
+  return text
+    .replace(/\{/g, '｛')
+    .replace(/\}/g, '｝')
+    .replace(/\\n/g, ' ')
+    // Real newlines (wrapped caption lines) become ASS line breaks. A bare
+    // newline inside a Dialogue line would corrupt the events format.
+    .replace(/\n/g, '\\N');
 }
 
 function positionFor(style: RenderCaptionStyle): { align: number; marginV: number } {

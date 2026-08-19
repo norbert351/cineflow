@@ -5,7 +5,12 @@ import type { ProviderOptions } from '../types.js';
 
 export interface ClaudeConfig {
   apiKey: string;
+  baseUrl?: string;
   defaultModel?: string;
+  /** ANTHROPIC_AUTH_TOKEN style: send the key as a Bearer token instead of
+   *  the x-api-key header (required by anthropic-compatible gateways such as
+   *  AgentRouter). */
+  bearerAuth?: boolean;
 }
 
 /**
@@ -19,12 +24,19 @@ export class ClaudeProvider extends ProviderBase implements LlmProvider {
   readonly capabilities = ['llm'] as const;
 
   private readonly apiKey: string;
+  private readonly baseUrl: string;
   private readonly defaultModel: string;
+  private readonly bearerAuth: boolean;
 
   constructor(config: ClaudeConfig, options: ProviderOptions = {}) {
     super(options);
     this.apiKey = config.apiKey;
+    // Anthropic-compatible gateways (AgentRouter) use the base URL WITHOUT
+    // /v1; the messages path is appended here, matching how the Anthropic
+    // SDK builds https://api.anthropic.com/v1/messages from the base.
+    this.baseUrl = (config.baseUrl ?? 'https://api.anthropic.com').replace(/\/+$/, '');
     this.defaultModel = config.defaultModel ?? 'claude-sonnet-4-5';
+    this.bearerAuth = config.bearerAuth ?? false;
   }
 
   async complete(request: LlmRequest): Promise<LlmResult> {
@@ -34,13 +46,18 @@ export class ClaudeProvider extends ProviderBase implements LlmProvider {
       const messages = request.messages
         .filter((message) => message.role !== 'system')
         .map((message) => ({ role: message.role, content: message.content }));
-      const response = await this.fetchImpl('https://api.anthropic.com/v1/messages', {
+      const headers: Record<string, string> = {
+        'content-type': 'application/json',
+        'anthropic-version': '2023-06-01',
+      };
+      if (this.bearerAuth) {
+        headers.authorization = `Bearer ${this.apiKey}`;
+      } else {
+        headers['x-api-key'] = this.apiKey;
+      }
+      const response = await this.fetchImpl(`${this.baseUrl}/v1/messages`, {
         method: 'POST',
-        headers: {
-          'x-api-key': this.apiKey,
-          'anthropic-version': '2023-06-01',
-          'content-type': 'application/json',
-        },
+        headers,
         body: JSON.stringify({
           model,
           max_tokens: request.maxTokens ?? 1024,

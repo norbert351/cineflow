@@ -22,6 +22,8 @@ export interface NarrationQaInput {
   narration: NarrationSegmentLike[];
   /** Planned scene boundary times in ms, from the timeline plan. */
   plannedSceneBoundariesMs: number[];
+  /** Expected render duration in ms; used to catch narration ending early. */
+  expectedDurationMs?: number;
 }
 
 let counter = 0;
@@ -120,6 +122,25 @@ export function analyzeNarration(input: NarrationQaInput): QualityIssue[] {
       if (!boundaryNearby && !detectedNearby && current.sceneId === prev.sceneId && current.sceneId !== undefined) {
         continue;
       }
+    }
+  }
+
+  // Narration duration coverage: the voiceover must carry the video to its
+  // end. Narration ending early leaves a dead tail: the viewer watches the
+  // last scenes without the story voice, which reads as an unfinished edit.
+  if (input.expectedDurationMs !== undefined && narration.length > 0) {
+    const lastNarrationEnd = Math.max(...narration.map((entry) => entry.endMs));
+    // Tolerance: a short outro/credits tail (up to 5% of runtime, min 600ms)
+    // is an intentional wind-down; anything longer is a premature end.
+    const toleranceMs = Math.max(600, input.expectedDurationMs * 0.05);
+    if (lastNarrationEnd < input.expectedDurationMs - toleranceMs) {
+      issues.push(
+        issue('high', lastNarrationEnd, input.expectedDurationMs, 'Narration ends early',
+          `narration ends at ${lastNarrationEnd}ms of a ${input.expectedDurationMs}ms video`,
+          'the voiceover should carry the video to its end, leaving only a short wind-down',
+          'the narration stops before the last scenes have any vocal support',
+          'extend the narration to cover the final scenes or trim the trailing visuals', 0.9),
+      );
     }
   }
 

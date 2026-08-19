@@ -15,7 +15,8 @@ describe('provider contracts', () => {
     expect(isProviderId('firecrawl')).toBe(true);
     expect(isProviderId('hyperframes')).toBe(true);
     expect(isProviderId('not-a-provider')).toBe(false);
-    expect(providerIdSchema.parse('gemini')).toBe('gemini');
+    expect(providerIdSchema.parse('openai')).toBe('openai');
+    expect(providerIdSchema.safeParse('gemini').success).toBe(false);
     expect(providerIdSchema.safeParse('bogus').success).toBe(false);
   });
 

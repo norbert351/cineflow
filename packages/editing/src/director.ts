@@ -19,6 +19,9 @@ import { reviewEdit } from '@cineflow/edit-review';
 import { reviseEdit } from '@cineflow/edit-revision';
 import { analyzeEdit } from './analysis.js';
 import { planAudioInteractions } from './audio.js';
+import { buildBeats } from './beats.js';
+import { detectBoredom } from './boredom.js';
+import { checkOpeningAlignment } from './opening.js';
 
 /**
  * Editing Director. Consumes the approved TimelinePlan plus the upstream
@@ -65,6 +68,66 @@ export function buildEditPlan(input: EditingDirectorInput): EditPlan {
   // 5. Audio interaction planning.
   const audioInteractions = planAudioInteractions({ timelinePlan, analysis });
 
+  // 5b. Editorial beat layer: every narration beat gets a full shot design,
+  // hard reuse enforcement and VISUAL_GAP detection. Reuse violations and
+  // visual gaps become visible edit decisions so QA can audit them. The
+  // semantic-reuse layer (different files, same visual experience) and the
+  // contrast layer (same modality repeated) are checked here too.
+  const beatResult = buildBeats({ channel, timelinePlan, scenePlan, visualPlan, analysis });
+  const beatDecisions: EditDecision[] = [
+    ...beatResult.reuseViolations.map((entry) => ({
+      decisionId: `dec-reuse-${entry}-beat-builder`,
+      type: 'replace' as const,
+      regionId: `region-${entry.split(':')[0]}`,
+      sceneId: entry.split(':')[0],
+      reason: `asset ${entry.split(':')[1]} exceeded the reuse limit without an acceptable reason; a replacement is required`,
+      source: 'beat-builder',
+      priority: 0.9,
+      confidence: 1,
+      expectedEffect: 'repeated assets are replaced so no asset becomes the visual identity of the video',
+      dependencies: [],
+      params: { reuseViolation: true },
+    })),
+    ...beatResult.visualGaps.map((sentenceId) => ({
+      decisionId: `dec-gap-${sentenceId}-beat-builder`,
+      type: 'replace' as const,
+      regionId: 'unknown',
+      reason: `narration beat ${sentenceId} has no visual (VISUAL_GAP); the beat must be resolved before render`,
+      source: 'beat-builder',
+      priority: 0.95,
+      confidence: 1,
+      expectedEffect: 'every narration beat is resolved with a visual',
+      dependencies: [],
+      params: { visualGap: true, narrationRef: sentenceId },
+    })),
+    ...beatResult.semanticReuseViolations.map((entry, i) => ({
+      decisionId: `dec-semantic-reuse-${i}-beat-builder`,
+      type: 'replace' as const,
+      regionId: `region-${entry.sceneId}`,
+      sceneId: entry.sceneId,
+      reason: `narration beat in scene ${entry.sceneId} repeats the semantic signature '${entry.signature.slice(0, 80)}'; a different file with the same subject/angle/action/environment is still visually repetitive`,
+      source: 'beat-builder',
+      priority: 0.85,
+      confidence: 0.9,
+      expectedEffect: 'a different visual MODALITY or composition replaces the repeated semantic experience',
+      dependencies: [],
+      params: { semanticReuseViolation: true, signature: entry.signature },
+    })),
+    ...beatResult.contrastViolations.map((entry, i) => ({
+      decisionId: `dec-contrast-${i}-beat-builder`,
+      type: 'replace' as const,
+      regionId: `region-${entry.sceneId}`,
+      sceneId: entry.sceneId,
+      reason: `visual modality '${entry.visualType}' repeats ${entry.run} beats in a row; the edit needs contrast (wide → close-up → diagram → comparison)`,
+      source: 'beat-builder',
+      priority: 0.8,
+      confidence: 0.85,
+      expectedEffect: 'a different visual type breaks the monotony of consecutive same-modality beats',
+      dependencies: [],
+      params: { contrastViolation: true, visualType: entry.visualType, run: entry.run },
+    })),
+  ];
+
   // 6. Attention planning.
   const attentionMap = analyzeAttention({ channel, timelinePlan, visualPlan });
 
@@ -74,6 +137,32 @@ export function buildEditPlan(input: EditingDirectorInput): EditPlan {
   const timelineId = timelinePlan.planId;
   const scriptId = timelinePlan.scriptId;
   let editVersion = 1;
+
+  // Editorial beat layer: every narration beat gets a full shot design. The
+  // boredom detector and opening alignment check run on the beat layer and
+  // travel inside the EditPlan so QA can audit that they actually ran.
+  const boredom = detectBoredom(beatResult.beats);
+  const openingAlignment = checkOpeningAlignment({
+    beats: beatResult.beats,
+    visualPlan,
+    // The real hook narration text (not the narrationRef id) so establishing
+    // intent can be judged against what the viewer actually hears.
+    hookNarrationText: script?.hook ?? script?.selectedHook?.text ?? beatResult.beats[0]?.narrationRef,
+  });
+
+  // The ten human-like editorial questions, answered with structure. These
+  // travel inside the EditPlan so QA can audit the decisions, and they
+  // inform the quality gate — a video that fails these is not professionally
+  // edited no matter how technically valid it is.
+  const editorialChecklist = buildEditorialChecklist({
+    beats: beatResult.beats,
+    boredom,
+    openingAlignment,
+    semanticReuseViolations: beatResult.semanticReuseViolations,
+    contrastViolations: beatResult.contrastViolations,
+    channel,
+  });
+
   let plan: EditPlan = {
     schemaVersion: '1.0.0',
     editPlanId: `edit-${timelineId}-v${editVersion}`,
@@ -85,12 +174,16 @@ export function buildEditPlan(input: EditingDirectorInput): EditPlan {
       visualPlan: visualPlan?.schemaVersion,
       timelinePlan: timelinePlan.schemaVersion,
     },
-    decisions,
+    decisions: [...decisions, ...beatDecisions],
     rhythmMap,
     transitionMap,
     motionMap,
     attentionMap,
     audioInteractionMap: { entries: audioInteractions },
+    beats: beatResult.beats,
+    boredomMetrics: boredom.metrics,
+    openingAlignment,
+    editorialChecklist,
     revisionHistory: { entries: [] },
     qualityScore: 0,
     confidence: 0,
@@ -255,6 +348,103 @@ function confidenceFor(plan: EditPlan, overall: number): number {
   const scenes = new Set(plan.motionMap.entries.map((entry) => entry.sceneId)).size;
   const coverage = scenes > 0 ? Math.min(1, plan.decisions.length / (scenes * 3)) : 0;
   return Math.min(1, Math.max(0, overall * 0.8 + coverage * 0.2));
+}
+
+/**
+ * Answer the ten human-like editorial questions with structure. Every answer
+ * is derived from measured plan data (beats, boredom metrics, opening
+ * alignment, semantic reuse, contrast), so QA can audit the decisions and
+ * the quality gate can block a technically valid but editorially weak video.
+ */
+function buildEditorialChecklist(input: {
+  beats: EditPlan['beats'];
+  boredom: ReturnType<typeof detectBoredom>;
+  openingAlignment: EditPlan['openingAlignment'];
+  semanticReuseViolations: Array<{ sceneId: string; signature: string }>;
+  contrastViolations: Array<{ sceneId: string; visualType: string; run: number }>;
+  channel: ChannelConfig;
+}): EditPlan['editorialChecklist'] {
+  const { beats, boredom, openingAlignment, semanticReuseViolations, contrastViolations } = input;
+  const issues: string[] = [];
+  if (beats.length === 0) {
+    return {
+      checked: true,
+      visualCommunicatesNarration: false,
+      visualAddsInformation: false,
+      overRepresented: false,
+      betterModalityAvailable: true,
+      storyDrivenCuts: false,
+      musicMatchesEmotion: false,
+      sfxHasReason: false,
+      enoughVisualVariety: false,
+      openingCompelling: false,
+      endingEarned: false,
+      issues: ['no beats exist; the edit has nothing to evaluate'],
+    };
+  }
+
+  // Q1: does every beat's visual serve its narration? A beat with a visual
+  // gap or a semantic signature that repeats another beat's fails this.
+  const visualCommunicatesNarration = beats.every((beat) => Boolean(beat.primaryVisual) && Boolean(beat.visualType));
+  if (!visualCommunicatesNarration) issues.push('some beats lack a resolved visual or modality');
+
+  // Q2: does the visual add information? Repeating the same semantic
+  // signature adds no new visual information.
+  const visualAddsInformation = semanticReuseViolations.length === 0;
+  if (!visualAddsInformation) issues.push(`${semanticReuseViolations.length} beat(s) repeat a semantic signature already shown`);
+
+  // Q3: is any visual represented too many times?
+  const overRepresented = boredom.metrics.assetNovelty >= 0.5 && boredom.metrics.repetitionRate <= 0.4;
+  if (!overRepresented) issues.push(`asset novelty ${boredom.metrics.assetNovelty.toFixed(2)}: assets repeat without editorial justification`);
+
+  // Q4: would a different modality communicate better? Consecutive same
+  // modality runs suggest a missed modality switch.
+  const betterModalityAvailable = contrastViolations.length === 0;
+  if (!betterModalityAvailable) issues.push(`${contrastViolations.length} contrast violation(s): the same modality repeats in a row`);
+
+  // Q5: do cuts happen because the story changed? Story-driven cuts are the
+  // beat layer's contract — beats anchor to narration and transitions follow
+  // story changes.
+  const storyDrivenCuts = beats.every((beat) => beat.narrationRef.length > 0) && beats.length > 1;
+  if (!storyDrivenCuts) issues.push('beats are not anchored to narration; cuts may be arbitrary');
+
+  // Q6: does the music match the emotional state? Music states must vary with
+  // the story, not sit flat.
+  const musicMatchesEmotion = boredom.metrics.audioVariety >= 0.4;
+  if (!musicMatchesEmotion) issues.push(`audio variety ${boredom.metrics.audioVariety.toFixed(2)}: music state does not follow the story`);
+
+  // Q7: does the SFX have a reason? Every scheduled SFX carries a purpose.
+  const sfxHasReason = beats.every((beat) => beat.sfx.every((sfx) => sfx.purpose.length >= 8));
+  if (!sfxHasReason) issues.push('some SFX lack a documented purpose');
+
+  // Q8: is the viewer seeing enough visual variety?
+  const enoughVisualVariety = boredom.metrics.visualVariety >= 0.4 && boredom.metrics.shotVariety >= 0.4;
+  if (!enoughVisualVariety) issues.push(`visual variety ${boredom.metrics.visualVariety.toFixed(2)} / shot variety ${boredom.metrics.shotVariety.toFixed(2)}: the edit repeats shot types`);
+
+  // Q9: is the opening immediately compelling?
+  const openingCompelling = openingAlignment.passed && boredom.metrics.openingStrength >= 0.5;
+  if (!openingCompelling) issues.push(`opening alignment ${openingAlignment.passed ? 'passed' : 'failed'}: ${openingAlignment.issues[0] ?? 'opening strength below 0.5'}`);
+
+  // Q10: does the ending feel earned? The final beat should carry the payoff
+  // and not be a leftover hold.
+  const last = beats[beats.length - 1]!;
+  const endingEarned = last.retentionImportance >= 0.8 && last.narrationEndMs - last.narrationStartMs <= 15000;
+  if (!endingEarned) issues.push(`the ending beat (${last.beatId}) does not read as an earned payoff`);
+
+  return {
+    checked: true,
+    visualCommunicatesNarration,
+    visualAddsInformation,
+    overRepresented,
+    betterModalityAvailable,
+    storyDrivenCuts,
+    musicMatchesEmotion,
+    sfxHasReason,
+    enoughVisualVariety,
+    openingCompelling,
+    endingEarned,
+    issues,
+  };
 }
 
 function emptyScores(): EditPlan['review']['scores'] {

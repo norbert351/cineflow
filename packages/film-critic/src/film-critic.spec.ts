@@ -10,7 +10,7 @@ function makeIssue(severity: QualityIssue['severity'], category: QualityIssue['c
   };
 }
 
-const baseScores = { technical: 9, visual: 8, narrationAlignment: 8, audio: 9, caption: 8, creative: 8, pacing: 8, retentionPotential: 8, overall: 8.2 };
+const baseScores = { technical: 9, visual: 8, narrationAlignment: 8, audio: 9, caption: 8, creative: 8, editorial: 8, pacing: 8, retentionPotential: 8, overall: 8.2 };
 
 describe('film-critic', () => {
   it('rejects with critical issues', () => {

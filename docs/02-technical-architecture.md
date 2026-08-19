@@ -45,7 +45,7 @@ Two hard boundaries define the system:
                             │
     ┌───────────────────────▼───────────────────────┐
     │            Tool Router (integrations)          │
-    │  LLM: gemini · gpt · claude                    │
+    │  LLM: gpt · claude                              │
     │  Stock: pexels · pixabay · unsplash            │
     │  Image: fal · TTS: google · openai · eleven    │
     │  Music: pixabay · zapsplat                     │
@@ -59,20 +59,20 @@ Two hard boundaries define the system:
 
 ## 3. Intelligence Layer
 
-The heart of the platform is the LLM router in `packages/ai`.
+The heart of the platform is the LLM layer in `packages/llm` with provider adapters in `packages/providers`.
 
 ```
-                 LLM Router
-                       │
-        ┌──────────────┼──────────────┐
-        ▼              ▼              ▼
-    Gemini         GPT-5         Claude
-                       │
-                       ▼
-             Structured JSON Output
+                 LLM layer
+                      │
+        ┌─────────────┴─────────────┐
+        ▼                           ▼
+    OpenAI (GPT)                Anthropic (Claude)
+                      │
+                      ▼
+            Structured JSON Output
 ```
 
-Every agent output is forced into structured JSON. Never paragraphs. The router:
+Providers register by key presence: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or both. No router switch exists. Every agent output is forced into structured JSON. Never paragraphs. The layer:
 
 | Concern | Behavior |
 |---|---|
@@ -97,7 +97,7 @@ The Tool Router in `packages/integrations` exposes every external capability thr
 | Rendering | Remotion, FFmpeg |
 | Storage | Cloudflare R2, S3-compatible |
 | Publishing | YouTube, TikTok, Instagram, X, Facebook |
-| LLM | Gemini, GPT, Claude |
+| LLM | OpenAI (GPT), Anthropic (Claude) |
 
 All adapters normalize responses to CINEFLOW domain types. A provider swap touches exactly one adapter.
 
@@ -150,7 +150,6 @@ interface TtsProvider {
 Concrete providers register themselves:
 
 ```ts
-providerRegistry.register('gemini', new GeminiProvider(cfg));
 providerRegistry.register('gpt', new OpenAiProvider(cfg));
 providerRegistry.register('claude', new AnthropicProvider(cfg));
 providerRegistry.register('pexels', new PexelsProvider(cfg));

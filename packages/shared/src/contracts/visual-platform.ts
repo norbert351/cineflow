@@ -1,6 +1,18 @@
 import { z } from 'zod';
 import { mediaItemSchema } from './provider.js';
-import { SCENE_TRANSITIONS } from './scene-platform.js';
+import { SCENE_TRANSITIONS, VISUAL_TYPES, type VisualType } from './scene-platform.js';
+
+/**
+ * The visual modalities CineFlow can choose between. The system picks the
+ * type that best communicates the narration — never defaults blindly to
+ * stock footage. "shark" alone is not sufficient relevance; a sentence
+ * about electroreception wants a diagram, a sentence about geography wants
+ * a map, a process wants the process shown. The canonical enum lives in
+ * scene-platform (VISUAL_TYPES); re-exported here for visual-platform
+ * consumers.
+ */
+export type { VisualType };
+export { VISUAL_TYPES };
 
 /**
  * Phase 8 visual intelligence contracts. Single source of truth for the
@@ -49,6 +61,27 @@ export const VISUAL_STYLES = [
 
 export type VisualStyle = (typeof VISUAL_STYLES)[number];
 
+/**
+ * Semantic signature of a visual: the dimensions along which two assets can
+ * FEEL identical even when they are different files. Reuse detection must
+ * compare these, not just providerItemId — a shark swimming left followed
+ * by a different shark swimming left is visually repetitive.
+ */
+export const semanticSignatureSchema = z
+  .object({
+    subject: z.string().min(1),
+    cameraAngle: z.string().min(1),
+    composition: z.string().min(1),
+    visualAction: z.string().min(1),
+    environment: z.string().min(1),
+    colorPattern: z.string().min(1),
+    framing: z.string().min(1),
+    narrativePurpose: z.string().min(1),
+  })
+  .strict();
+
+export type SemanticSignature = z.infer<typeof semanticSignatureSchema>;
+
 export const visualReasoningSchema = z
   .object({
     primaryVisualObjective: z.enum(VISUAL_OBJECTIVES),
@@ -78,19 +111,35 @@ export type VisualReasoning = z.infer<typeof visualReasoningSchema>;
  * Ten-axis score for one candidate asset. Every axis is 0..10 where 10 is
  * best. generationCost scores high when generation is cheap: stock and
  * cache hits are free, AI generation costs money and scores lower.
+ *
+ * Professional-editor phase: the axis set now covers the full relevance
+ * contract — semanticRelevance, narrationAlignment, storyImportance,
+ * visualQuality, authenticity, novelty, temporalFit, emotionalFit — so a
+ * final production asset can never carry an unknown or invented score.
  */
 export const assetScoreSchema = z
   .object({
     overall: z.number().min(0).max(10),
-    narrationMatch: z.number().min(0).max(10),
+    /** How semantically on-topic the asset is for the narration beat (LLM-assessed where available). */
+    semanticRelevance: z.number().min(0).max(10),
+    /** How well the visual supports the specific sentence being spoken. */
+    narrationAlignment: z.number().min(0).max(10),
+    /** How important this visual is to the story beat (reveals and explanations score higher). */
+    storyImportance: z.number().min(0).max(10),
     visualQuality: z.number().min(0).max(10),
     authenticity: z.number().min(0).max(10),
+    /** How fresh the asset is within this production (penalized by prior uses). */
+    novelty: z.number().min(0).max(10),
+    /** How well the asset fits the beat's temporal placement (establishing vs payoff). */
+    temporalFit: z.number().min(0).max(10),
     motionQuality: z.number().min(0).max(10),
     emotionalFit: z.number().min(0).max(10),
     technicalQuality: z.number().min(0).max(10),
     licenseConfidence: z.number().min(0).max(10),
     providerConfidence: z.number().min(0).max(10),
     generationCost: z.number().min(0).max(10),
+    /** narrationMatch kept as the deterministic alias for narrationAlignment. */
+    narrationMatch: z.number().min(0).max(10),
   })
   .strict();
 
@@ -221,6 +270,10 @@ export const visualPlanSceneSchema = z
     sceneId: z.string().min(1),
     cameraIntent: z.string().min(1),
     visualStyle: z.enum(VISUAL_STYLES),
+    /** The visual modality chosen for this scene: diagram, map, macro, comparison... */
+    visualType: z.enum(VISUAL_TYPES).optional(),
+    /** Semantic signature: the dimensions along which reuse must be detected. */
+    semanticSignature: semanticSignatureSchema.optional(),
     motionNotes: z.string().min(1),
     expectedDurationSec: z.number().positive(),
     transition: z.enum(SCENE_TRANSITIONS),

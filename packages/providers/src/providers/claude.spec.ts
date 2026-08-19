@@ -59,6 +59,33 @@ describe('ClaudeProvider', () => {
     expect(body.messages).toEqual([{ role: 'user', content: 'Summarize the plot.' }]);
   });
 
+  it('targets a custom base URL with Bearer auth (AgentRouter style)', async () => {
+    const fetchImpl = vi.fn(
+      async (_input: string | URL | Request, _init?: RequestInit): Promise<Response> =>
+        new Response(
+          JSON.stringify({
+            content: [{ type: 'text', text: 'OK' }],
+            usage: { input_tokens: 4, output_tokens: 2 },
+            model: 'claude-opus-4-6',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    const provider = new ClaudeProvider(
+      { apiKey: 'gateway-token', baseUrl: 'https://agentrouter.org', defaultModel: 'claude-opus-4-6', bearerAuth: true },
+      { fetchImpl },
+    );
+    const result = await provider.complete({ messages: [{ role: 'user', content: 'hi' }] });
+
+    expect(result.text).toBe('OK');
+    expect(fetchImpl).toHaveBeenCalledWith('https://agentrouter.org/v1/messages', expect.anything());
+    const init = fetchImpl.mock.calls[0]?.[1] as RequestInit;
+    const headers = init.headers as Record<string, string>;
+    expect(headers.authorization).toBe('Bearer gateway-token');
+    expect(headers['x-api-key']).toBeUndefined();
+    expect(init.body).toContain('"model":"claude-opus-4-6"');
+  });
+
   it('parses structured output when jsonSchema is provided', async () => {
     const fetchImpl = vi.fn(
       async (_input: string | URL | Request, _init?: RequestInit): Promise<Response> =>

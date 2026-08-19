@@ -38,7 +38,7 @@ export function makeCandidate(overrides: Record<string, unknown> = {}): Record<s
     source: 'stock',
     score: {
       overall: 8.2,
-      narrationMatch: 8,
+      narrationMatch: 8, semanticRelevance: 8, narrationAlignment: 8, storyImportance: 8, novelty: 8, temporalFit: 8,
       visualQuality: 9,
       authenticity: 7,
       motionQuality: 9,

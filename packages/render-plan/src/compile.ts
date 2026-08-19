@@ -295,7 +295,10 @@ function compileCaptions(plan: EditPlan, timeline: TimelinePlan, channel: Channe
     entries: timeline.captions.entries.map((entry, index) => ({
       startMs: entry.startMs,
       endMs: entry.endMs,
-      text: entry.text,
+      // Burn the WRAPPED lines (the timeline plan already split the text to
+      // the channel's per-line budget). Burning the raw sentence text as a
+      // single line overflows the safe zone on real narration.
+      text: entry.lines.join('\n'),
       highlightWordIndex: index % 2 === 0 ? Math.floor(entry.text.split(' ').length / 2) : undefined,
       animation: 'none',
     })),
@@ -434,6 +437,58 @@ export function compileRenderPlan(input: RenderPlanInput): RenderPlan {
       providerVersion: config.providerVersion ?? '6.1.1',
     },
   };
+
+  // Render-relative timebase. The timeline carries a pre-roll lead-in AND
+  // intentional gap regions (pacing breaths); the FFmpeg concat path emits
+  // scene segments contiguously from t=0 and does NOT render gaps. If the
+  // plan kept absolute timeline times, every rendered cut would land early
+  // relative to the plan and QA would misclassify the editorial boundaries
+  // as technical frame changes. Normalize all track/caption/transition/
+  // graphic times so time zero = the first emitted frame and scene starts
+  // are contiguous (gaps collapsed, exactly as the renderer produces them).
+  if (plan.videoTracks.length > 0) {
+    // Scene order and per-scene render offsets: the renderer concatenates
+    // segments in plan order, so scene k starts at the sum of the durations
+    // of scenes 0..k-1. Map scene id -> render offset (timeline start minus
+    // contiguous start), then rebase every other timed track by matching it
+    // to the scene whose original interval contains its midpoint.
+    const offsetByScene = new Map<string, number>();
+    const intervals: Array<{ sceneId: string; startMs: number; endMs: number; offset: number }> = [];
+    let cursor = 0;
+    for (const track of plan.videoTracks) {
+      const durationMs = track.endMs - track.startMs;
+      offsetByScene.set(track.id, track.startMs - cursor);
+      intervals.push({ sceneId: track.id, startMs: track.startMs, endMs: track.endMs, offset: track.startMs - cursor });
+      cursor += durationMs;
+    }
+    const offsetFor = (startMs: number, endMs: number): number => {
+      const mid = (startMs + endMs) / 2;
+      const hit = intervals.find((interval) => mid >= interval.startMs && mid <= interval.endMs);
+      return hit?.offset ?? (intervals[0]?.offset ?? 0);
+    };
+    const shift = (ms: number, offset: number) => Math.max(0, ms - offset);
+    plan.videoTracks = plan.videoTracks.map((track) => {
+      const offset = offsetByScene.get(track.id) ?? 0;
+      return { ...track, startMs: shift(track.startMs, offset), endMs: shift(track.endMs, offset) };
+    });
+    plan.audioTracks = plan.audioTracks.map((track) => {
+      const offset = offsetFor(track.startMs, track.endMs);
+      return { ...track, startMs: shift(track.startMs, offset), endMs: shift(track.endMs, offset) };
+    });
+    plan.transitions = plan.transitions.map((transition) => ({ ...transition, atMs: shift(transition.atMs, offsetFor(transition.atMs, transition.atMs + 1)) }));
+    if (plan.captions?.entries) {
+      plan.captions = { ...plan.captions, entries: plan.captions.entries.map((entry) => {
+        const offset = offsetFor(entry.startMs, entry.endMs);
+        return { ...entry, startMs: shift(entry.startMs, offset), endMs: shift(entry.endMs, offset) };
+      }) };
+    }
+    plan.graphics = plan.graphics.map((graphic) => {
+      const offset = offsetFor(graphic.startMs, graphic.endMs);
+      return { ...graphic, startMs: shift(graphic.startMs, offset), endMs: shift(graphic.endMs, offset) };
+    });
+    const lastEndMs = Math.max(0, ...plan.videoTracks.map((track) => track.endMs), ...plan.audioTracks.map((track) => track.endMs));
+    plan.project = { ...plan.project, durationMs: lastEndMs };
+  }
 
   // Self-referential deterministic hash: hash the plan without its own hash.
   const { renderPlanHash: _ignored, ...planForHash } = plan as { renderPlanHash?: string } & Record<string, unknown>;

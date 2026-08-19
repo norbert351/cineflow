@@ -10,7 +10,7 @@ import type {
   VisualPlan,
 } from '@cineflow/shared';
 import { buildSequence } from '@cineflow/sequencing';
-import { buildSynchronizationMap } from '@cineflow/synchronization';
+import { buildSynchronizationMap, type NarrationTimingEntry } from '@cineflow/synchronization';
 import { buildLayerStack, buildStandardTracks } from '@cineflow/layers';
 import { buildCuePlan } from '@cineflow/cues';
 import { buildCaptionPlan } from '@cineflow/captions';
@@ -40,6 +40,12 @@ export interface TimelineBuilderOptions {
   timecodeMode?: 'drop-frame' | 'non-drop-frame';
   vfrAware?: boolean;
   planId?: string;
+  /**
+   * Measured narration timing from the TTS layer. When provided, it is the
+   * timing authority for the sync map: the editor places sentences using the
+   * actual generated audio instead of the WPM estimate.
+   */
+  narrationAudio?: NarrationTimingEntry[];
 }
 
 export const DEFAULT_FPS = 30;
@@ -58,7 +64,7 @@ export function buildTimelinePlan(options: TimelineBuilderOptions): TimelinePlan
   const layers = buildLayerStack({ sequence });
 
   // 3. Synchronize narration, music, sfx, silence, and transitions.
-  const synchronization = buildSynchronizationMap({ channel, script, scenePlan, sequence });
+  const synchronization = buildSynchronizationMap({ channel, script, scenePlan, sequence, narrationAudio: options.narrationAudio });
 
   // 4. Plan captions, cues, graphics, and effects.
   const captions = buildCaptionPlan({ channel, sync: synchronization, scenePlan });

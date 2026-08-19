@@ -1,26 +1,25 @@
 import type { EnvConfig } from '@cineflow/config';
 import { LocalStorageDriver, R2StorageDriver, S3StorageDriver } from '@cineflow/storage';
 import { ProviderRegistry } from './registry.js';
-import { AgentRouterProvider } from './providers/agentrouter.js';
 import { ClaudeProvider } from './providers/claude.js';
 import { ElevenLabsProvider } from './providers/elevenlabs.js';
 import { FalProvider } from './providers/fal.js';
 import { FfmpegProvider } from './providers/ffmpeg.js';
 import { FirecrawlProvider } from './providers/firecrawl.js';
-import { GeminiProvider } from './providers/gemini.js';
 import { GoogleTtsProvider } from './providers/google-tts.js';
 import { HyperframesProvider } from './providers/hyperframes.js';
 import { OpenAiTtsProvider } from './providers/openai-tts.js';
 import { OpenAIProvider } from './providers/openai.js';
-import { OpenRouterProvider } from './providers/openrouter.js';
 import { PexelsProvider } from './providers/pexels.js';
 import { PixabayMusicProvider } from './providers/pixabay-music.js';
 import { PixabayProvider } from './providers/pixabay.js';
 import { RemotionProvider } from './providers/remotion.js';
 import { SearxngProvider } from './providers/searxng.js';
 import { StorageProvider } from './providers/storage.js';
+import { VoiceboxProvider } from './providers/voicebox.js';
 import { UnsplashProvider } from './providers/unsplash.js';
 import { ZapSplatProvider } from './providers/zapsplat.js';
+import { MemoryNarrationCache } from './narration-cache.js';
 import type { ProviderOptions } from './types.js';
 
 /**
@@ -31,32 +30,23 @@ import type { ProviderOptions } from './types.js';
 export function buildRegistry(env: EnvConfig, options: ProviderOptions = {}): ProviderRegistry {
   const registry = new ProviderRegistry();
 
-  // LLM
-  if (env.GEMINI_API_KEY) {
-    registry.register(new GeminiProvider({ apiKey: env.GEMINI_API_KEY }, options));
-  }
+  // LLM (exactly two: OpenAI and Anthropic; both may point at an
+  // OpenAI-compatible / anthropic-compatible gateway such as AgentRouter)
   if (env.OPENAI_API_KEY) {
-    registry.register(new OpenAIProvider({ apiKey: env.OPENAI_API_KEY }, options));
+    registry.register(new OpenAIProvider({
+      apiKey: env.OPENAI_API_KEY,
+      baseUrl: env.OPENAI_BASE_URL,
+      defaultModel: env.OPENAI_MODEL,
+    }, options));
   }
-  if (env.ANTHROPIC_API_KEY) {
-    registry.register(new ClaudeProvider({ apiKey: env.ANTHROPIC_API_KEY }, options));
-  }
-  if (env.OPENROUTER_API_KEY) {
-    registry.register(new OpenRouterProvider({ apiKey: env.OPENROUTER_API_KEY }, options));
-  }
-  // AgentRouter: OpenAI-compatible gateway (agentrouter.org), one key for
-  // Claude, GPT, DeepSeek and more. Same protocol as Codex and Claude Code.
-  if (env.AGENTROUTER_API_KEY) {
-    registry.register(
-      new AgentRouterProvider(
-        {
-          apiKey: env.AGENTROUTER_API_KEY,
-          baseUrl: env.AGENTROUTER_BASE_URL,
-          defaultModel: env.AGENTROUTER_DEFAULT_MODEL,
-        },
-        options,
-      ),
-    );
+  if (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) {
+    registry.register(new ClaudeProvider({
+      apiKey: env.ANTHROPIC_AUTH_TOKEN ?? env.ANTHROPIC_API_KEY!,
+      baseUrl: env.ANTHROPIC_BASE_URL,
+      defaultModel: env.ANTHROPIC_MODEL,
+      // AgentRouter style: the key is a Bearer token, not an x-api-key.
+      bearerAuth: Boolean(env.ANTHROPIC_AUTH_TOKEN),
+    }, options));
   }
   // Stock media
   if (env.PEXELS_API_KEY) {
@@ -89,6 +79,17 @@ export function buildRegistry(env: EnvConfig, options: ProviderOptions = {}): Pr
     registry.register(new SearxngProvider({ baseUrl: env.SEARXNG_BASE_URL }, options));
   }
   // Voice
+  // Voicebox: local-first TTS. Registered whenever a base URL is configured
+  // (defaults to http://127.0.0.1:8000) so a healthy local instance is the
+  // preferred low-cost option and no paid cloud TTS is required.
+  registry.register(new VoiceboxProvider({
+    baseUrl: env.VOICEBOX_BASE_URL,
+    defaultProfile: env.VOICEBOX_DEFAULT_PROFILE,
+    defaultEngine: env.VOICEBOX_DEFAULT_ENGINE,
+    defaultModelSize: env.VOICEBOX_DEFAULT_MODEL_SIZE,
+    defaultLanguage: env.VOICEBOX_DEFAULT_LANGUAGE,
+    cache: new MemoryNarrationCache(),
+  }, options));
   if (env.GOOGLE_TTS_API_KEY) {
     registry.register(new GoogleTtsProvider({ apiKey: env.GOOGLE_TTS_API_KEY }, options));
   }

@@ -28,6 +28,7 @@
     "@cineflow/transition-direction": "workspace:*"
   },
   "devDependencies": {
+    "@cineflow/providers": "workspace:*",
     "@cineflow/timeline": "workspace:*",
     "@types/node": "^22.20.1",
     "vitest": "^4.1.10"

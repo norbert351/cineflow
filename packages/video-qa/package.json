@@ -32,6 +32,11 @@
   "devDependencies": {
     "@types/node": "^22.20.1",
     "vitest": "^4.1.10",
-    "@cineflow/renderer": "workspace:*"
+    "@cineflow/artifacts": "workspace:*",
+    "@cineflow/creative-review": "workspace:*",
+    "@cineflow/editing": "workspace:*",
+    "@cineflow/render-plan": "workspace:*",
+    "@cineflow/renderer": "workspace:*",
+    "@cineflow/timeline": "workspace:*"
   }
 }

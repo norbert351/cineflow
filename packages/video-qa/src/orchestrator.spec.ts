@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { channelConfigSchema, editPlanSchema, renderPlanSchema, timelinePlanSchema } from '@cineflow/shared';
+import { channelConfigSchema, editPlanSchema, editorialBeatSchema, renderPlanSchema, timelinePlanSchema } from '@cineflow/shared';
 import { canContinueRevision, runVideoQa } from './orchestrator.js';
 
 /**
@@ -79,6 +79,9 @@ function editPlan() {
     attentionMap: { risks: [], predictedRetention: 0.9 },
     audioInteractionMap: { entries: [] },
     revisionHistory: { entries: [] },
+    beats: [],
+    boredomMetrics: { visualVariety: 0.9, assetNovelty: 0.9, shotVariety: 0.9, shotDurationVariance: 0.5, motionVariety: 0.9, audioVariety: 0.9, transitionVariety: 0.9, chapterProgression: 0.9, openingStrength: 0.9, repetitionRate: 0.1 },
+    openingAlignment: { checked: true, passed: true, detail: 'fixture opening aligns', issues: [] },
     qualityScore: 0.9, confidence: 0.9, approvalStatus: 'approved',
     review: { schemaVersion: '1.0.0', editVersion: 1, scores: { narrationAlignment: 1, pacing: 1, rhythm: 1, visualDiversity: 1, continuity: 1, emotionalAlignment: 1, transitionQuality: 1, motionQuality: 1, attentionRisk: 1, effectDiscipline: 1, audioInteraction: 1, blueprintCompliance: 1, timelineIntegrity: 1 }, overall: 0.92, issues: [], passed: true, revision: 0 },
   });
@@ -201,4 +204,40 @@ describe('video-qa integration', () => {
     expect(canContinueRevision(3)).toBe(false);
     expect(canContinueRevision(3, { maxRevisions: 5 })).toBe(true);
   });
+
+  it('REGRESSION: multi-sentence beats inside ONE scene are not semantic repetition', async () => {
+    // A scene legitimately holds its visual while several narration sentences
+    // play. The semantic-reuse check must dedupe by sceneId — two sentences in
+    // the SAME scene sharing a signature is by design, not repetition. Only
+    // the same experience across DIFFERENT scenes counts.
+    const base = editPlan();
+    const mkBeat = (id: string, sceneId: string, over: Record<string, unknown> = {}) =>
+      editorialBeatSchema.parse({
+        beatId: id, sceneId, regionId: `r-${id}`, narrationRef: id, narrationStartMs: 0, narrationEndMs: 1000,
+        storyPurpose: 'hook', emotionalPurpose: 'curiosity', visualPurpose: sceneId === 'sc2' ? 'explain' : 'establish',
+        primaryVisual: 'ocean', shotType: sceneId === 'sc2' ? 'close-up' : 'wide',
+        assetRef: `a-${id}`, assetStartMs: 0, assetEndMs: 1000,
+        cameraMotion: 'slow push-in', transition: 'hard-cut', transitionReason: 'beat', musicState: 'bed',
+        visualIntensity: 0.5, retentionImportance: 0.8, confidence: 0.9, sourceTrace: 'test',
+        ...over,
+      });
+    base.beats = [
+      mkBeat('b1', 'sc1', { sceneId: 'sc1', narrationStartMs: 0, narrationEndMs: 1000, narrationRef: 'hook', visualPurpose: 'establish', shotType: 'wide', visualType: 'wide-establishing', semanticSignature: { subject: 'shark', cameraAngle: 'wide', visualAction: 'gliding', environment: 'open-ocean', composition: 'centered', colorPattern: 'dark-blue', narrativePurpose: 'establish', framing: 'wide' } }),
+      mkBeat('b2', 'sc1', { sceneId: 'sc1', narrationStartMs: 1000, narrationEndMs: 2000, narrationRef: 'hook-2', visualPurpose: 'establish', shotType: 'wide', visualType: 'wide-establishing', semanticSignature: { subject: 'shark', cameraAngle: 'wide', visualAction: 'gliding', environment: 'open-ocean', composition: 'centered', colorPattern: 'dark-blue', narrativePurpose: 'establish', framing: 'wide' } }),
+      mkBeat('b3', 'sc2', { sceneId: 'sc2', narrationStartMs: 2000, narrationEndMs: 3000, narrationRef: 'anatomy', visualPurpose: 'explain', shotType: 'close-up', visualType: 'scientific-diagram', semanticSignature: { subject: 'skeleton', cameraAngle: 'close', visualAction: 'comparison', environment: 'studio-dark', composition: 'diagram', colorPattern: 'neutral', narrativePurpose: 'explain', framing: 'close-up' } }),
+    ];
+    const result = await runVideoQa({
+      videoPath: await renderFixture(),
+      renderPlan: renderPlan(),
+      timelinePlan: timeline(),
+      channel: channel(),
+      editPlan: base,
+    });
+    // The two sc1 sentences share a signature (by design); sc2 differs.
+    // No semantic-repetition HIGH may fire.
+    const repetition = result.report.issues.filter(
+      (issue) => issue.description.includes('semantic signature') || issue.description.includes('semantic-reuse'),
+    );
+    expect(repetition).toEqual([]);
+  }, 120000);
 });

@@ -1,4 +1,5 @@
 import { ProviderBase } from '../base.js';
+import { hashArtifact } from '../hash.js';
 import { failureFromHttpStatus } from '../errors.js';
 import type { TtsProvider, TtsRequest, TtsResult } from '../families.js';
 import type { ProviderOptions } from '../types.js';
@@ -58,8 +59,14 @@ export class OpenAiTtsProvider extends ProviderBase implements TtsProvider {
       const audio = new Uint8Array(await response.arrayBuffer());
       const format = request.format ?? 'mp3';
       return {
+        artifactId: `openai-tts-${hashArtifact(request.text, request.voice ?? this.defaultVoice)}`,
         audio,
         mimeType: MIME_BY_FORMAT[format],
+        format,
+        voiceId: request.voice ?? this.defaultVoice,
+        engine: 'openai-tts',
+        model: 'gpt-4o-mini-tts',
+        transcript: request.text,
       };
     });
   }

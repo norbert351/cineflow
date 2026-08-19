@@ -121,7 +121,10 @@ function plans(durationMs: number, sceneCount: number) {
     decisions: [],
     rhythmMap: { metrics: { averageShotDurationMs: half, shotDurationVarianceMs: 0, cutFrequencyPerMin: 10, sceneCount, sceneDensityPerMin: 10, narrationDensityWpm: 120, informationDensity: 0.5, visualChangeFrequencyPerMin: 10, emotionalIntensity: 0.5 }, issues: [] },
     transitionMap: { entries: [] }, motionMap: { entries: [] }, attentionMap: { risks: [], predictedRetention: 0.8 }, audioInteractionMap: { entries: [] },
-    revisionHistory: { entries: [] }, qualityScore: 0.9, confidence: 0.9, approvalStatus: 'approved',
+    revisionHistory: { entries: [] }, beats: [],
+    boredomMetrics: { visualVariety: 0.9, assetNovelty: 0.9, shotVariety: 0.9, shotDurationVariance: 0.5, motionVariety: 0.9, audioVariety: 0.9, transitionVariety: 0.9, chapterProgression: 0.9, openingStrength: 0.9, repetitionRate: 0.1 },
+    openingAlignment: { checked: true, passed: true, detail: 'fixture opening aligns', issues: [] },
+    qualityScore: 0.9, confidence: 0.9, approvalStatus: 'approved',
     review: { schemaVersion: '1.0.0', editVersion: 1, scores: { narrationAlignment: 1, pacing: 1, rhythm: 1, visualDiversity: 1, continuity: 1, emotionalAlignment: 1, transitionQuality: 1, motionQuality: 1, attentionRisk: 1, effectDiscipline: 1, audioInteraction: 1, blueprintCompliance: 1, timelineIntegrity: 1 }, overall: 0.92, issues: [], passed: true, revision: 0 },
   });
   return { timelinePlan, renderPlan, editPlan };

@@ -30,10 +30,14 @@ export interface CriticInput {
   detectedSceneCount: number;
   repeatedFootageCount: number;
   silenceRatio: number;
-}
-
-function categoryIssues(issues: QualityIssue[], category: QualityIssue['category']): QualityIssue[] {
-  return issues.filter((issue) => issue.category === category);
+  /** Editorial scene changes confirmed against the plan (for evidence). */
+  confirmedEditorialCuts?: number;
+  /** Raw frame-level changes (technical, not editorial). */
+  technicalFrameChanges?: number;
+  /** Story-beat (chapter) changes confirmed in the render. */
+  storyBeatChanges?: number;
+  /** First meaningful visual change in ms (opening evidence). */
+  firstVisualChangeMs?: number;
 }
 
 function scoreWord(score: number): string {
@@ -49,6 +53,14 @@ function strengthLines(issues: QualityIssue[], category: QualityIssue['category'
   return count === 0 ? ['no high or critical issues in this dimension'] : [];
 }
 
+/** Evidence-backed weakness lines: every finding names its measured location. */
+function evidenceWeaknesses(issues: QualityIssue[], categories: QualityIssue['category'][]): string[] {
+  return issues
+    .filter((issue) => categories.includes(issue.category) && issue.severity !== 'low')
+    .slice(0, 3)
+    .map((issue) => `${issue.description} (${issue.startMs}-${issue.endMs}ms${issue.affectedSceneIds?.length ? `, scenes ${issue.affectedSceneIds.join(', ')}` : ''})`);
+}
+
 export function writeCritique(input: CriticInput): FilmCritique {
   const { issues, scores, expectedDurationMs, sceneCount, detectedSceneCount, repeatedFootageCount, silenceRatio } = input;
   const criticals = issues.filter((issue) => issue.severity === 'critical');
@@ -56,40 +68,45 @@ export function writeCritique(input: CriticInput): FilmCritique {
   const seconds = Math.round(expectedDurationMs / 1000);
   const minutes = (seconds / 60).toFixed(1);
 
+  const editorial = input.confirmedEditorialCuts ?? detectedSceneCount;
+  const technical = input.technicalFrameChanges ?? 0;
+  const storyBeats = input.storyBeatChanges ?? 0;
+  const firstChange = input.firstVisualChangeMs;
+
   const perspectives: CriticPerspective[] = [];
   perspectives.push({
     name: 'director',
     assessment: `The piece is a ${scoreWord(scores.creative)} ${minutes} minute production. ${scores.creative >= 7 ? 'The approved creative intent carries through.' : 'The finished video diverges from the approved creative intent.'}`,
     strengths: strengthLines(issues, 'creative'),
-    weaknesses: categoryIssues(issues, 'creative').slice(0, 3).map((issue) => issue.description),
+    weaknesses: evidenceWeaknesses(issues, ['creative']),
   });
   perspectives.push({
     name: 'film-editor',
-    assessment: `Pacing scores ${scores.pacing.toFixed(1)} with ${detectedSceneCount} detected scene changes across ${sceneCount} planned scenes. ${detectedSceneCount < sceneCount ? 'The edit under-delivers on the planned rhythm.' : 'The edit follows the planned rhythm.'}`,
+    assessment: `Pacing scores ${scores.pacing.toFixed(1)} with ${editorial} confirmed editorial cuts across ${sceneCount} planned scenes (${technical} raw frame changes, ${storyBeats} story-beat changes confirmed). ${editorial < sceneCount - 1 ? 'The edit under-delivers on the planned rhythm.' : 'The edit follows the planned rhythm.'}`,
     strengths: strengthLines(issues, 'pacing'),
-    weaknesses: categoryIssues(issues, 'pacing').concat(categoryIssues(issues, 'visual').slice(0, 2)).slice(0, 3).map((issue) => issue.description),
+    weaknesses: evidenceWeaknesses(issues, ['pacing', 'visual']),
   });
   perspectives.push({
     name: 'documentary-editor',
     assessment: `Narration alignment scores ${scores.narrationAlignment.toFixed(1)}. ${scores.narrationAlignment >= 7 ? 'The narration is supported by the visuals.' : 'Some narration lacks visual support.'}`,
     strengths: strengthLines(issues, 'narration'),
-    weaknesses: categoryIssues(issues, 'narration').slice(0, 3).map((issue) => issue.description),
+    weaknesses: evidenceWeaknesses(issues, ['narration']),
   });
   perspectives.push({
     name: 'retention-editor',
-    assessment: `Retention potential scores ${scores.retentionPotential.toFixed(1)}. ${repeatedFootageCount > 0 ? repeatedFootageCount + ' repeated footage segments are the main drop-off risk.' : 'No repeated footage drags the pacing.'}`,
+    assessment: `Retention potential scores ${scores.retentionPotential.toFixed(1)}. ${firstChange !== undefined ? `The first meaningful visual change occurs at ${firstChange}ms. ` : ''}${repeatedFootageCount > 0 ? repeatedFootageCount + ' repeated footage segments are the main drop-off risk.' : 'No repeated footage drags the pacing.'}`,
     strengths: strengthLines(issues, 'retention'),
-    weaknesses: categoryIssues(issues, 'retention').slice(0, 3).map((issue) => issue.description),
+    weaknesses: evidenceWeaknesses(issues, ['retention']),
   });
   perspectives.push({
     name: 'sound-designer',
     assessment: `Audio scores ${scores.audio.toFixed(1)} with ${(silenceRatio * 100).toFixed(0)}% silence. ${scores.audio >= 7 ? 'The mix is healthy.' : 'The mix needs attention.'}`,
     strengths: strengthLines(issues, 'audio'),
-    weaknesses: categoryIssues(issues, 'audio').slice(0, 3).map((issue) => issue.description),
+    weaknesses: evidenceWeaknesses(issues, ['audio']),
   });
   perspectives.push({
     name: 'viewer',
-    assessment: `Overall the video scores ${scores.overall.toFixed(1)}. ${criticals.length > 0 ? 'A critical problem makes this unwatchable as-is.' : highs.length > 0 ? 'Noticeable problems would push viewers away.' : 'This is a watchable, finished piece.'}`,
+    assessment: `Overall the video scores ${scores.overall.toFixed(1)}. ${criticals.length > 0 ? 'A critical problem makes this unwatchable as-is.' : highs.length > 0 ? 'Noticeable problems would push viewers away.' : `No high or critical defects found; the measured weaknesses are ${issues.filter((issue) => issue.severity === 'medium').length} medium and ${issues.filter((issue) => issue.severity === 'low').length} low issues.`}`,
     strengths: keyStrengths(issues, scores),
     weaknesses: keyWeaknesses(issues),
   });
@@ -104,7 +121,7 @@ export function writeCritique(input: CriticInput): FilmCritique {
     perspectives,
     keyStrengths: keyStrengths(issues, scores),
     keyWeaknesses: keyWeaknesses(issues),
-    viewerNote: `${seconds}s, ${detectedSceneCount} cuts, ${(silenceRatio * 100).toFixed(0)}% silence. ${repeatedFootageCount > 0 ? 'Expect repetition to cost retention.' : 'Variety holds attention.'}`,
+    viewerNote: `${seconds}s, ${editorial} editorial cuts (${technical} frame-level changes, ${storyBeats} story beats), ${(silenceRatio * 100).toFixed(0)}% silence. ${repeatedFootageCount > 0 ? 'Expect repetition to cost retention.' : 'Variety holds attention.'}`,
   };
 }
 

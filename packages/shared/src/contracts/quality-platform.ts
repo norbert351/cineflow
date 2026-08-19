@@ -24,6 +24,7 @@ export const QA_CATEGORIES = [
   'creative',
   'pacing',
   'retention',
+  'editorial',
 ] as const;
 
 export type QaCategory = (typeof QA_CATEGORIES)[number];
@@ -97,6 +98,7 @@ export const QUALITY_SCORE_KEYS = [
   'creative',
   'pacing',
   'retentionPotential',
+  'editorial',
   'overall',
 ] as const;
 
@@ -112,6 +114,8 @@ export const qualityScoresSchema = z
     creative: z.number().min(0).max(10),
     pacing: z.number().min(0).max(10),
     retentionPotential: z.number().min(0).max(10),
+    /** Editorial quality: semantic alignment, visual repetition, opening, voice-profile compliance. */
+    editorial: z.number().min(0).max(10).default(10),
     overall: z.number().min(0).max(10),
   })
   .strict();
@@ -143,6 +147,7 @@ export const QA_GATE_NAMES = [
   'AUDIO',
   'CREATIVE',
   'RETENTION',
+  'EDITORIAL',
   'FINAL',
 ] as const;
 
@@ -176,6 +181,10 @@ export const sceneChangeStatsSchema = z
     technicalFrameChanges: z.number().int().nonnegative(),
     /** Planned boundaries that could NOT be confirmed in the render. */
     missingBoundaries: z.number().int().nonnegative(),
+    /** Chapter/story-beat boundaries from the plan that are visible in the render. */
+    storyBeatChanges: z.number().int().nonnegative().default(0),
+    /** Planned story-beat boundaries that could NOT be confirmed in the render. */
+    missingStoryBeatBoundaries: z.number().int().nonnegative().default(0),
   })
   .strict();
 
@@ -338,6 +347,7 @@ export const qaConfigSchema = z
     gateAudioMin: z.number().min(0).max(10).default(5),
     gateCreativeMin: z.number().min(0).max(10).default(5),
     gateRetentionMin: z.number().min(0).max(10).default(5),
+    gateEditorialMin: z.number().min(0).max(10).default(5),
     // Categories where a zero score blocks approval unconditionally when the
     // production requires them (a video always does).
     zeroScoreBlockCategories: z
@@ -375,7 +385,7 @@ export const videoQualityReportSchema = z
     revision: revisionDecisionSchema,
     revisionHistory: z.array(revisionHistoryEntrySchema).default([]),
     sceneChangeStats: sceneChangeStatsSchema.default({
-      plannedScenes: 0, editorialBoundaries: 0, technicalFrameChanges: 0, missingBoundaries: 0,
+      plannedScenes: 0, editorialBoundaries: 0, technicalFrameChanges: 0, missingBoundaries: 0, storyBeatChanges: 0, missingStoryBeatBoundaries: 0,
     }),
     reuse: z.object({ repeatedAssets: z.array(repeatedAssetSchema).default([]) }).default({ repeatedAssets: [] }),
     alignment: z.array(alignmentEntrySchema).default([]),

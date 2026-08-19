@@ -1,4 +1,5 @@
 import { ProviderBase } from '../base.js';
+import { hashArtifact } from '../hash.js';
 import { failureFromHttpStatus } from '../errors.js';
 import type { TtsProvider, TtsRequest, TtsResult } from '../families.js';
 import type { ProviderOptions } from '../types.js';
@@ -50,8 +51,14 @@ export class ElevenLabsProvider extends ProviderBase implements TtsProvider {
       }
       const audio = new Uint8Array(await response.arrayBuffer());
       return {
+        artifactId: `elevenlabs-${hashArtifact(request.text, voiceId)}`,
         audio,
         mimeType: 'audio/mpeg',
+        format: 'mp3',
+        voiceId,
+        engine: 'elevenlabs',
+        model: 'eleven_multilingual_v2',
+        transcript: request.text,
       };
     });
   }

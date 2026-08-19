@@ -86,14 +86,75 @@ export interface TtsRequest {
   voice?: string;
   speed?: number;
   format?: 'mp3' | 'wav' | 'ogg';
+  /** Voicebox: voice profile name or id. */
+  profile?: string;
+  /** Voicebox: TTS engine id (qwen, luxtts, kokoro, ...). */
+  engine?: string;
+  /** Voicebox: model size (1.7B, 0.6B, ...). */
+  model?: string;
+  /** Voicebox: language code (en, zh, ja, ...). */
+  language?: string;
+  /**
+   * The channel's voice profile (voiceCharacter, delivery, energy, emotion,
+   * pace, authority, warmth, drama, pauseStyle, avoid). When present, the
+   * provider must verify the resolved voice satisfies it and fail with a
+   * structured VOICE_PROFILE_INCOMPATIBLE error rather than silently using
+   * an unsuitable voice.
+   */
+  voiceProfile?: ChannelVoiceProfileLike;
+  /** Tenant scope for cache isolation. Never shared across tenants. */
+  tenantId?: string;
 }
 
-export interface TtsResult {
+/** Minimal structural copy of the channel voice profile (no zod dependency). */
+export interface ChannelVoiceProfileLike {
+  voiceCharacter?: string;
+  delivery?: string;
+  energy?: string;
+  emotion?: string;
+  pace?: string;
+  authority?: string;
+  warmth?: string;
+  drama?: string;
+  pauseStyle?: string;
+  avoid?: string[];
+}
+
+/** Word/segment timing from engines that expose it. */
+export interface NarrationTimestamp {
+  startMs: number;
+  endMs: number;
+  token?: string;
+}
+
+/**
+ * Narration audio contract. The TTS layer returns this shape so the editor
+ * can use ACTUAL audio duration and timing as the timeline authority instead
+ * of estimating from character or word counts.
+ */
+export interface NarrationAudio {
+  /** Deterministic artifact id (content hash of the generation request). */
+  artifactId: string;
   /** Audio bytes. */
   audio: Uint8Array;
   mimeType: string;
   durationMs?: number;
+  format?: string;
+  sampleRate?: number;
+  channels?: number;
+  voiceId?: string;
+  engine?: string;
+  model?: string;
+  /** Exact narration text that produced this audio. */
+  transcript: string;
+  /** Word/segment timing when the engine provides it. Never discarded. */
+  timestamps?: NarrationTimestamp[];
+  /** Generation metadata (engine version, elapsed, etc). */
+  metadata?: Record<string, string | number | boolean>;
 }
+
+/** The TTS layer returns NarrationAudio; TtsResult is its historical alias. */
+export type TtsResult = NarrationAudio;
 
 export interface TtsProvider {
   synthesize(request: TtsRequest): Promise<TtsResult>;

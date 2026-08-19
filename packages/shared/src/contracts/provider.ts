@@ -7,23 +7,20 @@ import { z } from 'zod';
  * interface in packages/providers, and registering it. No agent changes.
  */
 export const PROVIDER_IDS = [
-  // LLM
-  'gemini',
+  // LLM (exactly two: OpenAI and Anthropic)
   'openai',
   'claude',
-  'openrouter',
   // stock media
   'pexels',
   'pixabay',
   'unsplash',
   // AI generation
   'fal',
-  // LLM routing
-  'agentrouter',
   // web research
   'firecrawl',
   'searxng',
   // voice
+  'voicebox',
   'google-tts',
   'openai-tts',
   'elevenlabs',

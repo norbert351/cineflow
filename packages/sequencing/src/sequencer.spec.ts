@@ -85,7 +85,7 @@ function candidate(providerItemId: string, kind: MediaItem['kind'], durationMs?:
     source: 'stock',
     score: {
       overall: 8,
-      narrationMatch: 8,
+      narrationMatch: 8, semanticRelevance: 8, narrationAlignment: 8, storyImportance: 8, novelty: 8, temporalFit: 8,
       visualQuality: 8,
       authenticity: 8,
       motionQuality: 8,

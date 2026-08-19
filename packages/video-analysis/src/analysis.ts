@@ -211,6 +211,10 @@ export interface SceneChangeStats {
   missingBoundaries: number;
   /** Planned boundary times (seconds) that were confirmed by a detected change. */
   confirmedBoundarySec: number[];
+  /** Chapter/story-beat boundaries visible in the render as confirmed changes. */
+  storyBeatChanges: number;
+  /** Planned story-beat boundaries that could NOT be confirmed in the render. */
+  missingStoryBeatBoundaries: number;
 }
 
 /**
@@ -218,12 +222,14 @@ export interface SceneChangeStats {
  * The planned timeline is the source of truth for the editorial scene count;
  * scdet events that do not coincide with a planned boundary are technical
  * frame changes (fades, camera motion, compression noise, brightness shifts)
- * and must never be counted as editorial scenes.
+ * and must never be counted as editorial scenes. Story-beat (chapter)
+ * boundaries are measured separately from ordinary scene boundaries so a
+ * chapter change that lands on screen is never conflated with a routine cut.
  */
 export async function detectEditorialSceneChanges(
   path: string,
   plannedBoundariesSec: number[],
-  options: { threshold?: number; boundaryToleranceSec?: number } = {},
+  options: { threshold?: number; boundaryToleranceSec?: number; storyBeatBoundariesSec?: number[] } = {},
 ): Promise<SceneChangeStats> {
   const tolerance = options.boundaryToleranceSec ?? 0.45;
   const raw = await detectSceneChanges(path, options.threshold);
@@ -234,12 +240,22 @@ export async function detectEditorialSceneChanges(
     }
   }
   const technicalFrameChanges = raw.filter((event) => !plannedBoundariesSec.some((boundary) => Math.abs(event - boundary) <= tolerance));
+
+  // Story-beat (chapter) boundaries confirmed independently of scene cuts.
+  const storyBeatBoundaries = options.storyBeatBoundariesSec ?? [];
+  let storyBeatChanges = 0;
+  for (const boundary of storyBeatBoundaries) {
+    if (raw.some((event) => Math.abs(event - boundary) <= tolerance)) storyBeatChanges += 1;
+  }
+
   return {
     plannedScenes: plannedBoundariesSec.length + 1,
     editorialBoundaries: confirmedBoundarySec.length,
     technicalFrameChanges: technicalFrameChanges.length,
     missingBoundaries: plannedBoundariesSec.length - confirmedBoundarySec.length,
     confirmedBoundarySec,
+    storyBeatChanges,
+    missingStoryBeatBoundaries: storyBeatBoundaries.length - storyBeatChanges,
   };
 }
 

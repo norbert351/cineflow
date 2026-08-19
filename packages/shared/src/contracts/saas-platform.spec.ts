@@ -47,15 +47,17 @@ describe('saas contracts', () => {
     expect(() => productionRunSchema.parse({ ...run(), tenantOwner: undefined })).toThrow();
   });
 
-  it('supports all 14 production statuses and legal transitions', () => {
+  it('supports all 15 production statuses and legal transitions', () => {
     const statuses = productionStatusSchema.options;
-    expect(statuses).toHaveLength(14);
+    expect(statuses).toHaveLength(15);
+    expect(statuses).toContain('VIDEO_READY');
     expect(PRODUCTION_TRANSITIONS.DRAFT).toContain('QUEUED');
     expect(PRODUCTION_TRANSITIONS.QUEUED).toContain('RUNNING');
     expect(PRODUCTION_TRANSITIONS.READY_TO_PUBLISH).toContain('PUBLISHING');
     expect(PRODUCTION_TRANSITIONS.PUBLISHING).toContain('PUBLISHED');
     expect(PRODUCTION_TRANSITIONS.PUBLISHED).toEqual([]);
-    expect(PRODUCTION_TERMINAL).toEqual(['PUBLISHED', 'CANCELLED']);
+    expect(PRODUCTION_TRANSITIONS.VIDEO_READY).toEqual([]);
+    expect(PRODUCTION_TERMINAL).toEqual(['PUBLISHED', 'VIDEO_READY', 'CANCELLED']);
     expect(PRODUCTION_TRANSITIONS.FAILED).toContain('QUEUED');
   });
 

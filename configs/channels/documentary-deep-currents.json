@@ -9,16 +9,64 @@
     "watermark": { "enabled": true, "assetRef": "logo_deep_currents.png", "position": "bottom-right" }
   },
   "voice": {
-    "provider": "google-tts",
-    "voice": "en-US-News-N",
+    "provider": "voicebox",
+    "voice": "cineflow-narrator",
     "speed": 1.0,
     "pitch": 0
+  },
+  "voiceProfile": {
+    "voiceCharacter": "deep, mature, calm, authoritative, cinematic",
+    "delivery": "measured documentary narration",
+    "energy": "low-to-medium",
+    "emotion": "controlled curiosity",
+    "pace": "deliberate",
+    "authority": "high",
+    "warmth": "moderate",
+    "drama": "subtle",
+    "pauseStyle": "natural strategic pauses",
+    "avoid": [
+      "cheerful commercial voice",
+      "exaggerated enthusiasm",
+      "robotic cadence",
+      "childish tone",
+      "overly dramatic trailer voice",
+      "slick infomercial energy"
+    ]
+  },
+  "editorialStyle": {
+    "visualLanguage": "cinematic documentary, intelligent and immersive",
+    "pacingStyle": "measured, narration-driven, meaningful visual changes",
+    "cutStyle": "motivated cuts on story beats, never fixed scene duration",
+    "transitionStyle": "subtle, purposeful, natural",
+    "motionStyle": "purposeful camera moves, natural source motion, no blanket Ken Burns",
+    "captionStyle": "bottom-center, keyword emphasis, minimal",
+    "musicStyle": "supportive bed that ducks under narration and shifts with the emotional arc",
+    "sfxStyle": "minimal, reason-driven, motivated by the scene",
+    "colorStyle": "deep blues, high contrast, restrained grade",
+    "narrationStyle": "rhythmic documentary narration with intentional pauses and controlled escalation",
+    "voiceProfile": "documentary-narrator",
+    "openingStyle": "cold open on the hook, first visual directly supports the first line",
+    "endingStyle": "earned resolve, brief hold before fade",
+    "visualDensity": 0.75,
+    "assetReuseLimit": 1,
+    "preferredVisualTypes": [
+      "stock-video",
+      "stock-photo",
+      "macro-footage",
+      "scientific-diagram",
+      "infographic",
+      "map",
+      "comparison-visual",
+      "generated-image",
+      "typography",
+      "environment-footage"
+    ]
   },
   "tone": { "style": "calm documentary", "pacing": "measured", "language": "en" },
   "pacing": { "retentionEventEverySec": 15, "maxStaticVisualSec": 8 },
   "visual": {
-    "kenBurns": { "enabled": true, "intensity": 0.002 },
-    "diversity": { "minUniqueAssets": 30, "maxUsesPerAsset": 3 }
+    "kenBurns": { "enabled": false, "intensity": 0.002 },
+    "diversity": { "minUniqueAssets": 30, "maxUsesPerAsset": 1 }
   },
   "music": { "provider": "pixabay-music", "defaultMood": "low suspense", "duckingDb": 6 },
   "captions": { "enabled": true, "style": "bottom-center", "maxCharsPerLine": 42 },

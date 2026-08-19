@@ -102,13 +102,13 @@ export const saasProjectSchema = z
 export const productionStatusSchema = z.enum([
   'DRAFT', 'QUEUED', 'RUNNING', 'PAUSED', 'AWAITING_APPROVAL', 'REVISION_REQUIRED',
   'APPROVED', 'RENDERING', 'QUALITY_CHECK', 'READY_TO_PUBLISH', 'PUBLISHING',
-  'PUBLISHED', 'FAILED', 'CANCELLED',
+  'PUBLISHED', 'VIDEO_READY', 'FAILED', 'CANCELLED',
 ]);
 
 export const productionStageSchema = z
   .object({
     stage: z.string().min(1),
-    status: z.enum(['PENDING', 'RUNNING', 'COMPLETED', 'FAILED', 'SKIPPED', 'BLOCKED']),
+    status: z.enum(['PENDING', 'RUNNING', 'COMPLETED', 'FAILED', 'SKIPPED', 'BLOCKED', 'CANCELLED']),
     startedAt: z.string().datetime({ offset: true }).optional(),
     completedAt: z.string().datetime({ offset: true }).optional(),
     attempts: z.number().int().min(0),
@@ -355,9 +355,10 @@ export const PRODUCTION_TRANSITIONS: Record<ProductionStatus, ProductionStatus[]
   READY_TO_PUBLISH: ['PUBLISHING', 'CANCELLED'],
   PUBLISHING: ['PUBLISHED', 'FAILED'],
   PUBLISHED: [],
+  VIDEO_READY: [],
   FAILED: ['QUEUED', 'CANCELLED'],
   CANCELLED: [],
 };
 
 /** Terminal states: a run in one of these never leaves. */
-export const PRODUCTION_TERMINAL: readonly ProductionStatus[] = ['PUBLISHED', 'CANCELLED'];
+export const PRODUCTION_TERMINAL: readonly ProductionStatus[] = ['PUBLISHED', 'VIDEO_READY', 'CANCELLED'];

@@ -189,6 +189,11 @@ function candidate(providerItemId: string, score: number): CandidateAsset {
     score: {
       overall: score,
       narrationMatch: score,
+      semanticRelevance: score,
+      narrationAlignment: score,
+      storyImportance: 8,
+      novelty: 8,
+      temporalFit: 8,
       visualQuality: score,
       authenticity: score,
       motionQuality: score,

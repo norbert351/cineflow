@@ -282,3 +282,41 @@ describe('rankCandidates and buildCandidate', () => {
     expect(assetKey(makeItem())).toBe('pexels:vid-1');
   });
 });
+
+describe('editorial regression: relevance axes and generic visuals', () => {
+  const channel = makeChannel();
+  const blueprint = makeBlueprint();
+  const directive = makeDirective();
+
+  it('REGRESSION #8: every scored candidate carries all five relevance axes; none may be null or unknown', () => {
+    const scene = makeScene();
+    const score = scoreCandidate(makeItem(), scene, directive, blueprint, channel);
+    for (const axis of ['semanticRelevance', 'narrationAlignment', 'storyImportance', 'novelty', 'temporalFit'] as const) {
+      expect(score[axis]).toBeTypeOf('number');
+      expect(Number.isFinite(score[axis])).toBe(true);
+      expect(score[axis]).toBeGreaterThanOrEqual(0);
+      expect(score[axis]).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it('REGRESSION #3: generic topic relevance must not auto-pass semantic alignment for a specific narration', () => {
+    // A specific narration beat: a great white shark breaching to hunt a seal.
+    const specific = makeScene({
+      visualGoal: 'a great white shark breaching to hunt a seal',
+      primarySubject: 'great white shark',
+      secondarySubject: 'seal',
+      location: 'open ocean surface',
+      action: 'breaching',
+    });
+    // Generic asset: only proves the broad topic ("ocean"), not the beat.
+    const generic = scoreCandidate(makeItem({ tags: ['ocean', 'blue', 'waves'] }), specific, directive, blueprint, channel);
+    // Subject-specific asset: matches the actual narration.
+    const specificAsset = scoreCandidate(makeItem({ tags: ['great white shark', 'breach', 'seal'] }), specific, directive, blueprint, channel);
+    expect(generic.semanticRelevance).toBeLessThan(specificAsset.semanticRelevance);
+    expect(generic.narrationAlignment).toBeLessThan(specificAsset.narrationAlignment);
+    // The generic asset must stay below the semantic alignment floor that a
+    // director would treat as "on-subject" (a floor of 7/10).
+    expect(generic.semanticRelevance).toBeLessThan(7);
+    expect(generic.narrationAlignment).toBeLessThan(7);
+  });
+});

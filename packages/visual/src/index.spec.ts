@@ -299,7 +299,7 @@ describe('planVisualDirection', () => {
 
   it('initializes visual memory from the channel limit', () => {
     const result = planVisualDirection(makeInput());
-    expect(result.plan.visualMemory.maxUsesPerAsset).toBe(3);
+    expect(result.plan.visualMemory.maxUsesPerAsset).toBe(makeChannel().visual.diversity.maxUsesPerAsset);
     expect(result.plan.visualMemory.assetUses).toEqual({});
   });
 

@@ -37,6 +37,20 @@ describe('llm providers', () => {
     expect(() => createLlmProvider({ schemaVersion: '1.0.0', provider: 'GEMINI' as never, model: 'x', timeoutMs: 1000, retry: { attempts: 3, backoffMs: 500 } }, fakeTransport(() => ({ status: 200, body: {} })), {})).toThrow();
   });
 
+  it('routes to AgentRouter base URLs when configured (gateway mode)', async () => {
+    const openaiUrls: string[] = [];
+    const openaiTransport = fakeTransport((url) => { openaiUrls.push(url); return { status: 200, body: { choices: [{ message: { content: 'ok' } }] } }; });
+    const openai = new OpenAIProvider(openaiConfig, openaiTransport, { OPENAI_API_KEY: 'sk-gateway', OPENAI_BASE_URL: 'https://agentrouter.org/v1' });
+    await openai.complete({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(openaiUrls[0]).toBe('https://agentrouter.org/v1/chat/completions');
+
+    const anthropicUrls: string[] = [];
+    const anthropicTransport = fakeTransport((url) => { anthropicUrls.push(url); return { status: 200, body: { content: [{ text: 'ok' }] } }; });
+    const anthropic = new AnthropicProvider(anthropicConfig, anthropicTransport, { ANTHROPIC_AUTH_TOKEN: 'sk-gateway', ANTHROPIC_BASE_URL: 'https://agentrouter.org' });
+    await anthropic.complete({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(anthropicUrls[0]).toBe('https://agentrouter.org/v1/messages');
+  });
+
   it('credentials are required and never leak into configs or requests', async () => {
     const provider = new OpenAIProvider(openaiConfig, fakeTransport(() => ({ status: 200, body: { choices: [{ message: { content: 'x' } }] } })), {});
     await expect(provider.complete({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow(MissingCredentialError);

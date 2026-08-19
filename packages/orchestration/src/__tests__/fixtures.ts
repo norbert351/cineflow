@@ -275,7 +275,7 @@ export function assetSelectionOutput(): Record<string, unknown> {
     source: 'stock',
     score: {
       overall: 8.2,
-      narrationMatch: 8,
+      narrationMatch: 8, semanticRelevance: 8, narrationAlignment: 8, storyImportance: 8, novelty: 8, temporalFit: 8,
       visualQuality: 9,
       authenticity: 7,
       motionQuality: 9,
@@ -485,6 +485,9 @@ export function editPlanningOutput(): Record<string, unknown> {
       { interactionId: 'audio-1', kind: 'voiceover-ducking', regionId: 'region-sc1', sceneId: 'sc1', startMs: 800, endMs: 5000, reason: 'music ducks under narration', confidence: 0.9, params: {} },
     ] },
     revisionHistory: { entries: [] },
+    beats: [],
+    boredomMetrics: { visualVariety: 0.9, assetNovelty: 0.9, shotVariety: 0.9, shotDurationVariance: 0.5, motionVariety: 0.9, audioVariety: 0.9, transitionVariety: 0.9, chapterProgression: 0.9, openingStrength: 0.9, repetitionRate: 0.1 },
+    openingAlignment: { checked: true, passed: true, detail: 'fixture opening aligns', issues: [] },
     qualityScore: 0.9,
     confidence: 0.9,
     approvalStatus: 'approved',

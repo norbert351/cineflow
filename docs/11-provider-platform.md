@@ -48,7 +48,7 @@ content_policy, invalid_response) surface immediately.
 
 | Family | Providers |
 |---|---|
-| LLM | gemini, openai, claude, openrouter |
+| LLM | openai, claude |
 | Stock media | pexels, pixabay, unsplash |
 | AI generation | fal |
 | Web research | firecrawl, searxng |
@@ -60,6 +60,24 @@ content_policy, invalid_response) surface immediately.
 
 Provider ids are canonical in packages/shared contracts/provider.ts and
 never invented elsewhere.
+
+### Gateway mode (AgentRouter)
+
+Both LLM providers can point at an OpenAI-compatible / anthropic-compatible
+gateway. Set the base URL and model in the environment:
+
+| Env var | Meaning |
+|---|---|
+| `OPENAI_BASE_URL` | OpenAI-compatible base URL WITH `/v1` (e.g. https://agentrouter.org/v1) |
+| `OPENAI_MODEL` | Default OpenAI model (e.g. gpt-5.5) |
+| `ANTHROPIC_BASE_URL` | Anthropic-compatible base URL WITHOUT `/v1` (e.g. https://agentrouter.org) |
+| `ANTHROPIC_AUTH_TOKEN` | Gateway key sent as a Bearer token (AgentRouter style) |
+| `ANTHROPIC_MODEL` | Default Claude model (e.g. claude-opus-4-6) |
+
+`ANTHROPIC_AUTH_TOKEN` takes precedence over `ANTHROPIC_API_KEY` and switches
+the Claude provider to Bearer auth. Without it, the provider uses the native
+`x-api-key` header against api.anthropic.com. The base URLs default to the
+native endpoints, so unset values keep the standard behavior.
 
 ## 3. Standard response contract
 
@@ -133,3 +151,22 @@ includes retries, timeouts, fallback, cache, deduplication, failure
 recovery, storage, and metadata extraction. Adding a provider means
 implementing one interface and registering it; agents and tools do not
 change.
+
+## 10. LLM cost control
+
+LLM calls are expensive and gated. The editorial pipeline NEVER sends every
+asset or frame to an LLM:
+
+1. Media selection is deterministic: media-ranking scores candidates from
+   tags, provenance, scene context and reuse counts (zero LLM).
+2. Media cache is query-keyed and hash-keyed: identical assets across
+   providers cost one fetch (StreamingSha256 dedup in packages/media).
+3. Frame analysis hashes sampled frames (sha256 per second) and groups
+   repeated ranges without any LLM involvement.
+4. The only optional LLM paths are QA vision/audio providers (packages/
+   video-qa/providers.ts), disabled by default. When enabled, the vision
+   provider inspects at most 8 narration-anchored frames per QA run, and
+   the audio provider runs one analysis per artifact. Results are issue
+   evidence, never the gate itself: deterministic gates always run first.
+5. Every expensive call site is confined to packages/video-qa; the
+   production pipeline (research → render) makes no LLM calls at all.

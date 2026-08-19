@@ -19,6 +19,7 @@ function makeScores(overrides: Partial<QualityScores> = {}): QualityScores {
     audio: 9,
     caption: 8,
     creative: 8,
+    editorial: 8,
     pacing: 8,
     retentionPotential: 8,
     overall: 8.2,
@@ -62,7 +63,7 @@ function makeReport(overrides: Record<string, unknown> = {}) {
     issues: [],
     revision: { required: false, revisionNumber: 0, targetStages: [], affectedRegions: [], reason: '' },
     revisionHistory: [],
-    sceneChangeStats: { plannedScenes: 1, editorialBoundaries: 0, technicalFrameChanges: 0, missingBoundaries: 0 },
+    sceneChangeStats: { plannedScenes: 1, editorialBoundaries: 0, technicalFrameChanges: 0, missingBoundaries: 0, storyBeatChanges: 0, missingStoryBeatBoundaries: 0 },
     reuse: { repeatedAssets: [] },
     alignment: [],
     observability: {
