@@ -59,17 +59,25 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
     // Read the REAL QA result and decide.
     const qaResult = JSON.parse(readFileSync('/tmp/cineflow-qa-report.json', 'utf8'));
     const qaReport = qaResult.report ?? {};
-    const qaStatus = qaReport.status ?? 'UNKNOWN';
-    report.qa = { status: qaStatus, overall: qaReport.scores?.overall, gates: qaReport.gates };
+    // The QA report uses approval (AUTO_APPROVED / REVISION_REQUIRED / REJECTED)
+    // and decision (PASS / TECHNICALLY_VALID / REVISION_REQUIRED / REJECTED).
+    // A real pass requires BOTH an AUTO_APPROVED approval and a PASS decision.
+    const qaApproval = qaReport.approval;
+    const qaDecision = qaReport.decision;
+    const qaStatus = qaApproval ?? qaDecision ?? 'UNKNOWN';
+    report.qa = { approval: qaApproval, decision: qaDecision, overall: qaReport.scores?.overall, gates: qaReport.gates };
 
-    const qaPassed = qaStatus === 'PASS' || qaStatus === 'APPROVED' || qaStatus === 'COMPLETED';
+    const qaPassed = qaApproval === 'AUTO_APPROVED' && qaDecision === 'PASS';
     if (!qaPassed) {
       const findings = summarizeFindings(qaReport);
-      await repositories.events.record({ organizationId, productionId, event: 'quality.gate.failed', stage: 'quality_review', payload: { findings } });
-      await repositories.runs.markRevisionRequired(organizationId, productionId, `QA failed: ${qfList(findings)}`);
+      await repositories.events.record({ organizationId, productionId, event: 'quality.gate.failed', stage: 'quality_review', payload: { findings, approval: qaApproval, decision: qaDecision } });
+      await repositories.runs.markRevisionRequired(organizationId, productionId, `QA gate: approval=${qaApproval} decision=${qaDecision}: ${qfList(findings)}`);
       report.delivery = 'BLOCKED';
       report.findings = findings;
-      await stage('final', async () => { /* not reached on failure */ });
+      // NOTE: do NOT call stage('final') here — advanceStage would clobber the
+      // REVISION_REQUIRED terminal status back to RUNNING (the Phase-18 hang).
+      // The failing stage is recorded by the QA step itself; the production is
+      // already terminal at REVISION_REQUIRED.
       return { delivered: false, reason: 'QA_FAILED' };
     }
 
@@ -160,13 +168,19 @@ function probeMp4(p) {
 
 function summarizeFindings(report) {
   const findings = [];
-  for (const key of ['technical', 'narration', 'visual', 'caption', 'creative', 'retention', 'editorial', 'audio']) {
-    const g = report.gates?.[key];
-    if (g) findings.push({ category: key, passed: g.passed, score: g.score });
+  // gates is an ARRAY of {gate, score, threshold, passed, blockingIssueIds}; map by gate name.
+  if (Array.isArray(report.gates)) {
+    for (const g of report.gates) {
+      if (g && typeof g.gate === 'string') findings.push({ category: g.gate.toLowerCase(), passed: Boolean(g.passed), score: g.score });
+    }
+  } else if (report.gates && typeof report.gates === 'object') {
+    for (const [key, g] of Object.entries(report.gates)) {
+      if (g) findings.push({ category: key, passed: g.passed, score: g.score });
+    }
   }
-  if (Array.isArray(report.findings)) {
-    for (const f of report.findings.slice(0, 20)) {
-      if (f && (f.severity === 'high' || f.severity === 'medium')) findings.push({ finding: f.finding ?? f.message, severity: f.severity, category: f.category ?? null });
+  if (Array.isArray(report.issues)) {
+    for (const f of report.issues.slice(0, 20)) {
+      if (f && (f.severity === 'high' || f.severity === 'critical')) findings.push({ finding: f.finding ?? f.description ?? 'issue', severity: f.severity, category: f.category ?? null });
     }
   }
   return findings;
