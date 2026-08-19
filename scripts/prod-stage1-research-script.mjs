@@ -61,7 +61,7 @@ const TOPIC = (() => {
 
 async function main() {
   console.log('== STAGE 1: RESEARCH via LLM ==');
-  const researchText = await llm(SYSTEM_RESEARCH, `Topic: ${TOPIC}. Research the biological, physiological and evolutionary reasons humans could never live like sharks. Cover: their ancient lineage, cartilaginous skeleton, no swim bladder, ram ventilation, electroreception, saltwater osmoregulation, perpetual motion, immune system, senses.`);
+  const researchText = await llm(SYSTEM_RESEARCH, `Topic: ${TOPIC}. Research this topic for a premium science/nature documentary for a general YouTube audience (16-40). Cover: credible scientific sources, oceanographic institutions, measurable facts, recent discoveries, historical exploration, unexplored regions, technological limitations, and interesting unanswered questions. Separate what is FACT, what is INFERENCE, and what is UNKNOWN. Do not manufacture mystery; the mystery must come from genuine knowledge gaps. Include the key figures, scales, and mechanisms that make this topic surprising.`);
   const research = JSON.parse(researchText.replace(/^```json\s*/i, '').replace(/```$/, ''));
   writeFileSync('/tmp/cineflow-research.json', JSON.stringify(research, null, 2));
   console.log('research facts:', research.facts?.length, '| hooks:', research.viewerHooks?.length);
