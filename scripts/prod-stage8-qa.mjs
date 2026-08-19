@@ -79,9 +79,12 @@ const CHANNEL = {
 // hook scene ends when the hook narration ends, and the first visual change
 // lands inside the opening window.
 const scenePlanData = JSON.parse(readFileSync('/tmp/cineflow-scenes.json', 'utf8')).scenes;
-const sentenceCounts = scenePlanData.map((s) => ((s.sentenceRange?.[1] ?? 0) - (s.sentenceRange?.[0] ?? 0)) || 1);
-const totalShares = sentenceCounts.reduce((sum, n) => sum + n, 0);
-const sceneDurSec = scenePlanData.map((_, i) => (TOTAL_MS / 1000) * (sentenceCounts[i] / totalShares));
+// Match the ACTUAL render (stage7c): equal story-beat slices so the clips,
+// narrationAudio and the artifact all agree (proportional clips make audio
+// exceed short scenes -> zero-width timing entries in the sync map).
+const _sl = scenePlanData.length || selected.length || 1;
+const _sceneDurSecEach = TOTAL_MS / 1000 / _sl;
+const sceneDurSec = Array.from({ length: _sl }, () => _sceneDurSecEach);
 const scenes = selected.map((s, i) => ({
   id: s.sceneId,
   narrationRef: `chapter-${i + 1}`,
@@ -119,7 +122,7 @@ const scenePlan = {
   scenes,
   storyboard: scenes.map((s) => ({ sceneId: s.id, purpose: s.narrativePurpose, visualDescription: s.visualGoal, cameraDirection: 'slow', motionIntent: 'slow', transition: 'hard-cut', timing: 'auto', expectedAssets: [], graphicPlaceholders: [], audioNotes: '' })),
   continuity: { violations: [], passed: true },
-  timing: scenes.map((s) => ({ sceneId: s.id, durationSec: sceneDurSec, attentionCurve: 'hold' })),
+  timing: scenes.map((s) => ({ sceneId: s.id, durationSec: s.estimatedDurationSec ?? _each, attentionCurve: 'hold' })),
   totalDurationSec: TOTAL_MS / 1000,
   sceneConfidence: 0.9,
 };
@@ -145,9 +148,14 @@ const visualPlan = {
   overallConfidence: 0.9,
 };
 
-// Narration audio timing must match the ACTUAL render (story-beat proportional
-// scene durations), so the QA plan and the artifact agree.
-const narrationDurMs = sceneDurSec.map((d) => Math.round(d * 1000));
+// Narration audio timing must match the ACTUAL render (stage7c uses equal
+// per-scene story-beat slices), so the QA plan and the artifact agree. Rounding
+// must sum to exactly TOTAL_MS and keep every scene positive, or the timeline
+// contract rejects zero-width entries.
+const _n = selected.length || 1;
+const _rawDur = Array.from({ length: _n }, () => Math.floor(TOTAL_MS / _n));
+_rawDur[_n - 1] = TOTAL_MS - _rawDur.slice(0, _n - 1).reduce((a, b) => a + b, 0);
+const narrationDurMs = _rawDur.map((d) => Math.max(1, d));
 const timelinePlan = buildTimelinePlan({ channel: CHANNEL, script: scriptReport, scenePlan, visualPlan, narrationAudio: selected.map((_, i) => ({ chapterId: `chapter-${i + 1}`, durationMs: narrationDurMs[i] })) });
 const editPlan = buildEditPlan({ channel: CHANNEL, script: scriptReport, creativeBlueprint: { schemaVersion: '1.0.0', scriptId: 's', openingEmotion: 'curiosity', primaryEmotion: 'curiosity', secondaryEmotion: 'wonder', endingEmotion: 'satisfaction', narrativeArc: ['curiosity'], emotionTimeline: [], retentionTimeline: [], chapterEnergy: [], revealPlan: {}, transitionPlan: [], musicDirection: 'mysterious', silencePlan: [], visualDensityTargets: [], pacingDirectives: [], confidence: 0.9 }, scenePlan, visualPlan, timelinePlan });
 

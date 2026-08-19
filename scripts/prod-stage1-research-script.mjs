@@ -26,7 +26,7 @@ const provider = createLlmProvider(
   env
 );
 
-async function llm(system, user, maxTokens = 3000) {
+async function llm(system, user, maxTokens = 4000) {
   const resp = await provider.complete({
     system,
     messages: [{ role: 'user', content: user }],
@@ -37,6 +37,25 @@ async function llm(system, user, maxTokens = 3000) {
     throw new Error(`LLM returned empty/short text (${resp.text?.length ?? 0} chars)`);
   }
   return resp.text;
+}
+
+// Robust JSON extraction: strip markdown fences and extract the first balanced
+// {...} object so a trailing-truncation or stray text cannot break the stage.
+function extractJson(text) {
+  const cleaned = String(text).replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+  try { return JSON.parse(cleaned); } catch { /* fall through */ }
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start === -1 || end === -1 || end <= start) throw new Error(`no JSON object in LLM output: ${cleaned.slice(0, 120)}`);
+  return JSON.parse(cleaned.slice(start, end + 1));
+}
+
+async function withRetry(fn, label, attempts = 2) {
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    try { return await fn(); } catch (e) { lastErr = e; console.log(`${label} attempt ${i + 1} failed: ${e instanceof Error ? e.message : e}; retrying`); }
+  }
+  throw lastErr;
 }
 
 const SYSTEM_RESEARCH = `You are a senior documentary researcher. Produce a research report in strict JSON with this exact shape:
@@ -61,8 +80,7 @@ const TOPIC = (() => {
 
 async function main() {
   console.log('== STAGE 1: RESEARCH via LLM ==');
-  const researchText = await llm(SYSTEM_RESEARCH, `Topic: ${TOPIC}. Research this topic for a premium science/nature documentary for a general YouTube audience (16-40). Cover: credible scientific sources, oceanographic institutions, measurable facts, recent discoveries, historical exploration, unexplored regions, technological limitations, and interesting unanswered questions. Separate what is FACT, what is INFERENCE, and what is UNKNOWN. Do not manufacture mystery; the mystery must come from genuine knowledge gaps. Include the key figures, scales, and mechanisms that make this topic surprising.`);
-  const research = JSON.parse(researchText.replace(/^```json\s*/i, '').replace(/```$/, ''));
+  const research = extractJson(await withRetry(() => llm(SYSTEM_RESEARCH, `Topic: ${TOPIC}. Research this topic for a premium science/nature documentary for a general YouTube audience (16-40). Cover: credible scientific sources, oceanographic institutions, measurable facts, recent discoveries, historical exploration, unexplored regions, technological limitations, and interesting unanswered questions. Separate what is FACT, what is INFERENCE, and what is UNKNOWN. Do not manufacture mystery; the mystery must come from genuine knowledge gaps. Include the key figures, scales, and mechanisms that make this topic surprising.`), 'research-LM'));
   writeFileSync('/tmp/cineflow-research.json', JSON.stringify(research, null, 2));
   console.log('research facts:', research.facts?.length, '| hooks:', research.viewerHooks?.length);
 
@@ -78,8 +96,7 @@ Return strict JSON:
 {"title": "...", "hook": "...", "narration": "the complete narration as one string with natural sentence breaks", "chapterBreakdown": [{"id":"c1","title":"...","goal":"...","keyFacts":["..."],"expectedDurationSec":number}], "storyBeats": [{"id":"b1","type":"opening|setup|reveal|payoff","label":"...","intent":"..."}], "seoKeywords": ["..."]}
 Return ONLY valid JSON. No markdown fences.`;
 
-  const scriptText = await llm(SYSTEM_SCRIPT, `Topic: ${TOPIC}\nVerified facts:\n${factsText}`);
-  const script = JSON.parse(scriptText.replace(/^```json\s*/i, '').replace(/```$/, ''));
+  const script = extractJson(await withRetry(() => llm(SYSTEM_SCRIPT, `Topic: ${TOPIC}\nVerified facts:\n${factsText}`), 'script-LM'));
   writeFileSync('/tmp/cineflow-script.json', JSON.stringify(script, null, 2));
   console.log('script title:', script.title);
   console.log('narration words:', script.narration.split(/\s+/).length);
