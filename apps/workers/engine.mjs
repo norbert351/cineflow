@@ -29,10 +29,56 @@ const STAGES = [
 
 export async function runCineFlowPipeline({ db, repositories, artifacts, organizationId, productionId }) {
   const report = {};
+
+  // ---- Load the production record to drive the pipeline (niche-independent). ----
+  // The topic and channel come from the persisted production, NEVER hardcoded.
+  let prodTopic = 'a topic';
+  let prodChannelId = '';
+  try {
+    const run = await repositories.runs.get(organizationId, productionId);
+    if (run) {
+      prodTopic = run.topic || prodTopic;
+      prodChannelId = run.channelId || '';
+    }
+  } catch (e) {
+    report.warn = `could not read production record; using defaults (${e instanceof Error ? e.message : 'error'})`;
+  }
+
+  // Build the production context consumed by every stage script.
+  // Resolve the ChannelConfig file (niche -> configs/channels/<niche>-*.json)
+  // so channel-specific behavior lives ONLY in configuration (Part 4).
+  let channelConfig = {};
+  try {
+    const runFull = await repositories.runs.get(organizationId, productionId);
+    const chan = runFull?.channelId ? await repositories.channels.get(organizationId, runFull.channelId) : undefined;
+    if (chan?.niche) {
+      const candidates = ['documentary-deep-currents', 'science', 'true-crime', 'motivation', 'gaming', 'finance'];
+      // Match a committed channel config by niche, else default to documentary.
+      const match = candidates.find((c) => c.includes(chan.niche.replace(/[\s-]+/g, '')));
+      const file = match ? `configs/channels/${match}.json` : 'configs/channels/documentary-deep-currents.json';
+      try { channelConfig = JSON.parse(readFileSync(join(CINEFLOW_ROOT, file), 'utf8')); } catch { channelConfig = {}; }
+      context.channelFile = file;
+    }
+  } catch (e) { /* channel config resolution is best-effort; default below */ }
+  context.channelConfig = channelConfig;
+
+  // ---- Output paths are per-production so concurrent runs never collide. ----
+  const workRoot = join(WORK, productionId);
+  mkdirSync(workRoot, { recursive: true });
+  const finalMp4 = join(workRoot, 'final.mp4');
+  const contextFile = '/tmp/cineflow-prod-context.json';
+  // Stage scripts share one context file (single-prod VM keeps it simple);
+  // per-prod copies are written under workRoot for auditability.
+  writeFileSync(contextFile, JSON.stringify(context, null, 2));
+  writeFileSync(join(workRoot, 'context.json'), JSON.stringify(context, null, 2));
+
   try {
     await stage('researching', async () => { await runScript('scripts/prod-stage1-research-script.mjs'); });
     await stage('scripting', async () => { /* research+script combined above */ });
-    await stage('scene_planning', async () => { await runScript('scripts/prod-stage3-scenes-tts.mjs'); });
+    await stage('scene_planning', async () => {
+      await runScript('scripts/prod-stage3-generic-scenes.mjs');
+      await runScript('scripts/prod-stage3b-tts.mjs');
+    });
     await stage('asset_selection', async () => {
       await runScript('scripts/prod-stage5-visuals.mjs');
       await runScript('scripts/prod-stage6-download.mjs');

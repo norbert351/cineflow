@@ -11,29 +11,24 @@ for (const line of readFileSync('.env', 'utf8').split('\n')) {
 
 const { scenes } = JSON.parse(readFileSync('/tmp/cineflow-scenes.json', 'utf8'));
 
-// Purpose-specific queries — each scene searches for ITS narrative need.
-// PHASE 16: modality-driven — anatomy scenes search anatomy, gills search
-// macro gill footage, payoff searches a human-vs-shark comparison. Never a
-// generic "shark" fallback for every beat.
-const QUERIES = {
-  hook:      'shark ocean wide shot swimming',
-  ancient:   'deep ocean abyss dark underwater',
-  skeleton:  'shark skeleton underwater close',
-  buoyancy:  'shark swimming fins underwater',
-  respiration: 'shark gills mouth underwater close',
-  chemistry: 'shark underwater water surface',
-  senses:    'shark head eye underwater close',
-  payoff:    'shark silhouette ocean diver comparison',
-};
+// Purpose-specific queries are derived from each scene's OWN primarySubject +
+// visualGoal (topic-specific, produced by the generic scene planner). There is
+// NO hardcoded topic map: the query always comes from the scene's semantic data.
+function queryForScene(scene) {
+  const subject = scene.primarySubject ?? scene.visualGoal ?? '';
+  // Strip punctuation, collapse spaces, keep it search-friendly.
+  const q = String(subject).replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+  return q.slice(0, 60) || scene.visualType || 'wildlife';
+}
 
-const pexels = new PexelsProvider({ apiKey: env.PEXELS_API_KEY }, {});
+const pexels = new PexelsProvider({ apiKey: `${env.PEXELS_API_KEY}` }, {});
 
 const usedVideos = new Set();
 const selected = [];
 const findings = [];
 
 for (const scene of scenes) {
-  const query = QUERIES[scene.purpose] ?? 'shark ocean';
+  const query = queryForScene(scene);
   const results = await pexels.search({
     query,
     kind: 'video',

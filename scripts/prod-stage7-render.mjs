@@ -24,17 +24,20 @@ const sentenceCounts = scenePlanData.map((s) => ((s.sentenceRange?.[1] ?? 0) - (
 const totalShares = sentenceCounts.reduce((sum, n) => sum + n, 0);
 const sceneDurMs = scenePlanData.map((_, i) => Math.round((TOTAL_MS * sentenceCounts[i]) / totalShares));
 
-// Per-scene motion: vary the camera language by scene purpose (no uniform Ken Burns).
-const MOTION = {
-  hook:       [{ kind: 'push-in', startMs: 0, endMs: sceneDurMs[0], strength: 0.04 }],
-  ancient:    [{ kind: 'drift', startMs: 0, endMs: sceneDurMs[1], x: -0.02, y: 0 }],
-  skeleton:   [{ kind: 'pan', startMs: 0, endMs: sceneDurMs[2], x: 0.03 }],
-  buoyancy:   [{ kind: 'tilt', startMs: 0, endMs: sceneDurMs[3], y: 0.03 }],
-  respiration:[{ kind: 'push-in', startMs: 0, endMs: sceneDurMs[4], strength: 0.06 }],
-  chemistry:  [{ kind: 'zoom-slow', startMs: 0, endMs: sceneDurMs[5], strength: 0.03 }],
-  senses:     [{ kind: 'drift', startMs: 0, endMs: sceneDurMs[6], x: 0.02, y: -0.01 }],
-  payoff:     [{ kind: 'pull-back', startMs: 0, endMs: sceneDurMs[7], strength: 0.05 }],
+// Per-scene motion: vary the camera language by scene purpose/visualType (no
+// uniform Ken Burns and no hardcoded topic map). A stable, purposeful move per
+// scene derived generically from its arc stage.
+const motionForScene = (scene, i, durMs) => {
+  const arc = String(scene.arcStage ?? scene.purpose ?? '').toLowerCase();
+  const vt = String(scene.visualType ?? '').toLowerCase();
+  if (arc.startsWith('open') || arc.startsWith('hook')) return [{ kind: 'push-in', startMs: 0, endMs: durMs, strength: 0.04 }];
+  if (arc.startsWith('payoff') || arc === 'climax') return [{ kind: 'pull-back', startMs: 0, endMs: durMs, strength: 0.05 }];
+  if (vt.includes('diagram') || vt.includes('infographic')) return [{ kind: 'pan', startMs: 0, endMs: durMs, x: 0.02 }];
+  if (i % 3 === 1) return [{ kind: 'drift', startMs: 0, endMs: durMs, x: -0.02, y: 0 }];
+  if (i % 3 === 2) return [{ kind: 'tilt', startMs: 0, endMs: durMs, y: 0.02 }];
+  return [{ kind: 'zoom-slow', startMs: 0, endMs: durMs, strength: 0.03 }];
 };
+const MOTION = selected.map((s, i) => ({ sceneId: s.sceneId, motion: motionForScene(s, i, sceneDurMs[i]) }));
 
 // Caption entries: split narration into per-sentence captions aligned to scene windows.
 const sentences = script.narration.replace(/([.!?])\s+/g, '$1\n').split('\n').map((s) => s.trim()).filter(Boolean);

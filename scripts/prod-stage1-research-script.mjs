@@ -50,7 +50,14 @@ const SYSTEM_RESEARCH = `You are a senior documentary researcher. Produce a rese
 }
 Return ONLY valid JSON. No markdown fences.`;
 
-const TOPIC = 'Why Humans Could Never Live Like Sharks';
+const TOPIC = (() => {
+  try {
+    const ctx = JSON.parse(readFileSync('/tmp/cineflow-prod-context.json', 'utf8'));
+    return ctx.topic || 'Why Humans Could Never Live Like Sharks';
+  } catch {
+    return 'Why Humans Could Never Live Like Sharks';
+  }
+})();
 
 async function main() {
   console.log('== STAGE 1: RESEARCH via LLM ==');
