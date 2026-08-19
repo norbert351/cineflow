@@ -45,6 +45,7 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
   }
 
   // Build the production context consumed by every stage script.
+  const context = { productionId, topic: prodTopic, channelId: prodChannelId };
   // Resolve the ChannelConfig file (niche -> configs/channels/<niche>-*.json)
   // so channel-specific behavior lives ONLY in configuration (Part 4).
   let channelConfig = {};
