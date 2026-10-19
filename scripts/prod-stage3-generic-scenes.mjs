@@ -4,11 +4,12 @@
 // built from the narration beats, each assigned a visual type from the
 // channel's preferredVisualTypes and a semantic signature from its subject.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { ctx } from './lib/ctx.mjs';
 
 // Reads production context written by the engine (topic, channelConfig).
 function loadContext() {
   try {
-    return JSON.parse(readFileSync(process.env.CINEFLOW_PROD_CONTEXT ?? '/tmp/cineflow-prod-context.json', 'utf8'));
+    return JSON.parse(readFileSync(ctx('context.json'), 'utf8'));
   } catch {
     return { topic: 'a topic', channelConfig: {} };
   }
@@ -19,8 +20,8 @@ const channel = context.channelConfig ?? {};
 const editorialStyle = channel.editorialStyle ?? {};
 const voiceProfile = channel.voiceProfile ?? {};
 
-const research = JSON.parse(readFileSync('/tmp/cineflow-research.json', 'utf8'));
-const script = JSON.parse(readFileSync('/tmp/cineflow-script.json', 'utf8'));
+const research = JSON.parse(readFileSync(ctx('research.json'), 'utf8'));
+const script = JSON.parse(readFileSync(ctx('script.json'), 'utf8'));
 const narration = script.narration;
 
 // Split narration into per-beat sentences for scene mapping.
@@ -97,7 +98,7 @@ storyBeats.forEach((beat, i) => {
   });
 });
 
-writeFileSync('/tmp/cineflow-scenes.json', JSON.stringify({ scenes, narration, topic: context.topic }, null, 2));
+writeFileSync(ctx('scenes.json'), JSON.stringify({ scenes, narration, topic: context.topic }, null, 2));
 console.log('\nscene plan:', scenes.length, 'scenes (niche-independent)');
 scenes.forEach((sc) => console.log(`  ${sc.id}: sentences ${sc.sentenceRange[0]}-${sc.sentenceRange[1]} | ${sc.visualType} | ${sc.visualGoal.slice(0, 55)}`));
 console.log('SCENE_PLAN_OK');

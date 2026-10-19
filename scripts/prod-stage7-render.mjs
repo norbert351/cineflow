@@ -4,11 +4,12 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { renderRenderPlan } from '../packages/renderer/dist/index.js';
 import { runFfmpegOrThrow, probeMedia } from '../packages/ffmpeg/dist/index.js';
+import { ctx, WORK_DIR } from './lib/ctx.mjs';
 
-const narration = JSON.parse(readFileSync('/tmp/cineflow-narration.json', 'utf8'));
-const script = JSON.parse(readFileSync('/tmp/cineflow-script.json', 'utf8'));
-const { selected } = JSON.parse(readFileSync('/tmp/cineflow-visual.json', 'utf8'));
-const assetsManifest = JSON.parse(readFileSync('/tmp/cineflow-assets-norm.json', 'utf8'));
+const narration = JSON.parse(readFileSync(ctx('narration.json'), 'utf8'));
+const script = JSON.parse(readFileSync(ctx('script.json'), 'utf8'));
+const { selected } = JSON.parse(readFileSync(ctx('visual.json'), 'utf8'));
+const assetsManifest = JSON.parse(readFileSync(ctx('assets-norm.json'), 'utf8'));
 
 const TOTAL_MS = narration.durationMs; // measured narration = timing authority
 const FPS = 30;
@@ -19,10 +20,11 @@ const nScenes = selected.length;
 // (sentence count). Cuts happen on story beats — the hook scene ends when the
 // hook narration ends, so the first visual change lands inside the opening
 // window instead of a fixed equal slice.
-const scenePlanData = JSON.parse(readFileSync('/tmp/cineflow-scenes.json', 'utf8')).scenes;
+const scenePlanData = JSON.parse(readFileSync(ctx('scenes.json'), 'utf8')).scenes;
 const sentenceCounts = scenePlanData.map((s) => ((s.sentenceRange?.[1] ?? 0) - (s.sentenceRange?.[0] ?? 0)) || 1);
 const totalShares = sentenceCounts.reduce((sum, n) => sum + n, 0);
 const sceneDurMs = scenePlanData.map((_, i) => Math.round((TOTAL_MS * sentenceCounts[i]) / totalShares));
+const sceneStartAt = (i) => sceneDurMs.slice(0, i).reduce((sum, d) => sum + d, 0);
 
 // Per-scene motion: vary the camera language by scene purpose/visualType (no
 // uniform Ken Burns and no hardcoded topic map). A stable, purposeful move per
@@ -39,14 +41,18 @@ const motionForScene = (scene, i, durMs) => {
 };
 const MOTION = selected.map((s, i) => ({ sceneId: s.sceneId, motion: motionForScene(s, i, sceneDurMs[i]) }));
 
-// Caption entries: split narration into per-sentence captions aligned to scene windows.
-const sentences = script.narration.replace(/([.!?])\s+/g, '$1\n').split('\n').map((s) => s.trim()).filter(Boolean);
-const sentenceCount = sentences.length;
-const captions = sentences.map((text, i) => {
-  const startMs = Math.floor((i / sentenceCount) * TOTAL_MS);
-  const endMs = Math.floor(((i + 1) / sentenceCount) * TOTAL_MS);
-  return { startMs, endMs, text, animation: 'none' };
-});
+// Caption entries: one caption per scene, timed to the scene's OWN window and
+// carrying the scene's OWN narration text (subject-aligned). This fixes the
+// accuracy bug where captions were split evenly across the whole narration and
+// could show text that contradicts the footage on screen. Each scene's
+// narration is produced by the scene planner from its story beat + subject, so
+// the caption matches the clip chosen for that scene.
+const captions = scenePlanData.map((sc, i) => ({
+  startMs: sceneStartAt(i),
+  endMs: i === scenePlanData.length - 1 ? TOTAL_MS : sceneStartAt(i + 1),
+  text: (sc.narrationText || sc.visualGoal || script.narration).slice(0, 140),
+  animation: 'none',
+}));
 
 // Video tracks: 8 scenes, hard cuts, per-purpose motion, story-beat durations.
 const videoTracks = selected.map((s, i) => {
@@ -96,7 +102,7 @@ const plan = {
   versions: { renderVersion: '11.0.0', provider: 'ffmpeg', providerVersion: '6.1.1' },
 };
 
-writeFileSync('/tmp/cineflow-renderplan.json', JSON.stringify(plan, null, 2));
+writeFileSync(ctx('renderplan.json'), JSON.stringify(plan, null, 2));
 console.log('RenderPlan built:', JSON.stringify({
   scenes: videoTracks.length, durationMs: TOTAL_MS, captions: captions.length,
   transitions: transitions.length, motionKinds: [...new Set(videoTracks.flatMap((t) => t.motion.map((m) => m.kind)))],
@@ -105,7 +111,7 @@ console.log('RenderPlan built:', JSON.stringify({
 // Asset map: a1..a8 -> local files; vo -> narration wav.
 const assets = {};
 selected.forEach((s, i) => { assets[`a${i + 1}`] = assetsManifest[s.sceneId]; });
-const audioAssets = { vo: '/tmp/cineflow-narration.wav' };
+const audioAssets = { vo: ctx('narration.wav') };
 
 // Verify all assets exist and are decodable.
 for (const [k, p] of Object.entries(assets)) {
@@ -116,7 +122,7 @@ for (const [k, p] of Object.entries(assets)) {
 
 // Execute the REAL render pipeline (ffmpeg provider).
 console.log('\n== RENDER ==');
-const workDir = '/tmp/cineflow-render-work';
+const workDir = `${WORK_DIR}/render-work`;
 mkdirSync(workDir, { recursive: true });
 const t0 = Date.now();
 const manifest = await renderRenderPlan({
@@ -125,7 +131,7 @@ const manifest = await renderRenderPlan({
   audioAssets,
   provider: 'ffmpeg',
   workDir,
-  outputPath: '/tmp/cineflow-shark-final.mp4',
+  outputPath: ctx('shark-final.mp4'),
 });
 const renderMs = Date.now() - t0;
 console.log('RENDER_MANIFEST:', JSON.stringify({
@@ -137,5 +143,5 @@ console.log('RENDER_MANIFEST:', JSON.stringify({
   renderMs,
 }, null, 1).slice(0, 900));
 
-writeFileSync('/tmp/cineflow-render-manifest.json', JSON.stringify(manifest, null, 2));
+writeFileSync(ctx('render-manifest.json'), JSON.stringify(manifest, null, 2));
 console.log('RENDER_DONE');

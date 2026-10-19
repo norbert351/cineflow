@@ -2,15 +2,17 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
+import { ctx, WORK_DIR } from './lib/ctx.mjs';
 
-const { selected } = JSON.parse(readFileSync('/tmp/cineflow-visual.json', 'utf8'));
-mkdirSync('/tmp/cineflow-assets', { recursive: true });
+const { selected } = JSON.parse(readFileSync(ctx('visual.json'), 'utf8'));
+const ASSETS_DIR = `${WORK_DIR}/assets`;
+mkdirSync(ASSETS_DIR, { recursive: true });
 
 const manifest = {};
 for (const s of selected) {
   if (!s.asset) continue;
   const { providerItemId, downloadUrl, url } = s.asset;
-  const dest = `/tmp/cineflow-assets/${s.sceneId}.mp4`;
+  const dest = `${ASSETS_DIR}/${s.sceneId}.mp4`;
   // Use the direct CDN downloadUrl (the page url is just a landing page).
   const src = downloadUrl ?? url;
   try {
@@ -28,6 +30,6 @@ for (const s of selected) {
   }
 }
 
-writeFileSync('/tmp/cineflow-assets-manifest.json', JSON.stringify(manifest, null, 2));
+writeFileSync(ctx('assets-manifest.json'), JSON.stringify(manifest, null, 2));
 const ok = Object.keys(manifest).length;
-console.log(`ASSET_DOWNLOAD: ${ok}/8 downloaded`);
+console.log(`ASSET_DOWNLOAD: ${ok}/${selected.length} downloaded`);

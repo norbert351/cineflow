@@ -2,8 +2,9 @@
 // The measured audio duration becomes the timing authority.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { VoiceboxProvider } from '../packages/providers/dist/index.js';
+import { ctx } from './lib/ctx.mjs';
 
-const script = JSON.parse(readFileSync('/tmp/cineflow-script.json', 'utf8'));
+const script = JSON.parse(readFileSync(ctx('script.json'), 'utf8'));
 const narration = script.narration;
 
 // Split narration into per-beat sentences for scene mapping.
@@ -42,7 +43,7 @@ scenes.forEach((sc, i) => {
   sc.narrationText = sentences.slice(startIdx, Math.min(endIdx, sentenceCount)).join(' ');
 });
 
-writeFileSync('/tmp/cineflow-scenes.json', JSON.stringify({ scenes, narration }, null, 2));
+writeFileSync(ctx('scenes.json'), JSON.stringify({ scenes, narration }, null, 2));
 console.log('\nscene plan:', scenes.length, 'scenes');
 scenes.forEach((sc) => console.log(`  ${sc.id}: sentences ${sc.sentenceRange[0]}-${sc.sentenceRange[1]} | ${sc.purpose} | ${sc.visualGoal.slice(0, 50)}`));
 
@@ -79,8 +80,8 @@ console.log('TTS OK:', JSON.stringify({
 }));
 
 // Save audio + metadata for downstream stages.
-writeFileSync('/tmp/cineflow-narration.wav', audio.audio);
-writeFileSync('/tmp/cineflow-narration.json', JSON.stringify({
+writeFileSync(ctx('narration.wav'), audio.audio);
+writeFileSync(ctx('narration.json'), JSON.stringify({
   durationMs: audio.durationMs,
   engine: audio.engine,
   model: audio.model,

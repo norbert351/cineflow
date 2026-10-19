@@ -3,6 +3,7 @@
 // for the shark topic, then runs the REAL script writer + review loop.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createLlmProvider } from '../packages/llm/dist/index.js';
+import { ctx } from './lib/ctx.mjs';
 
 const env = {};
 for (const line of readFileSync('.env', 'utf8').split('\n')) {
@@ -71,8 +72,8 @@ Return ONLY valid JSON. No markdown fences.`;
 
 const TOPIC = (() => {
   try {
-    const ctx = JSON.parse(readFileSync('/tmp/cineflow-prod-context.json', 'utf8'));
-    return ctx.topic || 'Why Humans Could Never Live Like Sharks';
+    const ctxData = JSON.parse(readFileSync(ctx('context.json'), 'utf8'));
+    return ctxData.topic || 'Why Humans Could Never Live Like Sharks';
   } catch {
     return 'Why Humans Could Never Live Like Sharks';
   }
@@ -81,7 +82,7 @@ const TOPIC = (() => {
 async function main() {
   console.log('== STAGE 1: RESEARCH via LLM ==');
   const research = extractJson(await withRetry(() => llm(SYSTEM_RESEARCH, `Topic: ${TOPIC}. Research this topic for a premium science/nature documentary for a general YouTube audience (16-40). Cover: credible scientific sources, oceanographic institutions, measurable facts, recent discoveries, historical exploration, unexplored regions, technological limitations, and interesting unanswered questions. Separate what is FACT, what is INFERENCE, and what is UNKNOWN. Do not manufacture mystery; the mystery must come from genuine knowledge gaps. Include the key figures, scales, and mechanisms that make this topic surprising.`), 'research-LM'));
-  writeFileSync('/tmp/cineflow-research.json', JSON.stringify(research, null, 2));
+  writeFileSync(ctx('research.json'), JSON.stringify(research, null, 2));
   console.log('research facts:', research.facts?.length, '| hooks:', research.viewerHooks?.length);
 
   console.log('== STAGE 2: SCRIPT via LLM ==');
@@ -97,7 +98,7 @@ Return strict JSON:
 Return ONLY valid JSON. No markdown fences.`;
 
   const script = extractJson(await withRetry(() => llm(SYSTEM_SCRIPT, `Topic: ${TOPIC}\nVerified facts:\n${factsText}`), 'script-LM'));
-  writeFileSync('/tmp/cineflow-script.json', JSON.stringify(script, null, 2));
+  writeFileSync(ctx('script.json'), JSON.stringify(script, null, 2));
   console.log('script title:', script.title);
   console.log('narration words:', script.narration.split(/\s+/).length);
   console.log('chapters:', script.chapterBreakdown?.length, '| beats:', script.storyBeats?.length);

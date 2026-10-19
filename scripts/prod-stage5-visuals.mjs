@@ -2,6 +2,7 @@
 // Each scene gets a purpose-specific query; reuse is tracked and controlled.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { PexelsProvider } from '../packages/providers/dist/index.js';
+import { ctx } from './lib/ctx.mjs';
 
 const env = {};
 for (const line of readFileSync('.env', 'utf8').split('\n')) {
@@ -9,7 +10,7 @@ for (const line of readFileSync('.env', 'utf8').split('\n')) {
   if (m) env[m[1]] = m[2];
 }
 
-const { scenes } = JSON.parse(readFileSync('/tmp/cineflow-scenes.json', 'utf8'));
+const { scenes } = JSON.parse(readFileSync(ctx('scenes.json'), 'utf8'));
 
 // Purpose-specific queries are derived from each scene's OWN primarySubject +
 // visualGoal (topic-specific, produced by the generic scene planner). There is
@@ -21,7 +22,7 @@ function queryForScene(scene) {
   return q.slice(0, 60) || scene.visualType || 'wildlife';
 }
 
-const pexels = new PexelsProvider({ apiKey: `${env.PEXELS_API_KEY}` }, {});
+const pexels = new PexelsProvider({ apiKey: env.PEXELS_API_KEY }, {});
 
 const usedVideos = new Set();
 const selected = [];
@@ -120,7 +121,7 @@ if (distinct.size < scenes.length) {
   findings.push({ severity: 'medium', finding: `only ${distinct.size}/${scenes.length} distinct assets` });
 }
 
-writeFileSync('/tmp/cineflow-visual.json', JSON.stringify({ selected, findings }, null, 2));
+writeFileSync(ctx('visual.json'), JSON.stringify({ selected, findings }, null, 2));
 console.log('VISUAL_SELECTION:');
 for (const s of selected) {
   if (s.asset) console.log(`  ${s.sceneId} [${s.purpose}] ${s.query} -> ${s.asset.url.slice(0, 60)} (${s.asset.durationMs}ms, score ${s.asset.score})`);

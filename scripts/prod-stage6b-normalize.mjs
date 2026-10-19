@@ -2,13 +2,15 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, existsSync } from 'node:fs';
+import { ctx, WORK_DIR } from './lib/ctx.mjs';
 
-const manifest = JSON.parse(readFileSync('/tmp/cineflow-assets-manifest.json', 'utf8'));
-mkdirSync('/tmp/cineflow-assets-norm', { recursive: true });
+const manifest = JSON.parse(readFileSync(ctx('assets-manifest.json'), 'utf8'));
+const NORM_DIR = `${WORK_DIR}/assets-norm`;
+mkdirSync(NORM_DIR, { recursive: true });
 
 const normalized = {};
 for (const [sceneId, src] of Object.entries(manifest)) {
-  const dest = `/tmp/cineflow-assets-norm/${sceneId}.mp4`;
+  const dest = `${NORM_DIR}/${sceneId}.mp4`;
   // Force 30fps, h264, yuv420p, 1920x1080 (or scale to fit), faststart.
   execFileSync('ffmpeg', [
     '-y', '-v', 'error',
@@ -25,5 +27,5 @@ for (const [sceneId, src] of Object.entries(manifest)) {
   console.log(`${sceneId}: ${fps} fps, ${dur}s`);
 }
 
-writeFileSync('/tmp/cineflow-assets-norm.json', JSON.stringify(normalized, null, 2));
+writeFileSync(ctx('assets-norm.json'), JSON.stringify(normalized, null, 2));
 console.log('NORMALIZED_OK');

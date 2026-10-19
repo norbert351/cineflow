@@ -3,11 +3,12 @@
 // context (never hardcoded). The measured audio duration is the timing authority.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { VoiceboxProvider } from '../packages/providers/dist/index.js';
+import { ctx } from './lib/ctx.mjs';
 
 // Load production context (topic + channel config).
 function loadContext() {
   try {
-    return JSON.parse(readFileSync(process.env.CINEFLOW_PROD_CONTEXT ?? '/tmp/cineflow-prod-context.json', 'utf8'));
+    return JSON.parse(readFileSync(ctx('context.json'), 'utf8'));
   } catch {
     return { topic: 'a topic', channelConfig: {} };
   }
@@ -15,7 +16,7 @@ function loadContext() {
 const context = loadContext();
 const channelConfig = context.channelConfig ?? {};
 
-const data = JSON.parse(readFileSync('/tmp/cineflow-scenes.json', 'utf8'));
+const data = JSON.parse(readFileSync(ctx('scenes.json'), 'utf8'));
 const narration = data.narration;
 console.log('topic:', context.topic, '| narration words:', narration.split(/\s+/).length);
 
@@ -47,8 +48,8 @@ console.log('TTS OK:', JSON.stringify({
   artifactId: (audio.artifactId ?? '').slice(0, 12) + '...',
 }));
 
-writeFileSync('/tmp/cineflow-narration.wav', audio.audio);
-writeFileSync('/tmp/cineflow-narration.json', JSON.stringify({
+writeFileSync(ctx('narration.wav'), audio.audio);
+writeFileSync(ctx('narration.json'), JSON.stringify({
   durationMs: audio.durationMs,
   engine: audio.engine,
   model: audio.model,

@@ -12,7 +12,7 @@
  * This is the ONE engine used by both Web and Agent. It writes through the
  * platform repositories (never raw SQL against random tables).
  */
-import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, statSync, existsSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -64,14 +64,15 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
   context.channelConfig = channelConfig;
 
   // ---- Output paths are per-production so concurrent runs never collide. ----
+  // Every stage script resolves artifacts through scripts/lib/ctx.mjs, which
+  // reads CINEFLOW_WORK_DIR (set below) so no two productions share a single
+  // /tmp/cineflow-* file. This replaces the old single-global-tmp wiring that
+  // let concurrent productions clobber each other's context and artifacts.
   const workRoot = join(WORK, productionId);
   mkdirSync(workRoot, { recursive: true });
-  const finalMp4 = join(workRoot, 'final.mp4');
-  const contextFile = '/tmp/cineflow-prod-context.json';
-  // Stage scripts share one context file (single-prod VM keeps it simple);
-  // per-prod copies are written under workRoot for auditability.
+  const finalMp4 = join(workRoot, 'final.mp4'); // the ONLY final artifact path
+  const contextFile = join(workRoot, 'context.json');
   writeFileSync(contextFile, JSON.stringify(context, null, 2));
-  writeFileSync(join(workRoot, 'context.json'), JSON.stringify(context, null, 2));
 
   try {
     await stage('researching', async () => { await runScript('scripts/prod-stage1-research-script.mjs'); });
@@ -93,18 +94,61 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
     });
 
     // ---- QA gate against the ACTUAL MP4 (real Video QA, never faked). ----
-    const mp4Path = '/tmp/cineflow-shark-v2-mixed.mp4';
+    // The artifact path is this production's own work-dir final.mp4 (each
+    // stage script writes through ctx.mjs under CINEFLOW_WORK_DIR=workRoot).
+    // Probe + size are computed AFTER the bounded revision loop below, since a
+    // re-render replaces final.mp4.
+    const mp4Path = finalMp4;
+
+    // ---- Bounded revision loop: reject bad scene assets -> re-render -> re-QA.
+    // Runs INSIDE one forward-only 'quality_review' stage (the run state
+    // machine never regresses). When the QA or creative/vision gate fails on
+    // specific scenes, those scene assets are rejected and re-selected
+    // (prod-stage6c-revise -> Pexels replacement), then stage7c re-renders —
+    // the render cache keys on file CONTENT, so only the changed scenes
+    // re-encode, kept scenes stay cached — then stage8 re-runs QA. Bounded by
+    // CINEFLOW_MAX_REVISIONS, so a run always terminates.
+    const MAX_REVISIONS = Number(process.env.CINEFLOW_MAX_REVISIONS ?? 3);
+    let revisionCount = 0;
+    await stage('quality_review', async () => {
+      for (let rev = 0; rev <= MAX_REVISIONS; rev++) {
+        await runScript('scripts/prod-stage8-qa.mjs');
+
+        // Creative-alignment vision QA (NARRATION ↔ IMAGERY) — the layer the
+        // deterministic QA cannot see. Gated behind CINEFLOW_VISION_QA=1.
+        if (process.env.CINEFLOW_VISION_QA === '1' && existsSync(join(workRoot, 'vision-scenes.json'))) {
+          await runNodeScript('scripts/remotion-vision-qa.mjs', [
+            '--video', finalMp4,
+            '--narration', join(workRoot, 'vision-scenes.json'),
+            '--out', join(workRoot, 'vision-qa-report.json'),
+          ]);
+        }
+
+        if (qaGatePasses(workRoot)) break;
+        report.revisionsExhausted = rev >= MAX_REVISIONS;
+
+        const rejected = collectRejectedScenes(workRoot);
+        if (rejected.length === 0) { report.noRejectableScenes = true; break; }
+
+        revisionCount++;
+        await repositories.events.record({ organizationId, productionId, event: 'quality.revision', stage: 'quality_review', payload: { revision: revisionCount, rejected } });
+        writeFileSync(join(workRoot, 'rejected-scenes.json'), JSON.stringify(rejected, null, 2));
+        await runNodeScript('scripts/prod-stage6c-revise.mjs', ['--rejected', join(workRoot, 'rejected-scenes.json')]);
+        await runScript('scripts/prod-stage7c-rev1.mjs'); // re-render; cache reuses kept scenes
+      }
+    });
+    if (revisionCount > 0) {
+      await repositories.events.record({ organizationId, productionId, event: 'quality.revision.loop', stage: 'quality_review', payload: { revisions: revisionCount } });
+    }
+    report.revisionCount = revisionCount;
+
+    // ---- Probe the FINAL artifact (post-revision) and read the final QA. ----
     report.mp4Path = mp4Path;
     report.sizeBytes = statSync(mp4Path).size;
     const probe = probeMp4(mp4Path);
     report.probe = probe;
 
-    await stage('quality_review', async () => {
-      await runScript('scripts/prod-stage8-qa.mjs');
-    });
-
-    // Read the REAL QA result and decide.
-    const qaResult = JSON.parse(readFileSync('/tmp/cineflow-qa-report.json', 'utf8'));
+    const qaResult = JSON.parse(readFileSync(join(workRoot, 'qa-report.json'), 'utf8'));
     const qaReport = qaResult.report ?? {};
     // The QA report uses approval (AUTO_APPROVED / REVISION_REQUIRED / REJECTED)
     // and decision (PASS / TECHNICALLY_VALID / REVISION_REQUIRED / REJECTED).
@@ -115,9 +159,25 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
     report.qa = { approval: qaApproval, decision: qaDecision, overall: qaReport.scores?.overall, gates: qaReport.gates };
 
     const qaPassed = qaApproval === 'AUTO_APPROVED' && qaDecision === 'PASS';
-    if (!qaPassed) {
+
+    // Fold the creative-alignment vision verdict into the same gate: a review
+    // verdict (e.g. "narration says X but the footage shows Y") must block
+    // delivery exactly like a technical QA failure.
+    const creativeAlignment = readVisionReport(workRoot);
+    if (creativeAlignment?.decision && creativeAlignment.decision !== 'PASS') report.creativeVerdict = creativeAlignment.decision;
+    const creativeBlocks = Boolean(creativeAlignment && creativeAlignment.decision && creativeAlignment.decision !== 'PASS');
+    const qaGatePassed = qaPassed && !creativeBlocks;
+
+    if (!qaGatePassed) {
       const findings = summarizeFindings(qaReport);
-      await repositories.events.record({ organizationId, productionId, event: 'quality.gate.failed', stage: 'quality_review', payload: { findings, approval: qaApproval, decision: qaDecision } });
+      if (creativeBlocks && creativeAlignment?.perScene) {
+        for (const sc of creativeAlignment.perScene) {
+          if (sc.aligned === false || (typeof sc.score === 'number' && sc.score < 5)) {
+            findings.push({ category: 'creative-alignment', severity: 'high', finding: `scene ${sc.sceneIndex}: ${sc.notes}` });
+          }
+        }
+      }
+      await repositories.events.record({ organizationId, productionId, event: 'quality.gate.failed', stage: 'quality_review', payload: { findings, approval: qaApproval, decision: qaDecision, creative: creativeAlignment?.decision } });
       await repositories.runs.markRevisionRequired(organizationId, productionId, `QA gate: approval=${qaApproval} decision=${qaDecision}: ${qfList(findings)}`);
       report.delivery = 'BLOCKED';
       report.findings = findings;
@@ -190,9 +250,77 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
 
 function runScript(rel) {
   return new Promise((resolve, reject) => {
-    const child = spawn('node', [join(CINEFLOW_ROOT, rel)], { cwd: CINEFLOW_ROOT, stdio: ['ignore', 'inherit', 'inherit'] });
+    const child = spawn('node', [join(CINEFLOW_ROOT, rel)], {
+      cwd: CINEFLOW_ROOT,
+      // Scope every stage to this production's work dir so concurrent
+      // productions never share /tmp/cineflow-* files (see scripts/lib/ctx.mjs).
+      env: { ...process.env, CINEFLOW_WORK_DIR: workRoot },
+      stdio: ['ignore', 'inherit', 'inherit'],
+    });
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${rel} exited ${code}`))));
   });
+}
+
+/** Like runScript but forwards extra CLI args to the spawned node process. */
+function runNodeScript(rel, args = []) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('node', [join(CINEFLOW_ROOT, rel), ...args], {
+      cwd: CINEFLOW_ROOT,
+      env: { ...process.env, CINEFLOW_WORK_DIR: workRoot },
+      stdio: ['ignore', 'inherit', 'inherit'],
+    });
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${rel} exited ${code}`))));
+  });
+}
+
+/** Read the creative-alignment vision report, null-safe. */
+function readVisionReport(workRoot) {
+  try {
+    return JSON.parse(readFileSync(join(workRoot, 'vision-qa-report.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** Does the QA gate currently pass (both technical + creative)? */
+function qaGatePasses(workRoot) {
+  try {
+    const qa = JSON.parse(readFileSync(join(workRoot, 'qa-report.json'), 'utf8')).report ?? {};
+    const passed = qa.approval === 'AUTO_APPROVED' && qa.decision === 'PASS';
+    const vision = readVisionReport(workRoot);
+    const creativeBlocks = Boolean(vision && vision.decision && vision.decision !== 'PASS');
+    return passed && !creativeBlocks;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Derive the set of scene assets to reject/replace from the QA + creative
+ * vision reports. Currently driven by the vision gate's per-scene verdict
+ * (aligned=false or score < 5 maps to a concrete sceneId), which is the
+ * actionable semantic signal. Deterministic QA issues (e.g. RETENTION) are
+ * NOT grounds for asset re-selection — re-selecting footage cannot fix pacing
+ * — so a run with only those fails terminal instead of looping pointlessly.
+ */
+function collectRejectedScenes(workRoot) {
+  const rejected = [];
+  const vision = readVisionReport(workRoot);
+  if (!vision?.perScene) return rejected;
+  let selected = [];
+  try {
+    selected = JSON.parse(readFileSync(join(workRoot, 'visual.json'), 'utf8')).selected ?? [];
+  } catch { /* best-effort */ }
+  for (const sc of vision.perScene) {
+    if (sc.aligned === false || (typeof sc.score === 'number' && sc.score < 5)) {
+      const scene = selected[sc.sceneIndex];
+      rejected.push({
+        sceneId: scene?.sceneId ?? `scene-${sc.sceneIndex}`,
+        reason: typeof sc.notes === 'string' ? sc.notes.slice(0, 160) : (sc.notes ?? 'creative misalignment'),
+      });
+    }
+  }
+  return rejected;
 }
 
 function probeMp4(p) {

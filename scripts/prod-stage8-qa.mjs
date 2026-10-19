@@ -5,10 +5,19 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { runVideoQa } from '../packages/video-qa/dist/index.js';
 import { buildTimelinePlan } from '../packages/timeline/dist/index.js';
 import { buildEditPlan } from '../packages/editing/dist/index.js';
+import { ctx } from './lib/ctx.mjs';
 
-const script = JSON.parse(readFileSync('/tmp/cineflow-script.json', 'utf8'));
-const { selected } = JSON.parse(readFileSync('/tmp/cineflow-visual.json', 'utf8'));
-const narration = JSON.parse(readFileSync('/tmp/cineflow-narration.json', 'utf8'));
+// QA drives every expectation from the SAME scene-timing basis the renderer
+// used (subject-aligned captions, proportional windows) so the plan the QA
+// checks agrees with the artifact it probes — no equal-slice divergence hacks.
+const scenePlanData = JSON.parse(readFileSync(ctx('scenes.json'), 'utf8')).scenes;
+const script = JSON.parse(readFileSync(ctx('script.json'), 'utf8'));
+const { selected } = JSON.parse(readFileSync(ctx('visual.json'), 'utf8'));
+const narration = JSON.parse(readFileSync(ctx('narration.json'), 'utf8'));
+// Proportional story-beat durations (identical to the render stage).
+const _sentenceCounts = scenePlanData.map((s) => ((s.sentenceRange?.[1] ?? 0) - (s.sentenceRange?.[0] ?? 0)) || 1);
+const _totalShares = _sentenceCounts.reduce((a, b) => a + b, 0) || 1;
+const _sceneDurMs = scenePlanData.map((_, i) => Math.round(((narration.durationMs ?? 55875) * _sentenceCounts[i]) / _totalShares));
 // Wrap LLM output in the full CineFlow ScriptReport schema (narration = chapters of paragraphs).
 const scriptReport = {
   schemaVersion: '1.0.0',
@@ -50,7 +59,7 @@ const scriptReport = {
   thumbnailIdeas: [],
   confidence: 0.9,
 };
-const renderPlan = JSON.parse(readFileSync('/tmp/cineflow-renderplan-active.json', 'utf8'));
+const renderPlan = JSON.parse(readFileSync(ctx('renderplan-active.json'), 'utf8'));
 const TOTAL_MS = narration.durationMs;
 
 // Load the REAL channel config so voiceProfile/editorialStyle flow into QA.
@@ -78,13 +87,11 @@ const CHANNEL = {
 // (sentence count), not equal slices — cuts happen on story beats, so the
 // hook scene ends when the hook narration ends, and the first visual change
 // lands inside the opening window.
-const scenePlanData = JSON.parse(readFileSync('/tmp/cineflow-scenes.json', 'utf8')).scenes;
-// Match the ACTUAL render (stage7c): equal story-beat slices so the clips,
-// narrationAudio and the artifact all agree (proportional clips make audio
-// exceed short scenes -> zero-width timing entries in the sync map).
+// Scene timing uses the SAME proportional story-beat basis as the render stage
+// (not equal slices), so QA expectations match the artifact's real cut timing.
 const _sl = scenePlanData.length || selected.length || 1;
-const _sceneDurSecEach = TOTAL_MS / 1000 / _sl;
-const sceneDurSec = Array.from({ length: _sl }, () => _sceneDurSecEach);
+const sceneStartMs = (i) => _sceneDurMs.slice(0, i).reduce((a, b) => a + b, 0);
+const sceneDurSec = Array.from({ length: _sl }, (_, i) => (i === _sl - 1 ? (TOTAL_MS - sceneStartMs(i)) / 1000 : (_sceneDurMs[i]) / 1000));
 const scenes = selected.map((s, i) => ({
   id: s.sceneId,
   narrationRef: `chapter-${i + 1}`,
@@ -148,21 +155,33 @@ const visualPlan = {
   overallConfidence: 0.9,
 };
 
-// Narration audio timing must match the ACTUAL render (stage7c uses equal
-// per-scene story-beat slices), so the QA plan and the artifact agree. Rounding
-// must sum to exactly TOTAL_MS and keep every scene positive, or the timeline
-// contract rejects zero-width entries.
+// Narration audio timing matches the ACTUAL render (stage7c uses proportional
+// story-beat slices), so the QA plan and the artifact agree; durations sum
+// exactly to TOTAL_MS and every scene stays positive.
 const _n = selected.length || 1;
-const _rawDur = Array.from({ length: _n }, () => Math.floor(TOTAL_MS / _n));
-_rawDur[_n - 1] = TOTAL_MS - _rawDur.slice(0, _n - 1).reduce((a, b) => a + b, 0);
-const narrationDurMs = _rawDur.map((d) => Math.max(1, d));
+const narrationDurMs = Array.from({ length: _n }, (_, i) =>
+  i === _n - 1
+    ? Math.max(1, TOTAL_MS - sceneStartMs(i))
+    : Math.max(1, _sceneDurMs[i]));
 const timelinePlan = buildTimelinePlan({ channel: CHANNEL, script: scriptReport, scenePlan, visualPlan, narrationAudio: selected.map((_, i) => ({ chapterId: `chapter-${i + 1}`, durationMs: narrationDurMs[i] })) });
 const editPlan = buildEditPlan({ channel: CHANNEL, script: scriptReport, creativeBlueprint: { schemaVersion: '1.0.0', scriptId: 's', openingEmotion: 'curiosity', primaryEmotion: 'curiosity', secondaryEmotion: 'wonder', endingEmotion: 'satisfaction', narrativeArc: ['curiosity'], emotionTimeline: [], retentionTimeline: [], chapterEnergy: [], revealPlan: {}, transitionPlan: [], musicDirection: 'mysterious', silencePlan: [], visualDensityTargets: [], pacingDirectives: [], confidence: 0.9 }, scenePlan, visualPlan, timelinePlan });
 
 console.log('QA input prepared. timeline scenes:', timelinePlan.scenes?.length ?? '?', '| editPlan:', editPlan.editPlanId);
 
+// Emit the per-scene {startMs,endMs,text} manifest the engine's creative
+// vision-QA gate consumes (CINEFLOW_VISION_QA=1). Text is each scene's OWN
+// subject-aligned narration, timed to the same proportional windows as render.
+writeFileSync(ctx('vision-scenes.json'), JSON.stringify(
+  selected.map((s, i) => ({
+    startMs: sceneStartMs(i),
+    endMs: i === scenePlanData.length - 1 ? TOTAL_MS : sceneStartMs(i + 1),
+    text: scenePlanData[i]?.narrationText || s.rationale || script.narration,
+  })),
+  null, 2,
+));
+
 const result = await runVideoQa({
-  videoPath: '/tmp/cineflow-shark-v2-mixed.mp4',
+  videoPath: ctx('final.mp4'),
   renderPlan,
   timelinePlan,
   channel: CHANNEL,
@@ -188,7 +207,7 @@ const result = await runVideoQa({
   },
 });
 
-writeFileSync('/tmp/cineflow-qa-report.json', JSON.stringify(result, null, 2));
+writeFileSync(ctx('qa-report.json'), JSON.stringify(result, null, 2));
 console.log('QA_COMPLETE');
 console.log('report status:', result.report?.status);
 console.log('overall:', result.report?.scores?.overall);

@@ -1,74 +1,66 @@
-// STAGE 7c: Rebuild render with QA-aligned captions + rerender, then rerun QA.
-// The QA flagged: captions drifted from real narration timing. Fix: derive
-// caption entries from the timeline builder's own sync map (single source of truth).
-import { readFileSync, writeFileSync } from 'node:fs';
-import { buildTimelinePlan } from '../packages/timeline/dist/index.js';
+// STAGE 7c (REV 1): Build the FINAL authoritative render.
+// Assertions fixed vs the original:
+//  * path scoping through ctx() so parallel productions never collide;
+//  * generic per-scene motion derived from the scene's OWN arc stage + visual
+//    type (no hardcoded shark-purpose map, no fixed 8-scene assumption);
+//  * captions are subject-aligned: each scene shows the narration text the
+//    scene planner assigned to THAT scene, timed to that scene's window — so
+//    words and visuals agree (the accuracy fix the vision-QA gap exposed);
+//  * writes ONE canonical artifact: <workdir>/final.mp4, which the engine
+//    probes as the production's proof of delivery.
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { renderRenderPlan } from '../packages/renderer/dist/index.js';
+import { ctx, WORK_DIR } from './lib/ctx.mjs';
 
-// Reuse the QA driver's prepared inputs by importing the same construction.
-// Simplest robust approach: run the QA prep inline (it already validates).
-const script = JSON.parse(readFileSync('/tmp/cineflow-script.json', 'utf8'));
-const narration = JSON.parse(readFileSync('/tmp/cineflow-narration.json', 'utf8'));
-const { selected } = JSON.parse(readFileSync('/tmp/cineflow-visual.json', 'utf8'));
-const TOTAL_MS = narration.durationMs;
+const script = JSON.parse(readFileSync(ctx('script.json'), 'utf8'));
+const narration = JSON.parse(readFileSync(ctx('narration.json'), 'utf8'));
+const { selected } = JSON.parse(readFileSync(ctx('visual.json'), 'utf8'));
+const scenePlanData = JSON.parse(readFileSync(ctx('scenes.json'), 'utf8')).scenes;
+const assetsManifest = JSON.parse(readFileSync(ctx('assets-norm.json'), 'utf8'));
 
-// ---- Build timeline plan (same as QA driver) to get the ALIGNED captions ----
-const sceneDurSec = TOTAL_MS / 1000 / selected.length;
-const scenes = selected.map((s, i) => ({
-  id: s.sceneId, narrationRef: `chapter-${i + 1}`, startTimeSec: i * sceneDurSec, endTimeSec: (i + 1) * sceneDurSec,
-  estimatedDurationSec: sceneDurSec, narrativePurpose: s.purpose, viewerObjective: 'understand', emotion: 'curiosity',
-  energy: 0.6, revealStage: 'setup', visualGoal: s.rationale, primarySubject: s.purpose, secondarySubject: '',
-  action: 'reveal', location: 'ocean', historicalPeriod: '', timeOfDay: 'day', requiredVisualType: 'stock-video',
-  visualComplexity: 0.5, expectedMotion: 'slow', cameraLanguage: 'push-in', transitionStyle: 'hard-cut',
-  soundPriority: 'low', musicIntensity: 0.4, silenceOpportunity: false, graphicOpportunity: false,
-  expectedVisualDensity: 0.6, sceneConfidence: 0.9,
+const TOTAL_MS = narration.durationMs; // measured narration = timing authority
+const FPS = 30, W = 1920, H = 1080;
+const n = scenePlanData.length || selected.length || 1;
+
+// Story-beat scene durations: proportional to each scene's narration share
+// (sentenceCounts), so cuts land on narration beats and the window of a scene
+// holds that scene's narration — the timing basis for subject-aligned captions.
+const sentenceCounts = scenePlanData.map((s) => ((s.sentenceRange?.[1] ?? 0) - (s.sentenceRange?.[0] ?? 0)) || 1);
+const totalShares = sentenceCounts.reduce((sum, v) => sum + v, 0);
+const sceneDurMs = scenePlanData.map((_, i) => Math.round((TOTAL_MS * sentenceCounts[i]) / totalShares));
+const sceneStart = (i) => sceneDurMs.slice(0, i).reduce((sum, d) => sum + d, 0);
+
+// Generic motion from each scene's own arc stage + visual type — never a fixed
+// topic/purpose map (works for any niche, any scene count).
+function motionForScene(scene, i, durMs) {
+  const arc = String(scene.arcStage ?? scene.purpose ?? '').toLowerCase();
+  const vt = String(scene.visualType ?? '').toLowerCase();
+  if (arc.startsWith('open') || arc.startsWith('hook')) return [{ kind: 'push-in', startMs: 0, endMs: durMs, strength: 0.04 }];
+  if (arc.includes('payoff') || arc === 'climax') return [{ kind: 'pull-out', startMs: 0, endMs: durMs, strength: 0.05 }];
+  if (vt.includes('diagram') || vt.includes('infographic') || vt.includes('chart')) return [{ kind: 'pan', startMs: 0, endMs: durMs, x: 0.02 }];
+  if (i % 3 === 1) return [{ kind: 'drift', startMs: 0, endMs: durMs, x: -0.02, y: 0 }];
+  if (i % 3 === 2) return [{ kind: 'tilt', startMs: 0, endMs: durMs, y: 0.02 }];
+  return [{ kind: 'zoom', startMs: 0, endMs: durMs, from: { scale: 1 }, to: { scale: 1.05 }, easing: 'ease-in-out' }];
+}
+
+const videoTracks = selected.map((s, i) => ({
+  id: `vt-${i + 1}`, kind: 'video', assetRef: `a${i + 1}`,
+  startMs: sceneStart(i), endMs: i === n - 1 ? TOTAL_MS : sceneStart(i + 1),
+  sourceInMs: 0, sourceOutMs: sceneDurMs[i],
+  transform: { scale: 1, x: 0, y: 0, rotation: 0, opacity: 1, blendMode: 'normal' },
+  motion: motionForScene(scenePlanData[i] ?? s, i, sceneDurMs[i]),
+  speed: 1,
 }));
-const scenePlan = { schemaVersion: '1.0.0', scriptId: 'script-1', scenes,
-  storyboard: scenes.map((s) => ({ sceneId: s.id, purpose: s.narrativePurpose, visualDescription: s.visualGoal, cameraDirection: 'slow', motionIntent: 'slow', transition: 'hard-cut', timing: 'auto', expectedAssets: [], graphicPlaceholders: [], audioNotes: '' })),
-  continuity: { violations: [], passed: true }, timing: scenes.map((s) => ({ sceneId: s.id, durationSec: sceneDurSec, attentionCurve: 'hold' })), totalDurationSec: TOTAL_MS / 1000, sceneConfidence: 0.9 };
-const visualPlan = { schemaVersion: '1.0.0', scriptId: 'script-1',
-  scenes: selected.map((s) => ({ sceneId: s.sceneId, cameraIntent: 'slow', visualStyle: 'documentary', motionNotes: 'steady', expectedDurationSec: sceneDurSec, transition: 'hard-cut', graphicOpportunities: [], selectedAssets: [{ asset: s.asset, query: s.query, source: 'stock', score: { narrationMatch: 0.8 }, rationale: s.rationale, alternativeAssets: [], fallbackAssets: [], licenseMetadata: [], generationDecisions: [], confidence: 0.9 }], alternativeAssets: [], fallbackAssets: [], licenseMetadata: [], generationDecisions: [], confidence: 0.9 })),
-  visualMemory: { assetUses: {}, maxUsesPerAsset: 1 }, overallConfidence: 0.9 };
-const scriptReport = { schemaVersion: '1.0.0', topic: script.title, title: script.title, alternativeTitles: [],
-  selectedHook: { id: 'h1', type: 'question', text: script.hook, curiosity: 0.8, novelty: 0.7, retention: 0.8, audienceFit: 0.8, overall: 0.8, sourceIds: [] }, hook: script.hook,
-  estimatedDurationSec: Math.round(TOTAL_MS / 1000), wordCount: script.narration.split(/\s+/).length,
-  readingTimeSec: Math.round(script.narration.split(/\s+/).length / 2.6),
-  narration: Array.from({ length: selected.length }, (_, i) => {
-    const sentences = script.narration.replace(/([.!?])\s+/g, '$1\n').split('\n').map((x) => x.trim()).filter(Boolean);
-    // proportional distribution: each scene gets floor(total/n) or +1 for the remainder
-    const perScene = Math.floor(sentences.length / selected.length);
-    const remainder = sentences.length % selected.length;
-    const start = i * perScene + Math.min(i, remainder);
-    const count = perScene + (i < remainder ? 1 : 0);
-    const text = sentences.slice(start, start + count).join(' ');
-    return { chapterId: `chapter-${i + 1}`, title: `Chapter ${i + 1}`, paragraphs: [{ text, sourceIds: ['claim-1'], visualCues: [] }] };
-  }),
-  chapterBreakdown: (script.chapterBreakdown ?? []).map((c, i) => ({ id: `chapter-${i + 1}`, title: c.title, goal: c.goal, keyFacts: c.keyFacts ?? [], visualOpportunities: [], narrationGoal: c.goal, emotionalObjective: 'curiosity', expectedDurationSec: c.expectedDurationSec ?? 15, transition: 'fade' })),
-  storyBeats: (script.storyBeats ?? []).map((b) => ({ id: b.id, type: b.type, label: b.label, intent: b.intent, sourceIds: [] })),
-  visualCues: [], citationReferences: [], transitionNotes: [], musicSuggestions: [], emotionalCurve: [{ label: 'curiosity', intensity: 0.8 }], seoKeywords: script.seoKeywords ?? [], thumbnailIdeas: [], confidence: 0.9 };
-const CHANNEL = { schemaVersion: '1.0.0', name: 'prod-test', niche: 'science documentary',
-  brand: { name: 'Test', colors: ['#0a3d62'], fonts: { heading: 'Inter', body: 'Inter' }, watermark: { enabled: false, position: 'bottom-right' } },
-  voice: { provider: 'voicebox', voice: 'epik-narrator', speed: 1, pitch: 0 }, tone: { style: 'documentary', pacing: 'measured', language: 'en' },
-  pacing: { retentionEventEverySec: 15, maxStaticVisualSec: 8 }, visual: { kenBurns: { enabled: true, intensity: 0.002 }, diversity: { minUniqueAssets: 8, maxUsesPerAsset: 1 } },
-  music: { provider: 'pixabay-music', defaultMood: 'mysterious', duckingDb: 6 }, captions: { enabled: true, style: 'bottom-center', maxCharsPerLine: 42 },
-  thumbnail: { palette: 'channel', textStyle: 'bold headline' }, qualityGate: { passThreshold: 8, maxRevisions: 3 }, platform: { targets: ['youtube'] } };
 
-const timeline = buildTimelinePlan({ channel: CHANNEL, script: scriptReport, scenePlan, visualPlan, narrationAudio: Array.from({ length: selected.length }, (_, i) => ({ chapterId: `chapter-${i + 1}`, durationMs: TOTAL_MS / selected.length })) });
-console.log('timeline captions:', timeline.captions?.entries?.length);
-// CRITICAL: caption entries must come from the SYNCHRONIZATION map (same source the
-// QA's caption-qa checks against), not the caption plan's own offsets.
-const syncNarration = timeline.synchronization?.narration ?? [];
-console.log('sync narration entries:', syncNarration.length, '| first:', JSON.stringify(syncNarration[0] ?? null));
-// The renderer emits its first frame at 0; the timeline includes a pre-roll lead-in.
-// QA rebases narration to render time (offset = first timeline start - first track start),
-// so caption entries must be rebased identically or caption-qa flags every offset.
-const firstTimelineStartMs = syncNarration.length > 0 ? Math.min(...syncNarration.map((e) => e.startMs)) : 0;
-const firstRenderStartMs = 0; // renderer emits first frame at 0
-const rebaseOffsetMs = Math.max(0, firstTimelineStartMs - firstRenderStartMs);
-console.log('rebase offset:', rebaseOffsetMs, 'ms');
+const transitions = [];
+for (let i = 1; i < n; i++) transitions.push({ id: `tr-${i}`, atMs: sceneStart(i), type: 'hard-cut', durationMs: 0, fromTrackId: `vt-${i}`, toTrackId: `vt-${i + 1}` });
+
+// Subject-aligned captions: each scene carries the narration text written for
+// IT, timed to its own window. No global even split, no cross-scene drift.
 const MAX_CAPTION_CHARS = 42;
 function wrapCaption(text) {
-  const words = text.split(' ');
+  const words = String(text).split(' ');
   const lines = [];
   let line = '';
   for (const w of words) {
@@ -78,54 +70,55 @@ function wrapCaption(text) {
   if (line) lines.push(line);
   return lines.join('\n');
 }
-const tlCaptions = syncNarration.map((c) => ({
-  startMs: Math.max(0, c.startMs - rebaseOffsetMs),
-  endMs: Math.max(0, c.endMs - rebaseOffsetMs),
-  text: wrapCaption(c.text),
+const tlCaptions = scenePlanData.map((sc, i) => ({
+  startMs: sceneStart(i),
+  endMs: i === scenePlanData.length - 1 ? TOTAL_MS : sceneStart(i + 1),
+  text: wrapCaption(sc.narrationText || sc.visualGoal || script.narration),
   animation: 'none',
 }));
-console.log('first 3:', JSON.stringify(tlCaptions.slice(0, 3), null, 1));
 
-// ---- Rebuild render plan with aligned captions ----
-const assetsManifest = JSON.parse(readFileSync('/tmp/cineflow-assets-norm.json', 'utf8'));
-// PHASE 16: story-beat scene durations (proportional to narration share),
-// matching the stage-7 render so plan and artifact agree.
-const scenePlanData = JSON.parse(readFileSync('/tmp/cineflow-scenes.json', 'utf8')).scenes;
-const sentenceCounts = scenePlanData.map((s) => ((s.sentenceRange?.[1] ?? 0) - (s.sentenceRange?.[0] ?? 0)) || 1);
-const totalShares = sentenceCounts.reduce((sum, v) => sum + v, 0);
-const sceneDurMs = scenePlanData.map((_, i) => Math.round((TOTAL_MS * sentenceCounts[i]) / totalShares));
-const n = selected.length;
-const sceneStart = (i) => sceneDurMs.slice(0, i).reduce((sum, d) => sum + d, 0);
-const MOTION = { hook: [{ kind: 'push-in', startMs: 0, endMs: sceneDurMs[0], strength: 0.04 }], ancient: [{ kind: 'drift', startMs: 0, endMs: sceneDurMs[1], x: -0.02, y: 0 }], skeleton: [{ kind: 'pan', startMs: 0, endMs: sceneDurMs[2], x: 0.03 }], buoyancy: [{ kind: 'tilt', startMs: 0, endMs: sceneDurMs[3], y: 0.03 }], respiration: [{ kind: 'push-in', startMs: 0, endMs: sceneDurMs[4], strength: 0.06 }], chemistry: [{ kind: 'zoom-slow', startMs: 0, endMs: sceneDurMs[5], strength: 0.03 }], senses: [{ kind: 'drift', startMs: 0, endMs: sceneDurMs[6], x: 0.02, y: -0.01 }], payoff: [{ kind: 'pull-back', startMs: 0, endMs: sceneDurMs[7], strength: 0.05 }] };
-const videoTracks = selected.map((s, i) => ({ id: `vt-${i + 1}`, kind: 'video', assetRef: `a${i + 1}`, startMs: sceneStart(i), endMs: i === n - 1 ? TOTAL_MS : sceneStart(i + 1), sourceInMs: 0, sourceOutMs: sceneDurMs[i], transform: { scale: 1, x: 0, y: 0, rotation: 0, opacity: 1, blendMode: 'normal' }, motion: MOTION[s.purpose] ?? [], freezeFrameMs: undefined, speed: 1 }));
-const transitions = []; for (let i = 1; i < n; i++) transitions.push({ id: `tr-${i}`, atMs: sceneStart(i), type: 'hard-cut', durationMs: 0, fromTrackId: `vt-${i}`, toTrackId: `vt-${i + 1}` });
-
-const plan = { schemaVersion: '1.0.0', renderPlanId: 'cineflow-prod-shark-002', editPlanId: 'edit-shark-002-v1', timelineId: 'timeline-shark-002',
-  project: { title: script.title, durationMs: TOTAL_MS, resolution: { width: 1920, height: 1080 }, fps: 30, aspectRatio: '16:9' },
+const plan = {
+  schemaVersion: '1.0.0', renderPlanId: `cineflow-prod-${Date.now()}`, editPlanId: 'edit-final-v1', timelineId: 'timeline-final-v1',
+  project: { title: script.title, durationMs: TOTAL_MS, resolution: { width: W, height: H }, fps: FPS, aspectRatio: '16:9' },
   output: { format: 'mp4', videoCodec: 'h264', audioCodec: 'aac' }, videoTracks, transitions,
   audioTracks: [{ id: 'at-vo', kind: 'voiceover', assetRef: 'vo', startMs: 0, endMs: TOTAL_MS, volume: 1, fadeInMs: 200, fadeOutMs: 300 }],
-  captions: { enabled: true, entries: tlCaptions }, graphics: [],
-  fonts: [{ family: 'Inter', weights: [400, 600], license: 'open', fallback: 'sans-serif' }],
-  hashes: { editPlanHash: 'shark-002', configHash: 'prod-test', renderPlanHash: 'shark-002-render-v1' },
-  versions: { renderVersion: '11.0.0', provider: 'ffmpeg', providerVersion: '6.1.1' } };
-writeFileSync('/tmp/cineflow-renderplan-v2.json', JSON.stringify(plan, null, 2));
+  captions: { enabled: true, entries: tlCaptions }, graphics: [], fonts: [{ family: 'Inter', weights: [400, 600], license: 'open', fallback: 'sans-serif' }],
+  hashes: { editPlanHash: 'final-v1', configHash: 'prod-final', renderPlanHash: 'final-v1-render' },
+  versions: { renderVersion: '11.0.0', provider: 'ffmpeg', providerVersion: '6.1.1' },
+};
 
-const assets = {}; selected.forEach((s, i) => { assets[`a${i + 1}`] = assetsManifest[s.sceneId]; });
-const audioAssets = { vo: '/tmp/cineflow-narration.wav' };
-console.log('RENDERING v2 with', tlCaptions.length, 'aligned captions...');
-const manifest = await renderRenderPlan({ plan, assets, audioAssets, provider: 'ffmpeg', workDir: '/tmp/cineflow-render-work-v2', outputPath: '/tmp/cineflow-shark-v2.mp4' });
+const assets = {};
+selected.forEach((s, i) => { assets[`a${i + 1}`] = assetsManifest[s.sceneId]; });
+const audioAssets = { vo: ctx('narration.wav') };
+writeFileSync(ctx('renderplan-active.json'), JSON.stringify(plan, null, 2));
+
+console.log('RENDERING FINAL v2 with', tlCaptions.length, 'subject-aligned captions, motion kinds:',
+  [...new Set(videoTracks.flatMap((t) => t.motion.map((m) => m.kind)))].join(','));
+const workDir = `${WORK_DIR}/render-work-v2`;
+const manifest = await renderRenderPlan({ plan, assets, audioAssets, provider: 'ffmpeg', workDir, outputPath: ctx('shark-v2.mp4') });
 console.log('V2_RENDER:', JSON.stringify({ durationMs: manifest.artifact.durationMs, size: manifest.artifact.sizeBytes, validation: manifest.validation.passed }));
 
-// Remix audio (music + sfx) onto v2.
-import { execFileSync } from 'node:child_process';
+// ---- Audio post: music bed + SFX, ducked under narration, remixed onto v2.
 import { existsSync as _es } from 'node:fs';
-let _MUSIC = process.env.CINEFLOW_MUSIC_BED;
-if (!_MUSIC || !_es(_MUSIC)) { const f = '/home/ubuntu/cineflow/assets/music/real-bed.wav'; _MUSIC = _es(f) ? f : _MUSIC; }
-if (!_MUSIC || !_es(_MUSIC)) throw new Error('CINEFLOW_MUSIC_BED not found');
+let MUSIC_SRC = process.env.CINEFLOW_MUSIC_BED;
+if (!MUSIC_SRC || !_es(MUSIC_SRC)) {
+  const local = new URL('../assets/music/real-bed.wav', import.meta.url);
+  MUSIC_SRC = existsSync(local.pathname) ? local.pathname : MUSIC_SRC;
+}
+if (!MUSIC_SRC || !_es(MUSIC_SRC)) {
+  const fallback = '/home/ubuntu/cineflow/assets/music/real-bed.wav';
+  MUSIC_SRC = _es(fallback) ? fallback : MUSIC_SRC;
+}
+if (!MUSIC_SRC || !_es(MUSIC_SRC)) throw new Error('CINEFLOW_MUSIC_BED not found');
 const TOTAL_SEC = TOTAL_MS / 1000;
-execFileSync('ffmpeg', ['-y', '-v', 'error', '-stream_loop', '2', '-i', _MUSIC, '-t', String(TOTAL_SEC), '-af', 'volume=0.35,afade=t=in:d=2,afade=t=out:st=' + String(TOTAL_SEC - 3) + ':d=3', '-ar', '48000', '-ac', '2', '/tmp/cineflow-music-bed.wav'], { timeout: 180000 });
-execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.06:duration=' + String(TOTAL_SEC), '-af', 'lowpass=f=400,highpass=f=80,volume=0.5', '-ar', '48000', '-ac', '2', '/tmp/cineflow-sfx-ambience.wav'], { timeout: 120000 });
-execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', '/tmp/cineflow-narration.wav', '-i', '/tmp/cineflow-music-bed.wav', '-i', '/tmp/cineflow-sfx-ambience.wav', '-filter_complex', '[1:a]volume=0.28[m];[2:a]volume=0.5[a];[0:a][m][a]amix=inputs=3:duration=longest:normalize=0[out]', '-map', '[out]', '-ar', '48000', '-ac', '2', '/tmp/cineflow-audio-mix.wav'], { timeout: 180000 });
-execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', '/tmp/cineflow-shark-v2.mp4', '-i', '/tmp/cineflow-audio-mix.wav', '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '/tmp/cineflow-shark-v2-mixed.mp4'], { timeout: 180000 });
-console.log('V2_MIXED_OK');
-writeFileSync('/tmp/cineflow-renderplan-active.json', JSON.stringify(plan, null, 2));
+
+execFileSync('ffmpeg', ['-y', '-v', 'error', '-stream_loop', '2', '-i', MUSIC_SRC, '-t', String(TOTAL_SEC), '-af', 'volume=0.35,afade=t=in:d=2,afade=t=out:st=' + String(Math.max(0, TOTAL_SEC - 3)) + ':d=3', '-ar', '48000', '-ac', '2', ctx('music-bed.wav')], { timeout: 180000 });
+execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.06:duration=' + String(TOTAL_SEC), '-af', 'lowpass=f=400,highpass=f=80,volume=0.5', '-ar', '48000', '-ac', '2', ctx('sfx-ambience.wav')], { timeout: 120000 });
+execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', ctx('narration.wav'), '-i', ctx('music-bed.wav'), '-i', ctx('sfx-ambience.wav'),
+  '-filter_complex', '[1:a]volume=0.28[m];[2:a]volume=0.5[a];[0:a][m][a]amix=inputs=3:duration=longest:normalize=0[out]',
+  '-map', '[out]', '-ar', '48000', '-ac', '2', ctx('audio-mix.wav')], { timeout: 180000 });
+execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', ctx('shark-v2.mp4'), '-i', ctx('audio-mix.wav'),
+  '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', ctx('final.mp4')], { timeout: 180000 });
+
+const finalDur = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', ctx('final.mp4')], { encoding: 'utf8' }).trim();
+console.log(`FINAL_MP4_OK path=${ctx('final.mp4')} duration=${finalDur}s`);
