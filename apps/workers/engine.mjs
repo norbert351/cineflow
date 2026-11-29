@@ -28,8 +28,12 @@ const STAGES = [
   'timeline_planning', 'editing', 'rendering', 'quality_review', 'final',
 ];
 
-export async function runCineFlowPipeline({ db, repositories, artifacts, organizationId, productionId }) {
+export async function runCineFlowPipeline({ db, repositories, artifacts, organizationId, productionId, scriptRunner, probeRunner }) {
   const report = {};
+  const execScript = (rel, args = [], wRoot) =>
+    typeof scriptRunner === 'function' ? scriptRunner(rel, args, wRoot) : runNodeScript(rel, args, wRoot);
+  const execProbe = (p) =>
+    typeof probeRunner === 'function' ? probeRunner(p) : probeMp4(p);
 
   // ---- Load the production record to drive the pipeline (niche-independent). ----
   // The topic and channel come from the persisted production, NEVER hardcoded.
@@ -76,22 +80,27 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
   writeFileSync(contextFile, JSON.stringify(context, null, 2));
 
   try {
-    await stage('researching', async () => { await runScript('scripts/prod-stage1-research-script.mjs', workRoot); });
+    await stage('researching', async () => { await execScript('scripts/prod-stage1-research-script.mjs', [], workRoot); });
     await stage('scripting', async () => { /* research+script combined above */ });
     await stage('scene_planning', async () => {
-      await runScript('scripts/prod-stage3-generic-scenes.mjs', workRoot);
-      await runScript('scripts/prod-stage3b-tts.mjs', workRoot);
+      await execScript('scripts/prod-stage3-generic-scenes.mjs', [], workRoot);
+      await execScript('scripts/prod-stage3b-tts.mjs', [], workRoot);
     });
     await stage('asset_selection', async () => {
-      await runScript('scripts/prod-stage5-visuals.mjs', workRoot);
-      await runScript('scripts/prod-stage6-download.mjs', workRoot);
-      await runScript('scripts/prod-stage6b-normalize.mjs', workRoot);
+      await execScript('scripts/prod-stage5-visuals.mjs', [], workRoot);
+      await execScript('scripts/prod-stage6-download.mjs', [], workRoot);
+      await execScript('scripts/prod-stage6b-normalize.mjs', [], workRoot);
     });
-    await stage('timeline_planning', async () => { /* timeline built inside render/prep scripts */ });
-    await stage('editing', async () => { await runScript('scripts/prod-stage7-render.mjs', workRoot); });
+    await stage('timeline_planning', async () => {
+      await execScript('scripts/prod-stage7-timeline-edit.mjs', ['--revision', '0'], workRoot);
+    });
+    await stage('editing', async () => {
+      if (!existsSync(join(workRoot, 'edit-plan.json')) || !existsSync(join(workRoot, 'renderplan-active.json'))) {
+        await execScript('scripts/prod-stage7-timeline-edit.mjs', ['--revision', '0'], workRoot);
+      }
+    });
     await stage('rendering', async () => {
-      await runScript('scripts/prod-stage7b-audio.mjs', workRoot);
-      await runScript('scripts/prod-stage7c-rev1.mjs', workRoot);
+      await execScript('scripts/prod-stage7-render.mjs', ['--revision', '0'], workRoot);
     });
 
     // ---- QA gate against the ACTUAL MP4 (real Video QA, never faked). ----
@@ -105,20 +114,21 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
     // Runs INSIDE one forward-only 'quality_review' stage (the run state
     // machine never regresses). When the QA or creative/vision gate fails on
     // specific scenes, those scene assets are rejected and re-selected
-    // (prod-stage6c-revise -> Pexels replacement), then stage7c re-renders —
-    // the render cache keys on file CONTENT, so only the changed scenes
-    // re-encode, kept scenes stay cached — then stage8 re-runs QA. Bounded by
-    // CINEFLOW_MAX_REVISIONS, so a run always terminates.
+    // (prod-stage6c-revise -> Pexels replacement), then stage7-render rebuilds
+    // the authoritative TimelinePlan -> EditPlan -> RenderPlan for the new
+    // revision and re-renders — the render cache keys on file CONTENT, so only
+    // the changed scenes re-encode, kept scenes stay cached — then stage8
+    // re-runs QA. Bounded by CINEFLOW_MAX_REVISIONS, so a run always terminates.
     const MAX_REVISIONS = Number(process.env.CINEFLOW_MAX_REVISIONS ?? 3);
     let revisionCount = 0;
     await stage('quality_review', async () => {
       for (let rev = 0; rev <= MAX_REVISIONS; rev++) {
-        await runScript('scripts/prod-stage8-qa.mjs', workRoot);
+        await execScript('scripts/prod-stage8-qa.mjs', [], workRoot);
 
         // Creative-alignment vision QA (NARRATION ↔ IMAGERY) — the layer the
         // deterministic QA cannot see. Gated behind CINEFLOW_VISION_QA=1.
         if (process.env.CINEFLOW_VISION_QA === '1' && existsSync(join(workRoot, 'vision-scenes.json'))) {
-          await runNodeScript('scripts/remotion-vision-qa.mjs', [
+          await execScript('scripts/remotion-vision-qa.mjs', [
             '--video', finalMp4,
             '--narration', join(workRoot, 'vision-scenes.json'),
             '--out', join(workRoot, 'vision-qa-report.json'),
@@ -127,6 +137,7 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
 
         if (qaGatePasses(workRoot)) break;
         report.revisionsExhausted = rev >= MAX_REVISIONS;
+        if (rev >= MAX_REVISIONS) break;
 
         const rejected = collectRejectedScenes(workRoot);
         if (rejected.length === 0) { report.noRejectableScenes = true; break; }
@@ -134,8 +145,8 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
         revisionCount++;
         await repositories.events.record({ organizationId, productionId, event: 'quality.revision', stage: 'quality_review', payload: { revision: revisionCount, rejected } });
         writeFileSync(join(workRoot, 'rejected-scenes.json'), JSON.stringify(rejected, null, 2));
-        await runNodeScript('scripts/prod-stage6c-revise.mjs', ['--rejected', join(workRoot, 'rejected-scenes.json')], workRoot);
-        await runScript('scripts/prod-stage7c-rev1.mjs', workRoot); // re-render; cache reuses kept scenes
+        await execScript('scripts/prod-stage6c-revise.mjs', ['--rejected', join(workRoot, 'rejected-scenes.json')], workRoot);
+        await execScript('scripts/prod-stage7-render.mjs', ['--revision', String(revisionCount)], workRoot); // rebuild authoritative plans & re-render; cache reuses kept scenes
       }
     });
     if (revisionCount > 0) {
@@ -146,7 +157,7 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
     // ---- Probe the FINAL artifact (post-revision) and read the final QA. ----
     report.mp4Path = mp4Path;
     report.sizeBytes = statSync(mp4Path).size;
-    const probe = probeMp4(mp4Path);
+    const probe = execProbe(mp4Path);
     report.probe = probe;
 
     const qaResult = JSON.parse(readFileSync(join(workRoot, 'qa-report.json'), 'utf8'));
@@ -189,7 +200,7 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
       return { delivered: false, reason: 'QA_FAILED' };
     }
 
-    // ---- QA passed: store the real MP4 as a platform artifact. ----
+    // ---- QA passed: store the real MP4 and authoritative plans as platform artifacts. ----
     await artifacts.save({
       organizationId, productionId, artifactId: `${productionId}-video`,
       artifactType: 'video', format: 'mp4', bytes: readFileSync(mp4Path),
@@ -200,12 +211,38 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
       artifactType: 'qa_report', format: 'json', bytes: new TextEncoder().encode(JSON.stringify(qaResult)),
       contentType: 'application/json',
     });
+    let editorialPayload = { scores: qaReport.scores ?? {} };
+    try {
+      const editPlan = existsSync(join(workRoot, 'edit-plan.json')) ? JSON.parse(readFileSync(join(workRoot, 'edit-plan.json'), 'utf8')) : null;
+      const lineage = existsSync(join(workRoot, 'plan-lineage.json')) ? JSON.parse(readFileSync(join(workRoot, 'plan-lineage.json'), 'utf8')) : null;
+      editorialPayload = {
+        scores: qaReport.scores ?? {},
+        lineage,
+        editPlanId: editPlan?.editPlanId ?? qaReport.editPlanId,
+        timelineId: editPlan?.timelineId ?? qaReport.timelineId,
+        renderPlanId: qaReport.renderPlanId,
+        editorialChecklist: editPlan?.editorialChecklist,
+        boredomMetrics: editPlan?.boredomMetrics,
+      };
+    } catch { /* best-effort enrichment */ }
     await artifacts.save({
       organizationId, productionId, artifactId: `${productionId}-editorial`,
       artifactType: 'editorial_report', format: 'json',
-      bytes: new TextEncoder().encode(JSON.stringify(qaReport.scores ?? {})),
+      bytes: new TextEncoder().encode(JSON.stringify(editorialPayload)),
       contentType: 'application/json',
     });
+    if (existsSync(join(workRoot, 'renderplan-active.json'))) {
+      const renderPlanJson = JSON.parse(readFileSync(join(workRoot, 'renderplan-active.json'), 'utf8'));
+      const renderManifestJson = existsSync(join(workRoot, 'render-manifest.json'))
+        ? JSON.parse(readFileSync(join(workRoot, 'render-manifest.json'), 'utf8'))
+        : null;
+      await artifacts.save({
+        organizationId, productionId, artifactId: `${productionId}-metadata`,
+        artifactType: 'metadata', format: 'json',
+        bytes: new TextEncoder().encode(JSON.stringify({ renderPlan: renderPlanJson, renderManifest: renderManifestJson })),
+        contentType: 'application/json',
+      });
+    }
 
     await repositories.events.record({ organizationId, productionId, event: 'video.ready', stage: 'final', payload: { durationMs: probe.durationMs, sizeBytes: report.sizeBytes, qaOverall: qaReport.scores?.overall } });
     await repositories.runs.markVideoReady(organizationId, productionId);
@@ -277,7 +314,7 @@ function runNodeScript(rel, args = [], workRoot) {
 }
 
 /** Read the creative-alignment vision report, null-safe. */
-function readVisionReport(workRoot) {
+export function readVisionReport(workRoot) {
   try {
     return JSON.parse(readFileSync(join(workRoot, 'vision-qa-report.json'), 'utf8'));
   } catch {
@@ -286,7 +323,7 @@ function readVisionReport(workRoot) {
 }
 
 /** Does the QA gate currently pass (both technical + creative)? */
-function qaGatePasses(workRoot) {
+export function qaGatePasses(workRoot) {
   try {
     const qa = JSON.parse(readFileSync(join(workRoot, 'qa-report.json'), 'utf8')).report ?? {};
     const passed = qa.approval === 'AUTO_APPROVED' && qa.decision === 'PASS';
@@ -306,23 +343,68 @@ function qaGatePasses(workRoot) {
  * NOT grounds for asset re-selection — re-selecting footage cannot fix pacing
  * — so a run with only those fails terminal instead of looping pointlessly.
  */
-function collectRejectedScenes(workRoot) {
+export function collectRejectedScenes(workRoot) {
   const rejected = [];
-  const vision = readVisionReport(workRoot);
-  if (!vision?.perScene) return rejected;
+  const seen = new Set();
   let selected = [];
   try {
     selected = JSON.parse(readFileSync(join(workRoot, 'visual.json'), 'utf8')).selected ?? [];
   } catch { /* best-effort */ }
-  for (const sc of vision.perScene) {
-    if (sc.aligned === false || (typeof sc.score === 'number' && sc.score < 5)) {
-      const scene = selected[sc.sceneIndex];
-      rejected.push({
-        sceneId: scene?.sceneId ?? `scene-${sc.sceneIndex}`,
-        reason: typeof sc.notes === 'string' ? sc.notes.slice(0, 160) : (sc.notes ?? 'creative misalignment'),
-      });
+
+  const normalizeSceneId = (rawId) => {
+    if (!rawId) return null;
+    const str = String(rawId);
+    // Map RenderPlan track ids like 'vt-region-s2' or 'region-s2' back to 's2'
+    const stripped = str.replace(/^vt-region-/, '').replace(/^region-/, '').replace(/^vt-/, '');
+    const match = selected.find((s) => s.sceneId === stripped || s.sceneId === str);
+    if (match) return match.sceneId;
+    const idxMatch = stripped.match(/^scene-(\d+)$/);
+    if (idxMatch && selected[Number(idxMatch[1])]) return selected[Number(idxMatch[1])].sceneId;
+    return stripped;
+  };
+
+  // 1. Vision QA per-scene misalignment
+  const vision = readVisionReport(workRoot);
+  if (vision?.perScene) {
+    for (const sc of vision.perScene) {
+      if (sc.aligned === false || (typeof sc.score === 'number' && sc.score < 5)) {
+        const scene = selected[sc.sceneIndex];
+        const sceneId = scene?.sceneId ?? `scene-${sc.sceneIndex}`;
+        if (!seen.has(sceneId)) {
+          seen.add(sceneId);
+          rejected.push({
+            sceneId,
+            reason: typeof sc.notes === 'string' ? sc.notes.slice(0, 160) : (sc.notes ?? 'creative misalignment'),
+          });
+        }
+      }
     }
   }
+
+  // 2. Deterministic QA scene-scoped visual / reuse / editorial issues
+  try {
+    const qa = JSON.parse(readFileSync(join(workRoot, 'qa-report.json'), 'utf8')).report ?? {};
+    const targetScenes = qa.revision?.targetScenes ?? [];
+    for (const rawId of targetScenes) {
+      const sceneId = normalizeSceneId(rawId);
+      if (sceneId && !seen.has(sceneId)) {
+        seen.add(sceneId);
+        rejected.push({ sceneId, reason: qa.revision?.summary ?? 'flagged by QA revision decision' });
+      }
+    }
+    for (const issue of qa.issues ?? []) {
+      if (!issue || (issue.severity !== 'high' && issue.severity !== 'critical')) continue;
+      if (!['visual', 'editorial', 'creative', 'narration'].includes(issue.category)) continue;
+      for (const rawId of issue.affectedSceneIds ?? []) {
+        const sceneId = normalizeSceneId(rawId);
+        if (sceneId && !seen.has(sceneId)) {
+          seen.add(sceneId);
+          rejected.push({ sceneId, reason: String(issue.description ?? 'QA scene issue').slice(0, 160) });
+        }
+      }
+    }
+  } catch { /* best-effort */ }
+
   return rejected;
 }
 

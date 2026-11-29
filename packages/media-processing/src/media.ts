@@ -85,6 +85,7 @@ export async function trimMedia(input: string, outputDir: string, options: TrimO
       ['-c', 'copy', output],
     ]);
     await runFfmpegOrThrow(args, { stage: 'media-preparation', code: 'TRIM_FAILED', context: `trim ${input}` });
+    cache?.put(key, output);
   }
   return { input, output };
 }
@@ -107,6 +108,7 @@ export async function scaleMedia(input: string, outputDir: string, options: Scal
       ['-an', output],
     ]);
     await runFfmpegOrThrow(args, { stage: 'media-preparation', code: 'SCALE_FAILED', context: `scale ${input}` });
+    cache?.put(key, output);
   }
   return { input, output };
 }
@@ -131,6 +133,7 @@ export async function cropMedia(input: string, outputDir: string, options: CropO
       ['-an', output],
     ]);
     await runFfmpegOrThrow(args, { stage: 'media-preparation', code: 'CROP_FAILED', context: `crop ${input}` });
+    cache?.put(key, output);
   }
   return { input, output };
 }
@@ -150,6 +153,7 @@ export async function extractFrame(input: string, outputDir: string, options: Ex
       ['-frames:v', '1', output],
     ]);
     await runFfmpegOrThrow(args, { stage: 'media-preparation', code: 'FRAME_EXTRACT_FAILED', context: `extract frame ${input}` });
+    cache?.put(key, output);
   }
   return { input, output };
 }
@@ -174,6 +178,7 @@ export async function extractAudio(input: string, outputDir: string, options: Ex
       ['-ac', String(options.channels ?? 2), '-ar', String(options.sampleRate ?? 48000), '-c:a', 'pcm_s16le', output],
     ]);
     await runFfmpegOrThrow(args, { stage: 'media-preparation', code: 'AUDIO_EXTRACT_FAILED', context: `extract audio ${input}` });
+    cache?.put(key, output);
   }
   return { input, output };
 }
@@ -207,6 +212,7 @@ export async function convertMedia(input: string, outputDir: string, options: Co
       ['-movflags', '+faststart', output],
     ]);
     await runFfmpegOrThrow(args, { stage: 'encode', code: 'CONVERT_FAILED', context: `convert ${input}` });
+    cache?.put(key, output);
   }
   return { input, output };
 }
@@ -224,6 +230,7 @@ export async function normalizeFps(input: string, outputDir: string, fps: number
       ['-an', output],
     ]);
     await runFfmpegOrThrow(args, { stage: 'media-preparation', code: 'FPS_NORMALIZE_FAILED', context: `normalize fps ${input}` });
+    cache?.put(key, output);
   }
   return { input, output };
 }
