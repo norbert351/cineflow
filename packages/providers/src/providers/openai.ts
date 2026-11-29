@@ -16,7 +16,7 @@ export interface OpenAiConfig {
  */
 export class OpenAIProvider extends ProviderBase implements LlmProvider {
   readonly id = 'openai' as const;
-  readonly capabilities = ['llm', 'tts'] as const;
+  readonly capabilities = ['llm'] as const;
 
   private readonly apiKey: string;
   private readonly baseUrl: string;

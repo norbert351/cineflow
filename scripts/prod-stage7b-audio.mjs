@@ -12,15 +12,11 @@ const TOTAL_MS = narrationInfo.durationMs;
 // cached stock bed lives at assets/music/real-bed.wav); no hardcoded cross-VM
 // path that may not exist.
 import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 let MUSIC_SRC = process.env.CINEFLOW_MUSIC_BED;
 if (!MUSIC_SRC || !existsSync(MUSIC_SRC)) {
-  const local = new URL('../assets/music/real-bed.wav', import.meta.url);
-  MUSIC_SRC = existsSync(local) ? local.pathname : MUSIC_SRC;
-  // Resolve relative to the repo root.
-  if (!MUSIC_SRC || !existsSync(MUSIC_SRC)) {
-    const fallback = '/home/ubuntu/cineflow/assets/music/real-bed.wav';
-    MUSIC_SRC = existsSync(fallback) ? fallback : MUSIC_SRC;
-  }
+  const local = fileURLToPath(new URL('../assets/music/real-bed.wav', import.meta.url));
+  MUSIC_SRC = existsSync(local) ? local : MUSIC_SRC;
 }
 if (!MUSIC_SRC || !existsSync(MUSIC_SRC)) throw new Error(`CINEFLOW_MUSIC_BED not found (real music bed missing)`);
 

@@ -92,7 +92,7 @@ describe('contract registry', () => {
   });
 
   it('loads the committed example channel config', () => {
-    const raw = readFileSync('../../configs/channels/documentary-deep-currents.json', 'utf8');
+    const raw = readFileSync(new URL('../../../../configs/channels/documentary-deep-currents.json', import.meta.url), 'utf8');
     const parsed = validateContract('channel-config.v1', JSON.parse(raw));
     expect(parsed.niche).toBe('documentary');
     expect(parsed.brand.colors).toContain('#0b1026');

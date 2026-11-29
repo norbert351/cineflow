@@ -67,5 +67,8 @@ describe('buildRegistry', () => {
     expect(render.map((p) => p.id)).toEqual(expect.arrayContaining(['ffmpeg', 'remotion']));
     const storage = registry.byCapability('storage');
     expect(storage.map((p) => p.id)).toEqual(expect.arrayContaining(['local', 'r2', 's3']));
+    const tts = registry.byCapability('tts');
+    expect(tts.map((p) => p.id)).not.toContain('openai');
+    expect(tts.map((p) => p.id)).toEqual(expect.arrayContaining(['openai-tts', 'elevenlabs', 'google-tts']));
   });
 });

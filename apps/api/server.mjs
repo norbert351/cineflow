@@ -7,15 +7,16 @@
  */
 import { createServer } from 'node:http';
 import { readFileSync, mkdirSync } from 'node:fs';
-import { LocalStorageDriver } from '/home/ubuntu/cineflow/packages/storage/dist/index.js';
-import { ControlPlane, InMemoryStatusStream, TokenBucketRateLimiter } from '/home/ubuntu/cineflow/packages/control-plane/dist/index.js';
-import { AgentApi } from '/home/ubuntu/cineflow/packages/agent-api/dist/index.js';
-import { Database, PostgresRepositories, ArtifactStore, ProductionService, PostgresAgentKeyStore, generateSigningSecret } from '/home/ubuntu/cineflow/packages/platform/dist/index.js';
-import { runCineFlowPipeline } from '/home/ubuntu/cineflow/apps/workers/engine.mjs';
+import { LocalStorageDriver } from '../../packages/storage/dist/index.js';
+import { PermissionModel } from '../../packages/organizations/dist/index.js';
+import { ControlPlane, InMemoryStatusStream, TokenBucketRateLimiter } from '../../packages/control-plane/dist/index.js';
+import { AgentApi } from '../../packages/agent-api/dist/index.js';
+import { Database, PostgresRepositories, ArtifactStore, ProductionService, PostgresAgentKeyStore, generateSigningSecret } from '../../packages/platform/dist/index.js';
+import { runCineFlowPipeline } from '../workers/engine.mjs';
 
 const env = {};
 try {
-  for (const line of readFileSync('/home/ubuntu/cineflow/.env', 'utf8').split('\n')) {
+  for (const line of readFileSync(new URL('../../.env', import.meta.url), 'utf8').split('\n')) {
     const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
     if (m) env[m[1]] = m[2];
   }
@@ -45,7 +46,7 @@ const artifacts = new ArtifactStore(db, storage, {
   baseUrl: cfg('CINEFLOW_PUBLIC_URL') ?? 'http://127.0.0.1:8080',
 });
 
-const permission = { can: () => true };
+const permission = new PermissionModel();
 const controlPlane = new ControlPlane({
   users: repo.users, sessions: repo.sessions, organizations: repo.organizations,
   memberships: repo.memberships, channels: repo.channels, projects: repo.projects,

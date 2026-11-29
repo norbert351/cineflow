@@ -208,7 +208,7 @@ export class AgentApi {
       progress: stages.length > 0 ? completed / stages.length : 0,
       error: run.run.error,
       qualityStatus: run.run.qualityStatus,
-      artifactStatus: run.run.status === 'PUBLISHED' ? 'READY' : 'PENDING',
+      artifactStatus: run.run.status === 'PUBLISHED' || run.run.status === 'VIDEO_READY' ? 'READY' : 'PENDING',
       revisionCount: run.run.revision,
       stages,
     });
@@ -260,18 +260,21 @@ export class AgentApi {
   async getVideoResult(ctx: AgentContext, productionId: string): Promise<{ result: VideoResult }> {
     this.requireScope(ctx, 'artifact:read');
     const run = (await this.tenantRun(ctx, productionId)) as { run: { status: string } };
-    const videos = (await this.deps.artifacts.listForProduction(ctx.organizationId, productionId)).filter((artifact) => artifact.type === 'VIDEO');
-    if (run.run.status !== 'PUBLISHED' || videos.length === 0) {
+    const videos = (await this.deps.artifacts.listForProduction(ctx.organizationId, productionId)).filter(
+      (artifact) => artifact.type === 'VIDEO' || (artifact as unknown as { artifactType?: string }).artifactType === 'video',
+    );
+    if ((run.run.status !== 'PUBLISHED' && run.run.status !== 'VIDEO_READY') || videos.length === 0) {
       throw new AgentApiError('NOT_READY', 'video is not ready yet', true);
     }
     const video = videos[0]!;
     const signed = await this.deps.artifacts.signDownloadUrl(ctx.organizationId, video.artifactId);
+    const mimeOrFormat = video.mimeType ?? (video as unknown as { format?: string }).format ?? '';
     const result = videoResultSchema.parse({
       schemaVersion: '1.0.0',
       productionId,
       videoUrl: signed.url,
       downloadRef: `download:${video.artifactId}`,
-      format: video.mimeType.includes('mp4') ? 'mp4' : undefined,
+      format: mimeOrFormat.includes('mp4') ? 'mp4' : undefined,
     });
     return { result };
   }

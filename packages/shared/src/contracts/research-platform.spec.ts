@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   claimSchema,
   extractedSourceSchema,
@@ -12,7 +11,7 @@ import {
 import { channelConfigSchema } from './channel-config.js';
 
 function makeChannel() {
-  const raw = readFileSync(join(process.cwd(), '../../configs/channels/documentary-deep-currents.json'), 'utf8');
+  const raw = readFileSync(new URL('../../../../configs/channels/documentary-deep-currents.json', import.meta.url), 'utf8');
   return channelConfigSchema.parse(JSON.parse(raw));
 }
 

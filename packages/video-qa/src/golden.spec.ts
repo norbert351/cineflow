@@ -339,11 +339,8 @@ describe('golden production: full chain to a real, QA-passing MP4', () => {
     // --- timeline builder ---
     const timeline = buildTimelinePlan({ channel: CHANNEL, research: researchReport, script: scriptReport, creativeBlueprint, scenePlan: scene, visualPlan: visual, fps: 24 });
     if (!timeline.validation.passed) {
-      // eslint-disable-next-line no-console
       console.log('TIMELINE ISSUES:', JSON.stringify(timeline.validation.issues, null, 1).slice(0, 3000));
-      // eslint-disable-next-line no-console
       console.log('REGIONS:', JSON.stringify(timeline.regions.map((r) => ({ id: r.id, startMs: r.startMs, endMs: r.endMs }))));
-      // eslint-disable-next-line no-console
       console.log('NARRATION:', JSON.stringify(timeline.synchronization.narration.map((n) => ({ id: n.sentenceId, startMs: n.startMs, endMs: n.endMs }))));
     }
     expect(timeline.validation.passed).toBe(true);
@@ -351,15 +348,10 @@ describe('golden production: full chain to a real, QA-passing MP4', () => {
     // --- editorial director: beats.ts + boredom.ts + opening.ts + review ---
     const editPlan = buildEditPlan({ channel: CHANNEL, research: researchReport, script: scriptReport, creativeBlueprint, scenePlan: scene, visualPlan: visual, timelinePlan: timeline });
     if (!editPlan.review.passed) {
-      // eslint-disable-next-line no-console
       console.log('EDITPLAN REVIEW ISSUES:', JSON.stringify(editPlan.review.issues, null, 1).slice(0, 6000));
-      // eslint-disable-next-line no-console
       console.log('SCORES:', JSON.stringify(editPlan.review.scores));
-      // eslint-disable-next-line no-console
       console.log('OVERALL:', editPlan.review.overall);
-      // eslint-disable-next-line no-console
       console.log('BOREDOM:', JSON.stringify(editPlan.boredomMetrics));
-      // eslint-disable-next-line no-console
       console.log('OPENING:', JSON.stringify(editPlan.openingAlignment));
     }
     expect(editPlan.review.passed).toBe(true);

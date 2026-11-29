@@ -18,6 +18,9 @@ interface FalImage {
 
 interface FalResponse {
   images?: FalImage[];
+  status?: string;
+  status_url?: string;
+  response_url?: string;
 }
 
 const SIZES = {
@@ -66,7 +69,30 @@ export class FalProvider extends ProviderBase implements ImageGenProvider {
       if (!response.ok) {
         throw failureFromHttpStatus(this.id, response.status, text);
       }
-      const body = JSON.parse(text) as FalResponse;
+      let body = JSON.parse(text) as FalResponse;
+      if (!body.images?.[0]?.url && body.response_url) {
+        if (body.status_url && body.status !== 'COMPLETED') {
+          for (let attempt = 0; attempt < 30; attempt++) {
+            const stRes = await this.fetchImpl(body.status_url, {
+              headers: { authorization: `Key ${this.apiKey}` },
+              signal,
+            });
+            if (stRes.ok) {
+              const st = (await stRes.json()) as { status?: string };
+              if (st.status === 'COMPLETED') break;
+              if (st.status === 'FAILED') throw failureFromHttpStatus(this.id, 502, 'fal queue job failed');
+            }
+            await new Promise((r) => setTimeout(r, 500));
+          }
+        }
+        const resOut = await this.fetchImpl(body.response_url, {
+          headers: { authorization: `Key ${this.apiKey}` },
+          signal,
+        });
+        const outText = await resOut.text();
+        if (!resOut.ok) throw failureFromHttpStatus(this.id, resOut.status, outText);
+        body = JSON.parse(outText) as FalResponse;
+      }
       const image = body.images?.[0];
       if (!image?.url) {
         throw failureFromHttpStatus(this.id, 502, 'fal response missing images[0].url');

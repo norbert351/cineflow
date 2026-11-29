@@ -231,12 +231,15 @@ export function createCineflowServer(
         return;
       }
       // Static web app.
-      const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-      const { readFileSync, existsSync } = await import('node:fs');
-      const path = `${staticDir}/${file}`;
-      if (existsSync(path)) {
-        const content = readFileSync(path);
-        const type = file.endsWith('.js') ? 'application/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html';
+      const { readFileSync, existsSync, statSync } = await import('node:fs');
+      const { resolve, sep } = await import('node:path');
+      const staticRoot = resolve(staticDir);
+      const relFile = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
+      const resolvedPath = resolve(staticRoot, relFile);
+      const withinRoot = resolvedPath === staticRoot || resolvedPath.startsWith(staticRoot + sep);
+      if (withinRoot && existsSync(resolvedPath) && statSync(resolvedPath).isFile()) {
+        const content = readFileSync(resolvedPath);
+        const type = resolvedPath.endsWith('.js') ? 'application/javascript' : resolvedPath.endsWith('.css') ? 'text/css' : 'text/html';
         res.writeHead(200, { 'Content-Type': type });
         res.end(content);
         return;

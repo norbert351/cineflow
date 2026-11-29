@@ -93,16 +93,19 @@ export class ChannelBaselineCalculator {
   }
 
   /** Rolling baseline from a channel's snapshots. Never uses other channels. */
-  async calculate(channelId: string, store: SnapshotStore, now = new Date()): Promise<ChannelBaseline> {
+  async calculate(channelId: string, store: SnapshotStore, now?: Date): Promise<ChannelBaseline> {
     const all = await store.listForChannel(channelId);
-    const cutoff = new Date(now.getTime() - this.options.lookbackDays * 86_400_000);
+    const refNow = now ?? (all.length > 0
+      ? new Date(Math.max(...all.map((s) => new Date(s.capturedAt).getTime())))
+      : new Date());
+    const cutoff = new Date(refNow.getTime() - this.options.lookbackDays * 86_400_000);
     const eligible = all
       .filter((snapshot) => snapshot.window === this.options.window)
       .filter((snapshot) => new Date(snapshot.capturedAt) >= cutoff);
     if (eligible.length === 0) {
       return channelBaselineSchema.parse({
         schemaVersion: '1.0.0', channelId, window: this.options.window, metrics: {},
-        sampleSize: 0, calculatedAt: now.toISOString(),
+        sampleSize: 0, calculatedAt: refNow.toISOString(),
       });
     }
     const metricIds = new Set<MetricId>();
@@ -123,7 +126,7 @@ export class ChannelBaselineCalculator {
     }
     return channelBaselineSchema.parse({
       schemaVersion: '1.0.0', channelId, window: this.options.window, metrics,
-      sampleSize: eligible.length, calculatedAt: now.toISOString(),
+      sampleSize: eligible.length, calculatedAt: refNow.toISOString(),
     });
   }
 

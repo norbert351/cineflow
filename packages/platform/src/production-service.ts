@@ -120,7 +120,7 @@ export class ProductionService {
     });
     // Fire the engine without blocking the caller.
     void this.deps.engine.run(organizationId, productionId).catch(async (error: unknown) => {
-      await this.deps.repositories.runs.cancel(organizationId, productionId, error instanceof Error ? error.message : 'engine failure');
+      await this.deps.repositories.runs.markFailed(organizationId, productionId, error instanceof Error ? error.message : 'engine failure');
       await this.deps.repositories.audit.record({
         organizationId,
         userId,

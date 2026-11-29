@@ -3,6 +3,7 @@
  * narrationAlignment: <n>, storyImportance: 8, novelty: 8, temporalFit: 8,
  * ONLY when the object also has a visualQuality key (asset score shape). */
 const fs = require('fs');
+const pathMod = require('path');
 
 const files = [
   'packages/editing/src/editing.spec.ts',
@@ -21,7 +22,7 @@ const insertAfter = (text, match, insertion) => {
 };
 
 for (const f of files) {
-  const path = '/home/ubuntu/cineflow/' + f;
+  const path = pathMod.resolve(__dirname, '..', f);
   let text = fs.readFileSync(path, 'utf8');
   // narrationMatch: <n>,  (capture the number)
   const re = /(narrationMatch:\s*)(\d+)(,)/g;

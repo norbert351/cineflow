@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { ExtractedSource, TopicSpec, WebSource } from '@cineflow/shared';
 import { channelConfigSchema, topicSpecSchema, researchReportSchema } from '@cineflow/shared';
 import { Cache, MemoryCacheStore } from '@cineflow/cache';
@@ -9,7 +8,7 @@ import { summarize, viewerHooks } from './synthesis.js';
 import type { ResearchDependencies } from './orchestrator.js';
 
 function makeSpec(overrides: Partial<Record<string, unknown>> = {}): TopicSpec {
-  const raw = readFileSync(join(process.cwd(), '../../configs/channels/documentary-deep-currents.json'), 'utf8');
+  const raw = readFileSync(new URL('../../../configs/channels/documentary-deep-currents.json', import.meta.url), 'utf8');
   return topicSpecSchema.parse({
     topic: 'Roman engineering',
     channel: channelConfigSchema.parse(JSON.parse(raw)),

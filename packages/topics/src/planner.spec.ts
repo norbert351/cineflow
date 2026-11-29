@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { channelConfigSchema, topicSpecSchema } from '@cineflow/shared';
 import { RESEARCH_PASSES, depthFor, planResearch, requiredSourcesFor, strategyFor } from './planner.js';
 
 function makeSpec(overrides: Partial<Record<string, unknown>> = {}) {
-  const raw = readFileSync(join(process.cwd(), '../../configs/channels/documentary-deep-currents.json'), 'utf8');
+  const raw = readFileSync(new URL('../../../configs/channels/documentary-deep-currents.json', import.meta.url), 'utf8');
   return topicSpecSchema.parse({
     topic: 'Roman engineering',
     channel: channelConfigSchema.parse(JSON.parse(raw)),

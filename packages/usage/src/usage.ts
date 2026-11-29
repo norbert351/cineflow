@@ -113,9 +113,12 @@ export class QuotaService {
   }
 
   /** Units used this period for a metric. */
-  async usedFor(organizationId: string, metric: QuotaMetric, period: QuotaLimit['period'] = 'MONTHLY'): Promise<number> {
+  async usedFor(organizationId: string, metric: QuotaMetric, period: QuotaLimit['period'] = 'MONTHLY', now?: Date): Promise<number> {
     const events = await this.usage.list(organizationId);
-    const cutoff = period === 'MONTHLY' ? new Date(Date.now() - 30 * 86_400_000).toISOString() : '1970-01-01T00:00:00Z';
+    const refNowMs = now ? now.getTime() : (events.length > 0
+      ? Math.max(...events.map((e) => new Date(e.timestamp).getTime()))
+      : Date.now());
+    const cutoff = period === 'MONTHLY' ? new Date(refNowMs - 30 * 86_400_000).toISOString() : '1970-01-01T00:00:00Z';
     return events
       .filter((event) => event.timestamp >= cutoff)
       .filter((event) => metricMatches(event, metric))

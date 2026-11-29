@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { ResearchReport, ScriptInput } from '@cineflow/shared';
 import { channelConfigSchema, researchReportSchema, scriptReportSchema } from '@cineflow/shared';
 import { personaFor, resolveStyle, selectHook, writeScript } from './writer.js';
 
 function makeInput(overrides: Partial<ResearchReport> = {}): ScriptInput {
-  const raw = readFileSync(join(process.cwd(), '../../configs/channels/documentary-deep-currents.json'), 'utf8');
+  const raw = readFileSync(new URL('../../../configs/channels/documentary-deep-currents.json', import.meta.url), 'utf8');
   const report: ResearchReport = researchReportSchema.parse({
     schemaVersion: '1.0.0',
     topic: 'Roman engineering',

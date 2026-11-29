@@ -120,7 +120,7 @@ CREATE TABLE IF NOT EXISTS productions (
   topic           TEXT NOT NULL,
   workflow        TEXT NOT NULL DEFAULT 'standard',
   status          TEXT NOT NULL CHECK (status IN
-    ('DRAFT', 'QUEUED', 'RUNNING', 'PAUSED', 'WAITING_APPROVAL', 'REVISION_REQUIRED', 'VIDEO_READY', 'FAILED', 'CANCELLED')),
+    ('DRAFT', 'QUEUED', 'RUNNING', 'PAUSED', 'WAITING_APPROVAL', 'AWAITING_APPROVAL', 'REVISION_REQUIRED', 'VIDEO_READY', 'FAILED', 'CANCELLED')),
   current_stage   TEXT,
   tenant_owner    TEXT NOT NULL,
   created_by      TEXT,

@@ -100,14 +100,11 @@ console.log('V2_RENDER:', JSON.stringify({ durationMs: manifest.artifact.duratio
 
 // ---- Audio post: music bed + SFX, ducked under narration, remixed onto v2.
 import { existsSync as _es } from 'node:fs';
+import { fileURLToPath as _fileURLToPath } from 'node:url';
 let MUSIC_SRC = process.env.CINEFLOW_MUSIC_BED;
 if (!MUSIC_SRC || !_es(MUSIC_SRC)) {
-  const local = new URL('../assets/music/real-bed.wav', import.meta.url);
-  MUSIC_SRC = existsSync(local.pathname) ? local.pathname : MUSIC_SRC;
-}
-if (!MUSIC_SRC || !_es(MUSIC_SRC)) {
-  const fallback = '/home/ubuntu/cineflow/assets/music/real-bed.wav';
-  MUSIC_SRC = _es(fallback) ? fallback : MUSIC_SRC;
+  const local = _fileURLToPath(new URL('../assets/music/real-bed.wav', import.meta.url));
+  MUSIC_SRC = _es(local) ? local : MUSIC_SRC;
 }
 if (!MUSIC_SRC || !_es(MUSIC_SRC)) throw new Error('CINEFLOW_MUSIC_BED not found');
 const TOTAL_SEC = TOTAL_MS / 1000;

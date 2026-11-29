@@ -6,6 +6,9 @@
  * real engine emits its own RenderPlan through the same stage contract.
  */
 import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const MUSIC_BED_PATH = fileURLToPath(new URL('../assets/music/real-bed.wav', import.meta.url));
 
 const FPS = 30;
 const W = 1920, H = 1080;
@@ -57,7 +60,7 @@ const graphics = [
 
 const audioTracks = [
   { id: 'at-vo', kind: 'voiceover', assetRef: 'demo:vo', sourcePath: '/tmp/cf-narration.mp3', startMs: 0, endMs: TOTAL_MS, volume: 1.0, fadeInMs: 150, fadeOutMs: 250 },
-  { id: 'at-music', kind: 'music', assetRef: 'demo:music', sourcePath: '/home/ubuntu/cineflow/assets/music/real-bed.wav', startMs: 0, endMs: TOTAL_MS, volume: 0.35, fadeInMs: 400, fadeOutMs: 500 },
+  { id: 'at-music', kind: 'music', assetRef: 'demo:music', sourcePath: MUSIC_BED_PATH, startMs: 0, endMs: TOTAL_MS, volume: 0.35, fadeInMs: 400, fadeOutMs: 500 },
 ];
 
 const plan = {
@@ -85,7 +88,7 @@ const media = {
   'demo:city': '/tmp/cfmedia/city.mp4',
   'demo:desert': '/tmp/cfmedia/desert.mp4',
   'demo:vo': '/tmp/cf-narration.mp3',
-  'demo:music': '/home/ubuntu/cineflow/assets/music/real-bed.wav',
+  'demo:music': MUSIC_BED_PATH,
 };
 
 writeFileSync('/tmp/cf-demo-plan.json', JSON.stringify(plan, null, 2));

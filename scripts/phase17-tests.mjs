@@ -7,9 +7,9 @@
  *
  *   node scripts/phase17-tests.mjs
  */
-import { Database, PostgresRepositories, ArtifactStore, ProductionService, PostgresAgentKeyStore, generateAgentKey, generateSigningSecret } from '/home/ubuntu/cineflow/packages/platform/dist/index.js';
-import { LocalStorageDriver } from '/home/ubuntu/cineflow/packages/storage/dist/index.js';
-import { AgentApi } from '/home/ubuntu/cineflow/packages/agent-api/dist/index.js';
+import { Database, PostgresRepositories, ArtifactStore, ProductionService, PostgresAgentKeyStore, generateAgentKey, generateSigningSecret } from '../packages/platform/dist/index.js';
+import { LocalStorageDriver } from '../packages/storage/dist/index.js';
+import { AgentApi } from '../packages/agent-api/dist/index.js';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

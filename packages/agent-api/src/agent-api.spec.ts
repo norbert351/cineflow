@@ -193,4 +193,29 @@ describe('agent access', () => {
     await completeProduction('org1', 'prod_bad', false);
     await expect(api.getVideoResult(ctx, 'prod_bad')).rejects.toMatchObject({ code: 'NOT_READY' });
   });
+
+  it('delivers video result and READY artifactStatus when status is VIDEO_READY', async () => {
+    const { api, runs, artifacts } = makeHarness();
+    const issued = await api.createAgentKey('org1', {
+      keyId: 'k7', label: 'video-ready-agent',
+      scopes: ['production:create', 'production:read', 'production:control', 'artifact:read'],
+    });
+    const ctx = await api.authenticate(issued.rawKey);
+    await api.createProduction(ctx, { productionId: 'prod_vr', channelId: 'c1', projectId: 'p1', topic: 'deep ocean', llmProvider: 'OPENAI' });
+    const run = runs.get('prod_vr')!;
+    run.status = 'VIDEO_READY';
+    run.qualityStatus = 'PASSING';
+    await artifacts.store({
+      schemaVersion: '1.0.0', artifactId: 'art_prod_vr_video_123', organizationId: 'org1',
+      productionId: 'prod_vr', channelId: 'c1', type: 'VIDEO', mimeType: 'video/mp4', sizeBytes: 1024, createdAt: new Date().toISOString(),
+    }, new Uint8Array([1, 2, 3, 4]));
+
+    const status = await api.getProductionStatus(ctx, 'prod_vr') as { overallStatus: string; artifactStatus: string };
+    expect(status.overallStatus).toBe('VIDEO_READY');
+    expect(status.artifactStatus).toBe('READY');
+
+    const { result } = await api.getVideoResult(ctx, 'prod_vr');
+    expect(result.videoUrl).toContain('/v1/artifacts/');
+    expect(result.downloadRef).toBe('download:art_prod_vr_video_123');
+  });
 });

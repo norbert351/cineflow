@@ -11,20 +11,24 @@
  */
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { LocalStorageDriver } from '@cineflow/storage';
+import { PermissionModel } from '@cineflow/organizations';
 import { ControlPlane, InMemoryStatusStream, TokenBucketRateLimiter } from '@cineflow/control-plane';
-import { AgentApi } from '@cineflow/agent-api';
+import { AgentApi, createAgentRoutes } from '@cineflow/agent-api';
 import { WebApi, createCineflowServer } from '@cineflow/web-api';
 import {
   Database, PostgresRepositories, ArtifactStore, ProductionService, PostgresAgentKeyStore, generateSigningSecret,
 } from '@cineflow/platform';
 
 // --- load env ---
-const env = {};
-for (const line of readFileSync(new URL('../.env', import.meta.url), 'utf8').split('\n')) {
-  const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
-  if (m) env[m[1]] = m[2];
-}
+const env: Record<string, string> = {};
+try {
+  for (const line of readFileSync(new URL('../../.env', import.meta.url), 'utf8').split('\n')) {
+    const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
+    if (m) env[m[1]] = m[2];
+  }
+} catch { /* optional */ }
 
 const db = new Database({
   host: process.env.CINEFLOW_PG_HOST ?? '127.0.0.1',
@@ -43,7 +47,7 @@ const artifacts = new ArtifactStore(db, storage, {
   baseUrl: process.env.CINEFLOW_PUBLIC_URL ?? 'http://127.0.0.1:8080',
 });
 
-const permission = { can: () => true } as never;
+const permission = new PermissionModel();
 const controlPlane = new ControlPlane({
   users: repo.users,
   sessions: repo.sessions,
@@ -73,48 +77,84 @@ const productionService = new ProductionService({
       // Real engine: delegates to the deterministic CineFlow pipeline stages
       // via the driver script, then stores the final artifact. In a full worker
       // deployment this runs in a background queue; here it's the same process.
-      const { runCineFlowPipeline } = await import('./engine.js');
-      await runCineFlowPipeline({ db, artifacts, organizationId, productionId });
+      const engineModPath = '../workers/engine.mjs';
+      const { runCineFlowPipeline } = await import(engineModPath) as {
+        runCineFlowPipeline: (args: {
+          db: Database;
+          repositories: PostgresRepositories;
+          artifacts: ArtifactStore;
+          organizationId: string;
+          productionId: string;
+        }) => Promise<unknown>;
+      };
+      await runCineFlowPipeline({ db, repositories: repo, artifacts, organizationId, productionId });
     },
   },
 });
 
 // --- Agent backend over the SAME production service ---
 const agentBackend = {
-  createProduction: (input) => productionService.create({ organizationId: input.organizationId, userId: '', channelId: input.channelId, projectId: input.projectId, topic: input.topic }),
-  getProduction: (organizationId, productionId) => productionService.get(organizationId, productionId),
-  startProduction: (organizationId, productionId) => productionService.start(organizationId, productionId, ''),
-  pauseProduction: (organizationId, productionId) => productionService.pause(organizationId, productionId, ''),
-  resumeProduction: (organizationId, productionId) => productionService.resume(organizationId, productionId, ''),
-  cancelProduction: (organizationId, productionId) => productionService.cancel(organizationId, productionId, ''),
-  retryProduction: (organizationId, productionId) => productionService.retry(organizationId, productionId, ''),
+  createProduction: (input: { organizationId: string; channelId: string; projectId: string; topic: string }) =>
+    productionService.create({ organizationId: input.organizationId, userId: '', channelId: input.channelId, projectId: input.projectId, topic: input.topic }),
+  getProduction: async (organizationId: string, productionId: string) => ({ run: await productionService.get(organizationId, productionId) }),
+  startProduction: (organizationId: string, productionId: string) => productionService.start(organizationId, productionId, ''),
+  pauseProduction: (organizationId: string, productionId: string) => productionService.pause(organizationId, productionId, ''),
+  resumeProduction: (organizationId: string, productionId: string) => productionService.resume(organizationId, productionId, ''),
+  cancelProduction: (organizationId: string, productionId: string) => productionService.cancel(organizationId, productionId, ''),
+  retryProduction: (organizationId: string, productionId: string) => productionService.retry(organizationId, productionId, ''),
   requestRevision: async () => ({ ok: true }),
   listPendingApprovals: async () => [],
   decideApproval: async () => ({ ok: true }),
   usageSummary: async () => ({}),
-  getChannel: (organizationId, channelId) => repo.channels.get(organizationId, channelId),
+  getChannel: (organizationId: string, channelId: string) => repo.channels.get(organizationId, channelId),
+};
+const artifactStorageAdapter = {
+  get: (o: string, a: string) => artifacts.get(o, a),
+  listForProduction: (o: string, p: string) => artifacts.listForProduction(o, p),
+  signDownloadUrl: (o: string, a: string, ttl?: number) => artifacts.signedUrl(o, a, ttl),
+  resolveSignedToken: (_o: string, _a: string, token: string) => artifacts.resolveSignedToken(token),
+  store: async () => undefined,
+  read: async (o: string, a: string) => {
+    const record = await artifacts.get(o, a);
+    const bytes = await artifacts.readBytes(o, a);
+    if (!record || !bytes) throw new Error(`artifact ${a} not found`);
+    return { record, bytes };
+  },
+  updateValidation: async (o: string, a: string) => {
+    const record = await artifacts.get(o, a);
+    if (!record) throw new Error(`artifact ${a} not found`);
+    return record;
+  },
 };
 const agentApi = new AgentApi({
   keys: agentKeys,
-  backend: agentBackend,
-  artifacts: {
-    signedUrl: async (organizationId, artifactId) => {
-      const signed = await artifacts.signedUrl(organizationId, artifactId);
-      return signed ? { url: signed.url, expiresAt: signed.expiresAt } : undefined;
-    },
-    resolve: async (token) => {
-      const resolved = await artifacts.resolveSignedToken(token);
-      return resolved ? { bytes: resolved.bytes } : undefined;
-    },
-  } as never,
+  backend: agentBackend as never,
+  artifacts: artifactStorageAdapter as never,
 });
 
 export { db, repo, agentKeys, artifacts, controlPlane, productionService, agentApi };
 
 // --- HTTP server ---
 export function startServer(port = 8080) {
-  const web = new WebApi({ controlPlane: controlPlane as never, artifacts: { signedUrl: (o, a) => productionService.artifact(o, a) } as never, idempotency: repo.idempotency as never } as never);
-  const base = createCineflowServer(web as never) as unknown as (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void;
+  const webSessions = {
+    issue: async (userId: string) => {
+      const issued = await repo.sessions.issue(userId);
+      return issued.token;
+    },
+    validate: async (token: string) => {
+      const user = await repo.sessions.validate(token);
+      if (!user) return undefined;
+      return { userId: user.userId, organizationId: 'default' };
+    },
+  };
+  const web = new WebApi({
+    sessions: webSessions,
+    backend: agentBackend as never,
+    artifacts: artifactStorageAdapter as never,
+  });
+  const agentRoutes = createAgentRoutes(agentApi);
+  const staticDir = fileURLToPath(new URL('../../packages/web-ui/dist/public', import.meta.url));
+  const base = createCineflowServer(web, agentRoutes, staticDir) as unknown as (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void;
   const server = createServer(async (req, res) => {
     // Signed artifact endpoint (shared by web download + agent artifact:read).
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);

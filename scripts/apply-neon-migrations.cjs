@@ -5,7 +5,7 @@ const fs = require('fs')
 const path = require('path')
 
 const URL = process.env.NEON_CINEFLOW_URL
-const DIR = process.argv[2] ?? '/home/ubuntu/cineflow/supabase/migrations'
+const DIR = process.argv[2] ?? path.resolve(__dirname, '../supabase/migrations')
 
 async function main() {
   const c = new Client({ connectionString: URL, statement_timeout: 60000, query_timeout: 60000 })

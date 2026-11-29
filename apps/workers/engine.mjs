@@ -14,10 +14,11 @@
  */
 import { readFileSync, writeFileSync, mkdirSync, statSync, existsSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 
-const CINEFLOW_ROOT = '/home/ubuntu/cineflow';
+const CINEFLOW_ROOT = process.env.CINEFLOW_ROOT || resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const WORK = join(tmpdir(), 'cineflow-platform-prod');
 mkdirSync(WORK, { recursive: true });
 
@@ -75,22 +76,22 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
   writeFileSync(contextFile, JSON.stringify(context, null, 2));
 
   try {
-    await stage('researching', async () => { await runScript('scripts/prod-stage1-research-script.mjs'); });
+    await stage('researching', async () => { await runScript('scripts/prod-stage1-research-script.mjs', workRoot); });
     await stage('scripting', async () => { /* research+script combined above */ });
     await stage('scene_planning', async () => {
-      await runScript('scripts/prod-stage3-generic-scenes.mjs');
-      await runScript('scripts/prod-stage3b-tts.mjs');
+      await runScript('scripts/prod-stage3-generic-scenes.mjs', workRoot);
+      await runScript('scripts/prod-stage3b-tts.mjs', workRoot);
     });
     await stage('asset_selection', async () => {
-      await runScript('scripts/prod-stage5-visuals.mjs');
-      await runScript('scripts/prod-stage6-download.mjs');
-      await runScript('scripts/prod-stage6b-normalize.mjs');
+      await runScript('scripts/prod-stage5-visuals.mjs', workRoot);
+      await runScript('scripts/prod-stage6-download.mjs', workRoot);
+      await runScript('scripts/prod-stage6b-normalize.mjs', workRoot);
     });
     await stage('timeline_planning', async () => { /* timeline built inside render/prep scripts */ });
-    await stage('editing', async () => { await runScript('scripts/prod-stage7-render.mjs'); });
+    await stage('editing', async () => { await runScript('scripts/prod-stage7-render.mjs', workRoot); });
     await stage('rendering', async () => {
-      await runScript('scripts/prod-stage7b-audio.mjs');
-      await runScript('scripts/prod-stage7c-rev1.mjs');
+      await runScript('scripts/prod-stage7b-audio.mjs', workRoot);
+      await runScript('scripts/prod-stage7c-rev1.mjs', workRoot);
     });
 
     // ---- QA gate against the ACTUAL MP4 (real Video QA, never faked). ----
@@ -112,7 +113,7 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
     let revisionCount = 0;
     await stage('quality_review', async () => {
       for (let rev = 0; rev <= MAX_REVISIONS; rev++) {
-        await runScript('scripts/prod-stage8-qa.mjs');
+        await runScript('scripts/prod-stage8-qa.mjs', workRoot);
 
         // Creative-alignment vision QA (NARRATION ↔ IMAGERY) — the layer the
         // deterministic QA cannot see. Gated behind CINEFLOW_VISION_QA=1.
@@ -121,7 +122,7 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
             '--video', finalMp4,
             '--narration', join(workRoot, 'vision-scenes.json'),
             '--out', join(workRoot, 'vision-qa-report.json'),
-          ]);
+          ], workRoot);
         }
 
         if (qaGatePasses(workRoot)) break;
@@ -133,8 +134,8 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
         revisionCount++;
         await repositories.events.record({ organizationId, productionId, event: 'quality.revision', stage: 'quality_review', payload: { revision: revisionCount, rejected } });
         writeFileSync(join(workRoot, 'rejected-scenes.json'), JSON.stringify(rejected, null, 2));
-        await runNodeScript('scripts/prod-stage6c-revise.mjs', ['--rejected', join(workRoot, 'rejected-scenes.json')]);
-        await runScript('scripts/prod-stage7c-rev1.mjs'); // re-render; cache reuses kept scenes
+        await runNodeScript('scripts/prod-stage6c-revise.mjs', ['--rejected', join(workRoot, 'rejected-scenes.json')], workRoot);
+        await runScript('scripts/prod-stage7c-rev1.mjs', workRoot); // re-render; cache reuses kept scenes
       }
     });
     if (revisionCount > 0) {
@@ -248,7 +249,7 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
   }
 }
 
-function runScript(rel) {
+function runScript(rel, workRoot) {
   return new Promise((resolve, reject) => {
     const child = spawn('node', [join(CINEFLOW_ROOT, rel)], {
       cwd: CINEFLOW_ROOT,
@@ -257,18 +258,20 @@ function runScript(rel) {
       env: { ...process.env, CINEFLOW_WORK_DIR: workRoot },
       stdio: ['ignore', 'inherit', 'inherit'],
     });
+    child.on('error', reject);
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${rel} exited ${code}`))));
   });
 }
 
 /** Like runScript but forwards extra CLI args to the spawned node process. */
-function runNodeScript(rel, args = []) {
+function runNodeScript(rel, args = [], workRoot) {
   return new Promise((resolve, reject) => {
     const child = spawn('node', [join(CINEFLOW_ROOT, rel), ...args], {
       cwd: CINEFLOW_ROOT,
       env: { ...process.env, CINEFLOW_WORK_DIR: workRoot },
       stdio: ['ignore', 'inherit', 'inherit'],
     });
+    child.on('error', reject);
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${rel} exited ${code}`))));
   });
 }

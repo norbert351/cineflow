@@ -8,8 +8,12 @@
  *   node scripts/phase17-http.mjs
  */
 import { spawn } from 'node:child_process';
-import { Database, PostgresRepositories, ArtifactStore, PostgresAgentKeyStore, generateAgentKey, generateSigningSecret } from '/home/ubuntu/cineflow/packages/platform/dist/index.js';
-import { LocalStorageDriver } from '/home/ubuntu/cineflow/packages/storage/dist/index.js';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Database, PostgresRepositories, ArtifactStore, PostgresAgentKeyStore, generateAgentKey, generateSigningSecret } from '../packages/platform/dist/index.js';
+import { LocalStorageDriver } from '../packages/storage/dist/index.js';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const PORT = Number(process.env.SMOKE_PORT ?? 8091);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -40,8 +44,8 @@ await agentKeys.create({ schemaVersion: '1.0.0', keyId: `http-keyA-${stamp}`, or
 await agentKeys.create({ schemaVersion: '1.0.0', keyId: `http-keyB-${stamp}`, organizationId: orgB, label: 'B', keyHash: kB.keyHash, scopes: ['production:create', 'production:read', 'artifact:read'], status: 'ACTIVE', createdAt: iso });
 
 // Start the server with the noop engine.
-const server = spawn('node', ['/home/ubuntu/cineflow/apps/api/server.mjs'], {
-  cwd: '/home/ubuntu/cineflow',
+const server = spawn('node', [join(ROOT, 'apps/api/server.mjs')], {
+  cwd: ROOT,
   env: {
     ...process.env,
     CINEFLOW_ENGINE: 'noop',

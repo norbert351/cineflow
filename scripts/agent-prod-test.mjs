@@ -12,7 +12,11 @@
  *   node scripts/agent-prod-test.mjs
  */
 import { spawn } from 'node:child_process';
-import { Database, PostgresRepositories, PostgresAgentKeyStore, generateAgentKey } from '/home/ubuntu/cineflow/packages/platform/dist/index.js';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Database, PostgresRepositories, PostgresAgentKeyStore, generateAgentKey } from '../packages/platform/dist/index.js';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const PORT = Number(process.env.PROD_PORT ?? 8095);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -55,8 +59,8 @@ await agentKeys.create({ schemaVersion: '1.0.0', keyId: `deep-key-${stamp}`, org
 const AUTH = { 'content-type': 'application/json', authorization: `Bearer ${ak.rawKey}` };
 
 // Boot the REAL server (real engine, no noop).
-const server = spawn('node', ['/home/ubuntu/cineflow/apps/api/server.mjs'], {
-  cwd: '/home/ubuntu/cineflow',
+const server = spawn('node', [join(ROOT, 'apps/api/server.mjs')], {
+  cwd: ROOT,
   env: { ...process.env, CINEFLOW_PORT: String(PORT), CINEFLOW_PG_HOST: '127.0.0.1', CINEFLOW_PG_PORT: '5434', CINEFLOW_PG_DATABASE: 'cineflow', CINEFLOW_PG_USER: 'cineflow_app', CINEFLOW_PG_PASSWORD: 'cineflow_app_2026', CINEFLOW_PG_SSL: '' },
 });
 let up = false;

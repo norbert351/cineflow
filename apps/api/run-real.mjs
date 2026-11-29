@@ -12,11 +12,12 @@
  *   node apps/api/run-real.mjs
  */
 import { mkdirSync } from 'node:fs';
-import { LocalStorageDriver } from '/home/ubuntu/cineflow/packages/storage/dist/index.js';
-import { ControlPlane, InMemoryStatusStream, TokenBucketRateLimiter } from '/home/ubuntu/cineflow/packages/control-plane/dist/index.js';
-import { AgentApi } from '/home/ubuntu/cineflow/packages/agent-api/dist/index.js';
-import { Database, PostgresRepositories, ArtifactStore, ProductionService, PostgresAgentKeyStore, generateAgentKey, generateSigningSecret } from '/home/ubuntu/cineflow/packages/platform/dist/index.js';
-import { runCineFlowPipeline } from '/home/ubuntu/cineflow/apps/workers/engine.mjs';
+import { LocalStorageDriver } from '../../packages/storage/dist/index.js';
+import { PermissionModel } from '../../packages/organizations/dist/index.js';
+import { ControlPlane, InMemoryStatusStream, TokenBucketRateLimiter } from '../../packages/control-plane/dist/index.js';
+import { AgentApi } from '../../packages/agent-api/dist/index.js';
+import { Database, PostgresRepositories, ArtifactStore, ProductionService, PostgresAgentKeyStore, generateAgentKey, generateSigningSecret } from '../../packages/platform/dist/index.js';
+import { runCineFlowPipeline } from '../workers/engine.mjs';
 
 mkdirSync('/tmp/cineflow-artifacts', { recursive: true });
 
@@ -27,7 +28,7 @@ const storage = new LocalStorageDriver('/tmp/cineflow-artifacts');
 const signSecret = generateSigningSecret();
 const artifacts = new ArtifactStore(db, storage, { bucket: 'private', signingSecret: signSecret, baseUrl: 'http://127.0.0.1:8080' });
 
-const permission = { can: () => true };
+const permission = new PermissionModel();
 const controlPlane = new ControlPlane({
   users: repo.users, sessions: repo.sessions, organizations: repo.organizations,
   memberships: repo.memberships, channels: repo.channels, projects: repo.projects,

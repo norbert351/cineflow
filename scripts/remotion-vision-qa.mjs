@@ -16,7 +16,7 @@
  * actually match the words. It slots beside scripts/prod-stage8-qa.mjs.
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 function arg(name, def) {
@@ -39,7 +39,7 @@ if (!existsSync(videoPath)) { console.error('video not found:', videoPath); proc
 // ---- env (process.env wins; .env fallback) ----
 const env = {};
 try {
-  for (const line of readFileSync('/home/ubuntu/cineflow/.env', 'utf8').split('\n')) {
+  for (const line of readFileSync(new URL('../.env', import.meta.url), 'utf8').split('\n')) {
     const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
     if (m) env[m[1]] = m[2];
   }
@@ -54,7 +54,7 @@ if (!apiKey) { console.error('OPENAI_API_KEY not configured'); process.exit(1); 
 const scenes = JSON.parse(readFileSync(narrationPath, 'utf8'));
 if (!Array.isArray(scenes) || scenes.length === 0) { console.error('narration file must be an array of {startMs,endMs,text}'); process.exit(1); }
 
-const SAMPLES_DIR = '/tmp/cfvision';
+const SAMPLES_DIR = join(dirname(outPath), 'vision-frames');
 mkdirSync(SAMPLES_DIR, { recursive: true });
 
 function extractFrame(scene, index) {

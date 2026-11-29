@@ -95,7 +95,7 @@ function runFromRow(row: RunRow): ProductionRun {
     projectId: row.project_id ?? '',
     topic: row.topic,
     workflow: row.workflow,
-    status: row.status as ProductionRun['status'],
+    status: (row.status === 'WAITING_APPROVAL' ? 'AWAITING_APPROVAL' : row.status) as ProductionRun['status'],
     currentStage: row.current_stage ?? 'draft',
     createdAt: row.requested_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
@@ -378,12 +378,13 @@ export class PostgresRepositories {
     },
     awaitApproval: async (organizationId: string, productionId: string, stage: string): Promise<ProductionRun> => {
       await this.db.tx(this.ctx(organizationId), (q) =>
-        q`UPDATE productions SET status = 'AWAITING_APPROVAL', current_stage = ${stage}, updated_at = now() WHERE organization_id = ${organizationId} AND production_id = ${productionId}`);
+        q`UPDATE productions SET status = 'WAITING_APPROVAL', current_stage = ${stage}, updated_at = now() WHERE organization_id = ${organizationId} AND production_id = ${productionId}`);
       return await this.runs.get(organizationId, productionId);
     },
-    decideApproval: async (organizationId: string, productionId: string, decision: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED', nextStatus: string): Promise<ProductionRun> => {
+    decideApproval: async (organizationId: string, productionId: string, _decision: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED', nextStatus: string): Promise<ProductionRun> => {
+      const dbStatus = nextStatus === 'AWAITING_APPROVAL' ? 'WAITING_APPROVAL' : nextStatus;
       await this.db.tx(this.ctx(organizationId), (q) =>
-        q`UPDATE productions SET status = ${nextStatus}, updated_at = now() WHERE organization_id = ${organizationId} AND production_id = ${productionId}`);
+        q`UPDATE productions SET status = ${dbStatus}, updated_at = now() WHERE organization_id = ${organizationId} AND production_id = ${productionId}`);
       return await this.runs.get(organizationId, productionId);
     },
     /** Advance the production's current stage (keeps status RUNNING). */
@@ -419,13 +420,42 @@ export class PostgresRepositories {
         q`
           INSERT INTO production_events (organization_id, production_id, event, payload)
           VALUES (${approval.organizationId}, ${approval.productionId}, 'approval.created',
-                  ${JSON.stringify({ approvalId: approval.approvalId, action: approval.action, status: approval.status })})`);
+                  ${JSON.stringify(approval)})`);
       return approval;
     },
     listPending: async (organizationId: string): Promise<SaasApproval[]> => {
-      return await this.db.tx(this.ctx(organizationId), async () => {
-        // Approvals are event-derived; pending ones come from productions in AWAITING_APPROVAL.
-        return [];
+      return await this.db.tx(this.ctx(organizationId), async (q) => {
+        const rows = await q<Array<{ event: string; payload: Record<string, unknown>; created_at: Date }>>`
+          SELECT event, payload, created_at
+          FROM production_events
+          WHERE organization_id = ${organizationId} AND event IN ('approval.created', 'approval.decided')
+          ORDER BY created_at ASC`;
+        const pending = new Map<string, SaasApproval>();
+        for (const r of rows) {
+          const p = r.payload ?? {};
+          const approvalId = typeof p.approvalId === 'string' ? p.approvalId : '';
+          if (!approvalId) continue;
+          if (r.event === 'approval.created') {
+            pending.set(approvalId, {
+              schemaVersion: '1.0.0',
+              approvalId,
+              organizationId,
+              productionId: typeof p.productionId === 'string' ? p.productionId : '',
+              channelId: typeof p.channelId === 'string' ? p.channelId : '',
+              action: (typeof p.action === 'string' ? p.action : 'PRODUCTION_CONTINUE') as SaasApproval['action'],
+              reason: typeof p.reason === 'string' ? p.reason : undefined,
+              qualityScore: typeof p.qualityScore === 'number' ? p.qualityScore : undefined,
+              issues: Array.isArray(p.issues) ? (p.issues as string[]) : [],
+              revisionHistory: Array.isArray(p.revisionHistory) ? (p.revisionHistory as string[]) : [],
+              status: 'PENDING',
+              requestedBy: typeof p.requestedBy === 'string' ? p.requestedBy : 'system',
+              createdAt: typeof p.createdAt === 'string' ? p.createdAt : r.created_at.toISOString(),
+            });
+          } else if (r.event === 'approval.decided') {
+            pending.delete(approvalId);
+          }
+        }
+        return [...pending.values()];
       });
     },
     decide: async (organizationId: string, approvalId: string, decision: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED', decidedBy: string, decisionReason: string | undefined, previousStatus: string, newStatus: string): Promise<SaasApproval> => {
@@ -476,13 +506,40 @@ export class PostgresRepositories {
         q`
           INSERT INTO production_events (organization_id, production_id, event, payload)
           VALUES (${input.organizationId}, 'credential', 'credential.registered',
-                  ${JSON.stringify({ credentialRef: input.credentialRef, provider: input.provider, label: input.label })})
+                  ${JSON.stringify(credential)})
         `);
       return credential;
     },
     list: async (organizationId: string): Promise<SaasCredential[]> => {
-      // Credentials are references only; secret material lives in the credentials package.
-      return await this.db.tx(this.ctx(organizationId), async () => []);
+      return await this.db.tx(this.ctx(organizationId), async (q) => {
+        const rows = await q<Array<{ event: string; payload: Record<string, unknown>; created_at: Date }>>`
+          SELECT event, payload, created_at
+          FROM production_events
+          WHERE organization_id = ${organizationId} AND production_id = 'credential' AND event IN ('credential.registered', 'credential.removed')
+          ORDER BY created_at ASC`;
+        const active = new Map<string, SaasCredential>();
+        for (const r of rows) {
+          const p = r.payload ?? {};
+          const ref = typeof p.credentialRef === 'string' ? p.credentialRef : '';
+          if (!ref) continue;
+          if (r.event === 'credential.registered') {
+            active.set(ref, {
+              schemaVersion: '1.0.0',
+              credentialRef: ref,
+              organizationId,
+              provider: (typeof p.provider === 'string' ? p.provider : 'custom') as SaasCredential['provider'],
+              label: typeof p.label === 'string' ? p.label : ref,
+              source: (typeof p.source === 'string' ? p.source : 'encrypted') as SaasCredential['source'],
+              status: 'CONFIGURED',
+              createdAt: typeof p.createdAt === 'string' ? p.createdAt : r.created_at.toISOString(),
+              createdBy: typeof p.createdBy === 'string' ? p.createdBy : 'system',
+            });
+          } else if (r.event === 'credential.removed') {
+            active.delete(ref);
+          }
+        }
+        return [...active.values()];
+      });
     },
     remove: async (organizationId: string, credentialRef: string): Promise<void> => {
       await this.db.tx(this.ctx(organizationId), (q) =>
@@ -493,7 +550,8 @@ export class PostgresRepositories {
         `);
     },
     status: async (organizationId: string, credentialRef: string): Promise<SaasCredential | undefined> => {
-      return await this.db.tx(this.ctx(organizationId), async () => undefined);
+      const all = await this.credentials.list(organizationId);
+      return all.find((c) => c.credentialRef === credentialRef);
     },
   };
 

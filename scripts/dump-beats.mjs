@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { buildTimelinePlan } from '/home/ubuntu/cineflow/packages/timeline/dist/index.js';
-import { buildEditPlan } from '/home/ubuntu/cineflow/packages/editing/dist/index.js';
+import { buildTimelinePlan } from '../packages/timeline/dist/index.js';
+import { buildEditPlan } from '../packages/editing/dist/index.js';
 
 const script = JSON.parse(readFileSync('/tmp/cineflow-script.json', 'utf8'));
 const { selected } = JSON.parse(readFileSync('/tmp/cineflow-visual.json', 'utf8'));

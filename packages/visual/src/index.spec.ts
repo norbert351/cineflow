@@ -16,7 +16,7 @@ import {
 import { coverageFor, graphicsForScene, planVisualDirection, queriesForScene, reasonScene, styleForChannel } from './index.js';
 
 function makeChannel() {
-  const raw = readFileSync('../../configs/channels/documentary-deep-currents.json', 'utf8');
+  const raw = readFileSync(new URL('../../../configs/channels/documentary-deep-currents.json', import.meta.url), 'utf8');
   return channelConfigSchema.parse(JSON.parse(raw));
 }
 

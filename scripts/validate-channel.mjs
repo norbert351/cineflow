@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 // try to load from workspace dist
-import('/home/ubuntu/cineflow/packages/shared/dist/index.js').then((m) => {
+import('../packages/shared/dist/index.js').then((m) => {
   const raw = JSON.parse(readFileSync('configs/channels/documentary-deep-currents.json', 'utf8'));
   const parsed = m.channelConfigSchema.safeParse(raw);
   if (!parsed.success) {
