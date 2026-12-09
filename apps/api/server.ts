@@ -180,6 +180,20 @@ const studioBackend = {
         request: input.request as { prompt: string; aspectRatio?: 'landscape' | 'portrait' | 'square'; resolution?: string; negativePrompt?: string; referenceImageUrls?: string[] },
         maxCostUsd: Number(input.maxCostUsd ?? 0.1),
       });
+      if (!result.replayed) {
+        await repo.usage.record({
+          schemaVersion: '1.0.0',
+          eventId: 'usage_' + result.job.jobId,
+          organizationId,
+          provider: 'higgsfield',
+          operation: 'AI_GENERATION',
+          units: 1,
+          costKind: 'ESTIMATED',
+          estimatedCostUsd: result.job.estimatedCostUsd,
+          timestamp: new Date().toISOString(),
+          metadata: { jobId: result.job.jobId, model: result.job.model, mode: 'image' },
+        });
+      }
       return { job: result.job, replayed: result.replayed };
     }
     const cancelImage = action.match(/^images\/([^/]+)\/cancel$/);
