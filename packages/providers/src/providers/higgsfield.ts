@@ -134,39 +134,38 @@ export class HiggsfieldProvider extends ProviderBase implements ImageGenProvider
   }
 
   async generate(request: ImageGenRequest): Promise<MediaItem> {
-      const hasReferences = Boolean(request.referenceImageUrls?.length);
-      const model = hasReferences ? this.imageEditModel : this.imageModel;
-      const input: JsonRecord = {
-        prompt: request.prompt,
-        resolution: request.resolution ?? this.imageResolution,
-        aspect_ratio: ratio(request.aspectRatio),
-      };
-      if (hasReferences) input.image_urls = request.referenceImageUrls;
-      const submitted = await this.run((signal) => this.submitModel(model, input, signal));
-      let body = submitted;
-      if (!body.images?.[0]?.url) {
-        if (!body.status_url) throw failureFromHttpStatus(this.id, 502, 'Higgsfield image response missing status_url');
-        body = await this.waitForImage(body.status_url);
-      }
-      const image = body.images?.[0];
-      if (!image?.url) throw failureFromHttpStatus(this.id, 502, 'Higgsfield image job completed without an image URL');
-      return {
-        provider: this.id,
-        providerItemId: String(submitted.request_id ?? submitted.id ?? image.url),
-        kind: 'image',
-        url: image.url,
-        downloadUrl: image.url,
-        license: 'standard',
-        width: image.width,
-        height: image.height,
-        mimeType: image.content_type ?? 'image/png',
-        tags: request.prompt.split(/\s+/).filter(Boolean).slice(0, 8),
-        score: 7,
-      };
-    });
+    const hasReferences = Boolean(request.referenceImageUrls?.length);
+    const model = hasReferences ? this.imageEditModel : this.imageModel;
+    const input: JsonRecord = {
+      prompt: request.prompt,
+      resolution: request.resolution ?? this.imageResolution,
+      aspect_ratio: ratio(request.aspectRatio),
+    };
+    if (hasReferences) input.image_urls = request.referenceImageUrls;
+    const submitted = await this.run((signal) => this.submitModel(model, input, signal));
+    let body = submitted;
+    if (!body.images?.[0]?.url) {
+      if (!body.status_url) throw failureFromHttpStatus(this.id, 502, 'Higgsfield image response missing status_url');
+      body = await this.waitForImage(body.status_url);
+    }
+    const image = body.images?.[0];
+    if (!image?.url) throw failureFromHttpStatus(this.id, 502, 'Higgsfield image job completed without an image URL');
+    return {
+      provider: this.id,
+      providerItemId: String(submitted.request_id ?? submitted.id ?? image.url),
+      kind: 'image',
+      url: image.url,
+      downloadUrl: image.url,
+      license: 'standard',
+      width: image.width,
+      height: image.height,
+      mimeType: image.content_type ?? 'image/png',
+      tags: request.prompt.split(/\\s+/).filter(Boolean).slice(0, 8),
+      score: 7,
+    };
   }
 
-  private async waitForImage(statusUrl: string, signal: AbortSignal): Promise<HiggsfieldSubmission> {
+  private async waitForImage(statusUrl: string): Promise<HiggsfieldSubmission> {
     for (let attempt = 0; attempt < this.maxPollAttempts; attempt += 1) {
       const response = await this.run((signal) => this.fetchImpl(statusUrl, { headers: this.headers(), signal }));
       const raw = await response.text();
