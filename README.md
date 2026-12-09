@@ -55,3 +55,17 @@ These documents extend the original architecture. The existing docs/10-developme
 
 Use the current package scripts and environment setup documented in .env.example and the relevant package documentation. The roadmap's phase gates must be satisfied before advancing implementation.
 
+
+## Creative Studio development
+
+The first Creative Studio interface is served by the TypeScript web/API composition:
+
+```bash
+pnpm install
+pnpm build
+pnpm studio:dev
+```
+
+Open `http://localhost:8080`. Configure `HIGGSFIELD_API_KEY` in the server environment to enable Seedream image generation. Keep the key server-side.
+
+The current Studio image-job, character, environment, storyboard and timeline draft stores are in-memory development adapters. They reset when the API process restarts. PostgreSQL persistence and production worker activation are deliberately deferred until VPS integration. The existing production renderer remains the canonical render path.
