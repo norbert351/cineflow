@@ -86,10 +86,7 @@ export class InMemoryProfileStore implements ProfileStore {
 export class ContinuityProfileService {
   constructor(private readonly store: ProfileStore) {}
 
-  private async create(kind: ProfileKind, input: {
-    organizationId: string; projectId: string; name: string; description?: string;
-    canonicalTraits?: ContinuityProfile['canonicalTraits']; referenceAssetIds?: string[];
-  }) {
+  private async create(kind: ProfileKind, input: CreateProfileInput) {
     if (!input.name.trim()) throw new Error('profile name is required');
     const now = new Date().toISOString();
     return this.store.create({
