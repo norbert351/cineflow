@@ -47,7 +47,7 @@ const VIDEO_MODELS = {
     image: 'alibaba/wan-3.0/image-to-video',
     reference: 'alibaba/wan-3.0/reference-to-video',
     rateUsdPerSecond: { '480P': 0.038, '768P': 0.038 },
-    minSeconds: 4,
+    minSeconds: 2,
     maxSeconds: 30,
   },
 } as const;
@@ -192,7 +192,8 @@ export class HiggsfieldProvider extends ProviderBase implements ImageGenProvider
     const model = request.model ?? this.videoModel;
     const known = Object.values(VIDEO_MODELS).find((entry) =>
       [entry.text, entry.image, entry.reference].includes(model as never),
-    ) ?? VIDEO_MODELS.minimaxH3Lite;
+    );
+    if (!known) throw new Error(`unsupported Higgsfield video model endpoint: ${model}`);
     if (request.durationSeconds < known.minSeconds || request.durationSeconds > known.maxSeconds) {
       throw new Error(`durationSeconds must be between ${known.minSeconds} and ${known.maxSeconds} for ${model}`);
     }
@@ -207,7 +208,9 @@ export class HiggsfieldProvider extends ProviderBase implements ImageGenProvider
     const input: JsonRecord = {
       prompt: request.prompt,
       duration: request.durationSeconds,
-      resolution: request.resolution ?? this.videoResolution,
+      resolution: model.startsWith('alibaba/wan-3.0/')
+        ? (request.resolution ?? this.videoResolution).toLowerCase()
+        : request.resolution ?? this.videoResolution,
       aspect_ratio: ratio(request.aspectRatio),
     };
     if (request.referenceImageUrls?.length) {
@@ -230,7 +233,7 @@ export class HiggsfieldProvider extends ProviderBase implements ImageGenProvider
       width: video?.width,
       height: video?.height,
       mimeType: video?.content_type ?? 'video/mp4',
-      estimatedCostUsd: request.durationSeconds * (known.rateUsdPerSecond[(request.resolution ?? this.videoResolution) as '480P' | '768P'] ?? 0.04),
+      estimatedCostUsd: request.durationSeconds * (known.rateUsdPerSecond[(request.resolution ?? this.videoResolution).toUpperCase() as '480P' | '768P'] ?? 0.04),
     };
   }
 
