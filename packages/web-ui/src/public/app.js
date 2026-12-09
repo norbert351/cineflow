@@ -92,8 +92,15 @@ function renderProfiles(kind) {
   $(count).textContent = list.length + ' PROFILES';
   $(target).classList.toggle('empty-state', list.length === 0);
   $(target).innerHTML = list.length ? list.map(item => '<article class="profile-card"><div class="profile-top"><strong>' + escapeHtml(item.name) + '</strong><span class="tag">V' + item.version + '</span></div><p>' + escapeHtml(item.description || 'No description') + '</p><div class="trait-list">' + Object.entries(item.canonicalTraits || {}).map(([k,v]) => '<span><b>' + escapeHtml(k) + '</b> ' + escapeHtml(v) + '</span>').join('') + '</div><small>' + (item.referenceAssetIds.length ? item.referenceAssetIds.length + ' reference assets' : 'No reference assets') + '</small><button class="text-button archive-profile" data-id="' + item.id + '" data-kind="' + kind + '">Archive</button></article>').join('') : (kind === 'character' ? 'No characters added yet.' : 'No environments added yet.');
-  document.querySelectorAll('.archive-profile').forEach(btn => btn.addEventListener('click', () => {
-    const arr = btn.dataset.kind === 'character' ? characters : environments;
+  document.querySelectorAll('.archive-profile').forEach(btn => btn.addEventListener('click', async () => {
+    const profileKind = btn.dataset.kind;
+    try {
+      await ensureLogin();
+      await api('/api/studio/' + (profileKind === 'character' ? 'characters' : 'environments') + '/archive', {
+        method: 'POST', body: JSON.stringify({ id: btn.dataset.id }),
+      });
+    } catch(error) { toast('Archive was kept in this browser only. ' + error.message, true); }
+    const arr = profileKind === 'character' ? characters : environments;
     const i = arr.findIndex(x => x.id === btn.dataset.id); if (i >= 0) arr.splice(i, 1);
     persist(); renderProfiles(kind); renderSceneSelectors(); updateOverview();
   }));
