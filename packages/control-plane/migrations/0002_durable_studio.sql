@@ -2,6 +2,7 @@
 -- PostgreSQL 15+. Apply after the initial SaaS schema. All tenant-owned
 -- records include organization_id and use composite foreign keys where possible.
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE SCHEMA IF NOT EXISTS saas;
 
 CREATE TABLE IF NOT EXISTS saas.generation_jobs (
   job_id text PRIMARY KEY,
