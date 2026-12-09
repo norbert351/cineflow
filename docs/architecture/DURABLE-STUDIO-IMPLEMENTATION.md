@@ -1,6 +1,6 @@
 # Durable Production and Creative Studio Implementation
 
-Status: schema foundation added. Application repositories, worker wiring, API routes, MCP transport and UI integration remain to be implemented and verified.
+Status: image-generation application service, in-memory worker, continuity profile service, authenticated Studio API port, and first Studio interface are implemented on the feature branch. PostgreSQL repositories and production queue integration are deferred for VPS deployment. MCP transport, durable asset ingestion, canonical timeline integration, and runtime verification remain outstanding.
 
 ## Non-negotiable architecture
 
@@ -15,7 +15,7 @@ Status: schema foundation added. Application repositories, worker wiring, API ro
 - Provider job IDs, status URLs and cancel URLs are stored server-side. Polling and recovery happen in workers, never by holding an HTTP request open.
 - Publishing remains approval-gated unless an organization explicitly configures an unattended publishing policy.
 
-## Database schema
+## Current local implementation\n\n- `@cineflow/media-generation` now exposes image job contracts, an idempotent in-memory store, cost-policy port, background worker and tenant-scoped service. It supports queued/running/succeeded/failed/cancelled states. The in-memory store is a development adapter only and resets on restart.\n- The API composition wires Higgsfield Seedream image generation when `HIGGSFIELD_API_KEY` is configured server-side. The API checks the organization's existing AI-call quota and records estimated usage separately from actual cost.\n- `@cineflow/continuity` now exposes versioned character and environment profiles, project scoping, reference asset IDs, optimistic updates and archive behavior. Its current store is in-memory.\n- The Studio UI has image generation, profile libraries, storyboard editing, timeline ordering, job status and a generated-image asset view. Storyboard/timeline API drafts are in-memory, with browser local drafts as a fallback.\n- Image job cancellation prevents late worker results from overwriting a cancelled job. The current provider generate method does not expose a provider-side abort signal, so a generation already accepted by the provider may still incur cost.\n\n## Database schema
 
 Migration 0002 adds:
 - generation_jobs, including normalized status, provider job reference, inputs, outputs, retry counters, error state and estimated/actual/reserved cost.
