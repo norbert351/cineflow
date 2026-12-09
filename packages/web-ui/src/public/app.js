@@ -191,6 +191,28 @@ function renderTimeline() {
   persist();
 }
 function formatTime(seconds) { return String(Math.floor(seconds/60)).padStart(2,'0') + ':' + String(Math.floor(seconds%60)).padStart(2,'0'); }
+function renderAssets() {
+  const ready = jobs.filter(job => job.url);
+  $('asset-list').classList.toggle('empty-state', ready.length === 0);
+  $('asset-list').innerHTML = ready.length
+    ? '<div class="asset-grid">' + ready.map(job => '<article class="asset-card"><img src="' + escapeHtml(job.url) + '" alt="Generated image"><div><strong>' + escapeHtml(job.model || 'Generated image') + '</strong><small>' + escapeHtml(job.prompt || '') + '</small></div></article>').join('') + '</div>'
+    : 'Generated images will appear here when their requests complete.';
+}
+async function loadJobs() {
+  try {
+    await ensureLogin();
+    const data = await api('/api/studio/images?projectId=' + encodeURIComponent(currentProjectId));
+    jobs = (data.jobs || []).map(job => ({
+      jobId: job.jobId,
+      status: job.status?.startsWith('q') ? 'pending' : job.status,
+      model: job.model,
+      prompt: job.request?.prompt || '',
+      createdAt: job.createdAt,
+      url: job.output?.url,
+    }));
+    persist(); updateOverview(); renderJobs(); renderAssets();
+  } catch(error) { /* local drafts remain available */ }
+}
 function renderJobs() {
   $('all-jobs').classList.toggle('empty-state', jobs.length === 0);
   $('all-jobs').innerHTML = jobs.length ? jobs.map(jobRow).join('') : 'No generation jobs yet.';
@@ -217,7 +239,7 @@ async function createImage(event) {
     })});
     const job = result.job || result;
     jobs.unshift({ jobId: job.jobId, status: job.status?.startsWith('q') ? 'pending' : (job.status || 'pending'), model: job.model || 'Seedream 5.0 Pro', prompt, createdAt: new Date().toISOString() });
-    persist(); updateOverview(); renderJobs(); $('image-message').textContent = 'Image job queued. You can leave this page while it runs.';
+    persist(); updateOverview(); renderJobs(); $('image-message').textContent = 'Image request submitted. You can leave this page while it runs.';
     pollImageJob(job.jobId);
   } catch(error) {
     $('image-message').textContent = error.message;
