@@ -82,8 +82,9 @@ export class InMemoryImageGenerationStore implements ImageGenerationStore {
     return true;
   }
 
-  async complete(organizationId: string, jobId: string, output: NonNullable<ImageGenerationJob['output']>, actualCostUsd: number) {
+  async complete(organizationId: string, jobId: string, output: NonNullable<ImageGenerationJob['output']>, actualCostUsd?: number) {
     const job = await this.require(organizationId, jobId);
+    if (job.status !== 'running') return job;
     const updated = { ...job, status: 'succeeded' as const, output, ...(actualCostUsd !== undefined ? { actualCostUsd } : {}), completedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
     this.jobs.set(jobId, updated);
     return structuredClone(updated);
@@ -91,6 +92,7 @@ export class InMemoryImageGenerationStore implements ImageGenerationStore {
 
   async fail(organizationId: string, jobId: string, error: NonNullable<ImageGenerationJob['error']>) {
     const job = await this.require(organizationId, jobId);
+    if (job.status !== 'running') return job;
     const updated = { ...job, status: 'failed' as const, error, completedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
     this.jobs.set(jobId, updated);
     return structuredClone(updated);
