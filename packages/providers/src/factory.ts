@@ -4,6 +4,7 @@ import { ProviderRegistry } from './registry.js';
 import { ClaudeProvider } from './providers/claude.js';
 import { ElevenLabsProvider } from './providers/elevenlabs.js';
 import { FalProvider } from './providers/fal.js';
+import { HiggsfieldProvider } from './providers/higgsfield.js';
 import { FfmpegProvider } from './providers/ffmpeg.js';
 import { FirecrawlProvider } from './providers/firecrawl.js';
 import { GoogleTtsProvider } from './providers/google-tts.js';
