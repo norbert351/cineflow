@@ -1,111 +1,113 @@
 # CINEFLOW Model Strategy
 
-Status: Initial candidate policy, subject to benchmark  
-Pricing source checked: Higgsfield API catalogue and pricing pages on 2026-12-09  
-Product requirement: balanced quality and cost
+Status: Initial integration baseline, benchmark and account access still pending  
+Provider: Higgsfield unified generative media API  
+Documentation reviewed: 2026-12-09
 
-## 1. Principle
+## 1. API architecture
 
-CINEFLOW will start with a small, affordable model set. Do not integrate every model in a catalogue. Select models by capability and measured output quality, not brand popularity.
+Higgsfield exposes multiple image and video models through one authenticated server-side REST API. CINEFLOW sends requests to `https://api.higgsfield.ai/<model-id>`, stores the returned request/job identifiers, polls status URLs and retrieves the completed media. The API key is a server secret and must never be sent to browser code, MCP clients or external agents.
 
-Model routing is a CINEFLOW service. Scene planning and external agents request capabilities and constraints, not vendor-specific model IDs.
+The provider adapter is implemented at `packages/providers/src/providers/higgsfield.ts`. It is registered when `HIGGSFIELD_API_KEY` is configured. The environment template is in `.env.example`.
 
-## 2. Initial candidates
+Official quick start: https://open.higgsfield.ai/quick-start
+
+## 2. Initial integrated models
 
 ### Images
-- Evaluate Seedream through a provider endpoint that supports the required image generation and reference/edit features.
-- Evaluate Higgsfield Soul 2 as a low-cost image candidate if API access and commercial rights fit the product.
-- Keep the existing Fal image adapter as an adapter foundation, not as a commitment to Flux as the default.
-- Do not hardcode "Seedream 5.5". The official Higgsfield catalogue checked on 2026-12-09 listed Seedream 5.0 Pro, not Seedream 5.5. Verify exact model/version availability with the selected provider before implementation.
+
+| Model | Operation | Model ID | Published starting price |
+|---|---|---|---:|
+| Seedream 5.0 Pro | Text-to-image | `bytedance/seedream/v5.0/pro/text-to-image` | $0.054/image at 1K |
+| Seedream 5.0 Pro | Image edit | `bytedance/seedream/v5.0/pro/edit` | $0.054/image at 1K |
+| Seedream 5.0 Pro | 2K image | Same endpoints, resolution 2k | $0.108/image |
+
+Official references:
+- https://open.higgsfield.ai/models/bytedance/seedream/v5.0/pro/text-to-image/api-reference
+- https://open.higgsfield.ai/models/bytedance/seedream/v5.0/pro/edit/api-reference
+
+Soul 2 is listed in the Higgsfield catalogue at a low starting price and has image-to-image reference conditioning. It is a candidate for a later adapter configuration. Do not assume it has the same request schema as Seedream.
 
 ### Video
-- MiniMax H3 Lite: low-cost draft/iteration candidate. Higgsfield's current API catalogue lists from $0.025/second.
-- Wan 3.0: low-cost production candidate, including text/image-to-video modes. Higgsfield's current catalogue lists from $0.038/second; exact rates depend on endpoint and settings.
-- Seedance 2.5: selective higher-quality escalation candidate. Higgsfield lists from $0.118/second.
-- Happy Wan: alternative to benchmark, listed from $0.050/second.
-- Do not integrate Grok by default. Keep provider abstraction capable of adding it later if benchmarks justify it.
 
-### Audio and rendering
-- Retain Voicebox as the low-cost voice default, subject to quality and availability tests.
-- Use FFmpeg through the existing authoritative rendering path.
-- Prefer still-image motion when it meets the scene requirement, rather than generating video for every scene.
+| Model | Operation | Model ID | Published starting price |
+|---|---|---|---:|
+| MiniMax H3 Lite | Text-to-video | `minimax/h3-lite/text-to-video` | $0.025/sec at 480P |
+| MiniMax H3 Lite | Image-to-video | `minimax/h3-lite/image-to-video` | $0.025/sec at 480P |
+| MiniMax H3 Lite | Reference-to-video | `minimax/h3-lite/reference-to-video` | $0.025/sec at 480P |
+| Wan 3.0 | Text-to-video | `alibaba/wan-3.0/text-to-video` | from $0.038/sec |
+| Wan 3.0 | Image-to-video | `alibaba/wan-3.0/image-to-video` | from $0.038/sec |
+| Wan 3.0 | Reference-to-video | `alibaba/wan-3.0/reference-to-video` | from $0.038/sec |
 
-## 3. Cost examples
+MiniMax H3 Lite supports 4-15 second output. Its documented reference-to-video endpoint supports image, video and audio references. Wan 3.0 supports 2-30 seconds and 480p, 720p or 1080p depending on the operation.
 
-At the listed starting prices, a five-second clip is approximately:
-- MiniMax H3 Lite: $0.125.
-- Wan 3.0: $0.19.
-- Happy Wan: $0.25.
-- Seedance 2.5: $0.59.
+Official references:
+- https://open.higgsfield.ai/models/minimax/h3-lite/text-to-video/api-reference
+- https://open.higgsfield.ai/models/minimax/h3-lite/image-to-video/api-reference
+- https://open.higgsfield.ai/models/minimax/h3-lite/reference-to-video/api-reference
+- https://open.higgsfield.ai/models/alibaba/wan-3.0/text-to-video/api-reference
+- https://open.higgsfield.ai/models/alibaba/wan-3.0/reference-to-video/api-reference
 
-These are arithmetic examples based on published starting rates, not guaranteed quotes. Resolution, frame rate, duration, mode, reference inputs, discounts, taxes and provider plan may change the actual charge. Store a dated pricing snapshot and reconcile actual usage.
+### Higher-quality escalation
 
-## 4. Initial routing policy
+Seedance 2.5 reference-to-video is a later benchmark candidate. It supports image, video and audio inputs and draft-to-final workflows. Draft and finalization are separately billed, so use it only when review quality justifies the added spend.
 
-1. Reuse approved project/channel assets.
-2. Use licensed stock when it satisfies the scene and authenticity requirement.
-3. Generate a still image when motion is unnecessary.
-4. Apply FFmpeg motion to suitable stills through the authoritative RenderPlan.
-5. Use MiniMax H3 Lite for inexpensive drafts and simple motion when its supported inputs match.
-6. Use Wan 3.0 for low-cost image-to-video production where reference support and quality pass.
-7. Escalate to Seedance 2.5 only for scenes with a documented quality or capability reason.
-8. If no provider satisfies required capabilities or budget, stop and request a choice rather than silently selecting an unsuitable model.
+Official reference: https://open.higgsfield.ai/models/bytedance/seedance-2.5/reference-to-video/api-reference
 
-The route must consider capability, reference-image support, resolution, duration, aspect ratio, audio needs, latency, provider health, price, licensing and quality score.
+## 3. Initial defaults
 
-## 5. Provider contracts required
+- Image draft: Seedream 5.0 Pro at 1K.
+- Image edit/reference: Seedream 5.0 Pro edit endpoint.
+- Video draft: MiniMax H3 Lite at 480P.
+- Video image/reference workflow: MiniMax H3 Lite endpoints, with Wan 3.0 available as an explicit model choice.
+- Higher-quality escalation: not automatic in the first release. User/project policy must authorize it.
 
-Image generation should support, where the provider offers them:
-- text prompt and negative prompt
-- aspect ratio/dimensions
-- reference images with role/weight
-- edit/inpainting operation
-- seed and reproducibility metadata
-- provider job ID and asynchronous status
+The default is a starting policy, not proof that the model is the best quality-per-dollar for our stories. Benchmark results may change it.
 
-Video generation should support, where the provider offers them:
-- text-to-video
-- image-to-video
-- reference-to-video
-- start/end frame references
-- duration, resolution, aspect ratio and frame rate
-- camera/motion prompt
-- generated audio option
-- submit, poll/webhook, retrieve and cancel
-- provider job ID, output URL and usage/cost metadata
+## 4. Cost examples
 
-Capabilities must be discoverable per model. Do not pretend every model supports every mode.
+- One Seedream 1K image: approximately $0.054.
+- One Seedream 2K image: approximately $0.108.
+- One 5-second MiniMax H3 Lite 480P clip: approximately $0.125.
+- One 5-second MiniMax H3 Lite 768P clip: approximately $0.20.
+- One 5-second Wan 3.0 clip at the published starting rate: approximately $0.19.
 
-## 6. Benchmark before production default
+These are published starting-price estimates, not account-specific quotes. Actual pricing depends on model, resolution, duration, operation and current provider terms. Store the price snapshot date and reconcile the provider's actual usage. Do not assume a failed request is always free unless the provider terms for that model say so.
 
-Use the same prompt, references, duration and output target across candidates. Test:
-- photorealism and texture
-- character identity preservation
-- wardrobe and prop continuity
-- motion naturalness and temporal stability
-- camera control and prompt adherence
-- artifacts, hands/faces and scene coherence
-- output resolution and duration
-- generation latency and failure rate
-- retries and actual cost per accepted clip
-- commercial-use and retention terms
+## 5. Provider contract and job lifecycle
 
-Benchmark at least:
-- one character close-up
-- one two-person dialogue/action scene
-- one environmental establishing shot
-- one movement-heavy scene
-- one image-to-video reference continuity scene
+CINEFLOW now has:
+- `ImageGenProvider` with optional reference URLs and resolution.
+- `VideoGenProvider` with submit, status retrieval and cancellation.
+- `VideoGenerationJob` as the normalized asynchronous job record.
+- A Higgsfield provider adapter for image generation and initial MiniMax/Wan video operations.
+- Provider registration through `HIGGSFIELD_API_KEY`.
 
-Score accepted outputs, not only successful API responses. Track cost per accepted clip, including failed generations and retries.
+The provider adapter is the integration boundary. The next application layer must persist job state, enforce idempotency and budgets, download and validate results, store artifacts and publish job events. Do not keep a long-running generation inside an HTTP request.
 
-## 7. Implementation guardrails
+## 6. Benchmark before production defaults
 
+Use matched prompts, references, duration and output targets. Test:
+- Photorealism and skin/fabric texture.
+- Character identity and wardrobe consistency.
+- Motion naturalness and temporal stability.
+- Camera and prompt adherence.
+- Scene coherence, artifacts and facial/hand quality.
+- Output resolution and actual duration.
+- Generation latency, timeout rate and retry rate.
+- Cost per accepted clip, including rejected outputs.
+- Commercial use, storage and retention terms.
+
+Benchmark one portrait, one two-person scene, one establishing shot, one motion-heavy shot and one recurring-character reference scene. A successful HTTP response is not an accepted creative result.
+
+## 7. Security and cost guardrails
+
+- Keep API keys server-side.
 - No paid API calls in unit tests.
-- Use mocked HTTP and deterministic fixtures.
-- Add a manually triggered, budget-capped benchmark command.
-- Store secrets only in server environment/secret storage.
-- Never expose provider credentials through MCP or browser code.
-- Keep model IDs and pricing configurable.
-- Do not enable premium fallback automatically if it can exceed the project budget.
-- Log estimated and actual cost separately.
+- Use mocked HTTP fixtures and deterministic tests.
+- Apply project and tenant spend caps before submitting a job.
+- Persist estimated and actual costs separately.
+- Require explicit permission for premium escalation.
+- Cache by normalized prompt, model, settings and reference hashes.
+- Keep model IDs and price tables configurable.
+- Do not expose provider job credentials or arbitrary provider URLs to clients.
