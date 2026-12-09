@@ -161,8 +161,9 @@ const imageGeneration = new ImageGenerationService(imageJobStore, imageQueue, {
     const resolution = request.resolution ?? '1k';
     return resolution === '2k' ? 0.108 : 0.054;
   },
-  authorize: async (_organizationId, estimate, max) => {
+  authorize: async (organizationId, estimate, max) => {
     if (estimate > max) throw new Error('image estimate exceeds request budget');
+    await repo.usage.enforce(organizationId, 'AI_CALLS', 1);
   },
 });
 const studioDocuments = new Map<string, { documentType: string; content: unknown; version: number; updatedAt: string }>();
