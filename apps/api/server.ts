@@ -139,9 +139,9 @@ const higgsfield = higgsfieldKey ? new HiggsfieldProvider({
 }) : undefined;
 let imageWorker: ImageGenerationWorker;
 const imageQueue = {
-  enqueue: async (jobId: string) => {
+  enqueue: async (jobId: string, organizationId: string) => {
     setTimeout(() => {
-      void imageWorker.process('default', jobId).catch((error) => console.error('image worker failed', error));
+      void imageWorker.process(organizationId, jobId).catch((error) => console.error('image worker failed', error));
     }, 0);
   },
 };
