@@ -15,6 +15,15 @@ export interface ContinuityProfile {
   archivedAt?: string;
 }
 
+export interface CreateProfileInput {
+  organizationId: string;
+  projectId: string;
+  name: string;
+  description?: string;
+  canonicalTraits?: ContinuityProfile['canonicalTraits'];
+  referenceAssetIds?: string[];
+}
+
 export interface ProfileStore {
   create(profile: ContinuityProfile): Promise<ContinuityProfile>;
   get(organizationId: string, id: string): Promise<ContinuityProfile | undefined>;
@@ -98,11 +107,11 @@ export class ContinuityProfileService {
     });
   }
 
-  createCharacter(input: Parameters<ContinuityProfileService['create']>[1]) {
+  createCharacter(input: CreateProfileInput) {
     return this.create('character', input);
   }
 
-  createEnvironment(input: Parameters<ContinuityProfileService['create']>[1]) {
+  createEnvironment(input: CreateProfileInput) {
     return this.create('environment', input);
   }
 
