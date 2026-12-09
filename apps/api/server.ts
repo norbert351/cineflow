@@ -182,6 +182,8 @@ const studioBackend = {
       });
       return { job: result.job, replayed: result.replayed };
     }
+    const cancelImage = action.match(/^images\/([^/]+)\/cancel$/);
+    if (cancelImage) return { job: await imageGeneration.cancel(organizationId, cancelImage[1]!) };
     const imageMatch = action.match(/^images\/([^/]+)$/);
     if (imageMatch) return { job: await imageGeneration.get(organizationId, imageMatch[1]!) };
     if (action === 'images') return { jobs: await imageGeneration.list(organizationId, projectId) };
