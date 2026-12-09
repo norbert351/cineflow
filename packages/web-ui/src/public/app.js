@@ -201,7 +201,7 @@ async function createImage(event) {
       request, maxCostUsd: resolution === '2k' ? 0.12 : 0.07,
     })});
     const job = result.job || result;
-    jobs.unshift({ jobId: job.jobId, status: job.status === 'queued' ? 'pending' : (job.status || 'pending'), model: job.model || 'Seedream 5.0 Pro', prompt, createdAt: new Date().toISOString() });
+    jobs.unshift({ jobId: job.jobId, status: job.status?.startsWith('q') ? 'pending' : (job.status || 'pending'), model: job.model || 'Seedream 5.0 Pro', prompt, createdAt: new Date().toISOString() });
     persist(); updateOverview(); renderJobs(); $('image-message').textContent = 'Image job queued. You can leave this page while it runs.';
     pollImageJob(job.jobId);
   } catch(error) {
@@ -217,7 +217,7 @@ async function pollImageJob(jobId) {
       const data = await api('/api/studio/images/' + encodeURIComponent(jobId));
       const job = data.job || data;
       const local = jobs.find(x => x.jobId === jobId);
-      if (local) local.status = job.status === 'queued' ? 'pending' : job.status;
+      if (local) local.status = job.status?.startsWith('q') ? 'pending' : job.status;
       $('image-status').textContent = String(job.status || 'running').toUpperCase();
       if (job.output?.url || job.outputUrl) {
         const url = job.output?.url || job.outputUrl;
