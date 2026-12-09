@@ -30,7 +30,7 @@ function show(view) {
   if (view === 'environments') renderProfiles('environment');
   if (view === 'storyboard') renderScenes();
   if (view === 'timeline') renderTimeline();
-  if (view === 'jobs') { renderJobs(); void loadJobs(); }
+  if (view === 'jobs') { renderJobs(); void loadJobs(); }\n  if (view === 'assets') renderAssets();
 }
 async function api(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
@@ -55,7 +55,7 @@ function updateOverview() {
   $('recent-jobs').innerHTML = recent.length ? recent.map(jobRow).join('') : 'No generation jobs yet. Create your first frame in Image generation.';
 }
 function jobRow(job) {
-  return '<div class="job-row"><div><strong>' + escapeHtml(job.model || 'Image generation') + '</strong><small>' + escapeHtml(job.prompt || job.jobId) + '</small></div><span class="job-status status-' + job.status + '">' + job.status + '</span>' + (['queued','running'].includes(job.status) ? '<button class="text-button cancel-image" data-id="' + job.jobId + '">Cancel</button>' : '') + '</div>';
+  return '<div class="job-row"><div><strong>' + escapeHtml(job.model || 'Image generation') + '</strong><small>' + escapeHtml(job.prompt || job.jobId) + '</small></div><span class="job-status status-' + job.status + '">' + job.status + '</span>' + (['pending','running'].includes(job.status) ? '<button class="text-button cancel-image" data-id="' + job.jobId + '">Cancel</button>' : '') + '</div>';
 }
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
