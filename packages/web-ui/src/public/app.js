@@ -289,6 +289,9 @@ function bind() {
 document.addEventListener('DOMContentLoaded', () => {
   bind();
   ensureLogin().then(() => {
+    void loadJobs();
+    void loadDocument('storyboard');
+    void loadDocument('timeline');
     $('connection-state').textContent = 'API connected';
     $('connection-state').classList.add('connected');
   }).catch(() => {
