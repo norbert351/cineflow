@@ -27,10 +27,15 @@ export interface WebSessionStore {
   validate(token: string): Promise<{ userId: string; organizationId: string } | undefined>;
 }
 
+export interface StudioCommandPort {
+  handle(input: { organizationId: string; userId: string; action: string; payload: unknown }): Promise<unknown>;
+}
+
 export interface WebApiDependencies {
   sessions: WebSessionStore;
   backend: AgentBackend;
   artifacts: ArtifactStorage;
+  studio?: StudioCommandPort;
 }
 
 export interface WebUserContext {
@@ -173,6 +178,12 @@ export class WebApi {
   async dashboard(token: string): Promise<unknown> {
     const ctx = await this.context(token);
     return { organizationId: ctx.organizationId, message: 'see /api/productions' };
+  }
+  /** Authenticated Studio commands share the same application services. */
+  async studioCommand(token: string, action: string, payload: unknown): Promise<unknown> {
+    const ctx = await this.context(token);
+    if (!this.deps.studio) throw new WebApiError('STUDIO_NOT_CONFIGURED', 'Creative Studio services are not configured', true);
+    return this.deps.studio.handle({ organizationId: ctx.organizationId, userId: ctx.userId, action, payload });
   }
 }
 
