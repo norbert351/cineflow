@@ -10,6 +10,7 @@ export * from './providers/pexels.js';
 export * from './providers/pixabay.js';
 export * from './providers/unsplash.js';
 export * from './providers/fal.js';
+export * from './providers/higgsfield.js';
 export * from './providers/google-tts.js';
 export * from './providers/openai-tts.js';
 export * from './providers/elevenlabs.js';

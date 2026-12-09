@@ -4,6 +4,7 @@ import { ProviderRegistry } from './registry.js';
 import { ClaudeProvider } from './providers/claude.js';
 import { ElevenLabsProvider } from './providers/elevenlabs.js';
 import { FalProvider } from './providers/fal.js';
+import { HiggsfieldProvider } from './providers/higgsfield.js';
 import { FfmpegProvider } from './providers/ffmpeg.js';
 import { FirecrawlProvider } from './providers/firecrawl.js';
 import { GoogleTtsProvider } from './providers/google-tts.js';
@@ -62,6 +63,17 @@ export function buildRegistry(env: EnvConfig, options: ProviderOptions = {}): Pr
   // AI generation
   if (env.FAL_KEY) {
     registry.register(new FalProvider({ apiKey: env.FAL_KEY }, options));
+  }
+  if (env.HIGGSFIELD_API_KEY) {
+    registry.register(new HiggsfieldProvider({
+      apiKey: env.HIGGSFIELD_API_KEY,
+      baseUrl: env.HIGGSFIELD_BASE_URL,
+      imageModel: env.HIGGSFIELD_IMAGE_MODEL,
+      imageEditModel: env.HIGGSFIELD_IMAGE_EDIT_MODEL,
+      videoModel: env.HIGGSFIELD_VIDEO_MODEL,
+      imageResolution: env.HIGGSFIELD_IMAGE_RESOLUTION as '1k' | '1.5k' | '2k' | undefined,
+      videoResolution: env.HIGGSFIELD_VIDEO_RESOLUTION as '480P' | '768P' | undefined,
+    }, options));
   }
   // Web research (cloud needs a key; self-hosted needs only a base URL)
   if (env.FIRECRAWL_API_KEY || env.FIRECRAWL_BASE_URL) {

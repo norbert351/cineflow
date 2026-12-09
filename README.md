@@ -1,6 +1,18 @@
 # CINEFLOW
 
-AI Content Production Operating System. One production engine, any content niche, every output platform.
+AI cinematic production platform. One production core, a human-facing Creative Studio, an agent-accessible API/MCP platform, and automated video production.
+
+## Current Product Direction
+
+The current product vision and implementation plan are documented here:
+
+- [Platform vision](docs/product/CINEFLOW-PLATFORM-VISION.md)
+- [Master roadmap](docs/roadmap/00-CINEFLOW-MASTER-ROADMAP.md)
+- [Current-state and gap analysis](docs/roadmap/01-CURRENT-STATE-AND-GAP-ANALYSIS.md)
+- [Affordable-first model strategy](docs/architecture/MODEL-STRATEGY.md)
+- [MCP and external agent platform](docs/architecture/MCP-AND-AGENT-PLATFORM.md)
+
+These documents extend the original architecture. The existing docs/10-development-roadmap.md remains the historical implementation baseline; the master roadmap above governs the new product direction and sequencing. Changes to product scope require explicit owner approval.
 
 ## Architecture Documents
 
@@ -10,50 +22,36 @@ AI Content Production Operating System. One production engine, any content niche
 | 02 | Technical architecture |
 | 03 | Folder structure |
 | 04 | Database schema |
-| 05 | Agent specifications (13 agents) |
+| 05 | Agent specifications |
 | 06 | API specifications |
 | 07 | JSON contracts |
 | 08 | Queue architecture |
 | 09 | Rendering architecture |
-| 10 | Development roadmap |
+| 10 | Historical development roadmap |
+| 11–24 | Provider, research, creative, rendering, publishing and platform specifications |
 
 ## Core Rules
 
-- The rendering layer never makes creative decisions
-- The creative agents never perform rendering
-- Agents communicate only through validated JSON contracts
-- The workflow is universal, the channel config is the only variable
+- The rendering layer never makes creative decisions.
+- Creative agents never perform rendering.
+- Agents communicate through validated, versioned contracts.
+- The workflow is universal and channel-specific behavior belongs in configuration.
+- The web app, REST API and MCP use the same application services.
+- Providers are selected by capability, quality, cost and policy, not hardcoded into creative stages.
+- Production jobs are durable, resumable and budget-limited.
+- Human approval is required for publishing by default.
 
 ## Repository Map
 
 | Path | Holds |
 |---|---|
-| apps/ | web (Next.js), api (NestJS), workers (BullMQ fleet) |
-| packages/ | shared contracts, config, ai router, agent runtime, orchestration, timeline, media, integrations, rendering |
-| agents/ | 13 concrete agent implementations |
-| integrations/ | concrete provider adapters |
-| configs/ | channels, editing, prompts, schemas, workflows, templates |
-| docs/ | this architecture set |
+| apps/ | API and worker entry points |
+| packages/ | domain contracts, providers, orchestration, media, timeline, editing, rendering and platform services |
+| configs/ | channel and workflow configuration |
+| scripts/ | production stages and authoritative render orchestration |
+| docs/ | architecture, product decisions, gap analysis and roadmap |
 
-## Getting Started (Phase 1)
+## Development
 
-```bash
-pnpm install
-docker compose up -d          # redis + postgres + minio
-cp .env.example .env
-pnpm --filter api dev
-pnpm --filter web dev
-```
+Use the current package scripts and environment setup documented in .env.example and the relevant package documentation. The roadmap's phase gates must be satisfied before advancing implementation.
 
-## Phase 1 Status
-
-| Module | Status |
-|---|---|
-| Monorepo scaffold (pnpm, turbo, eslint, prettier) | Done |
-| packages/shared: envelope, error taxonomy, 15 contract schemas, registry | Done, 9 tests |
-| packages/config: env loader, channel config loader, workflow DAG validator | Done, 11 tests |
-| apps/api, apps/web, queue core, orchestration core, storage | Next |
-
-All code gates green: `pnpm build`, `pnpm typecheck`, `pnpm test`.
-
-See `docs/10-development-roadmap.md` for the build order.
