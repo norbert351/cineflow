@@ -264,7 +264,7 @@ async function createImage(event) {
   }
 }
 async function pollImageJob(jobId) {
-  for (let i=0; i<90; i++) {
+  for (let i=0; i<150; i++) {
     await new Promise(resolve => setTimeout(resolve, 2500));
     try {
       const data = await api('/api/studio/images/' + encodeURIComponent(jobId));
@@ -277,7 +277,7 @@ async function pollImageJob(jobId) {
         $('image-preview').innerHTML = '<img src="' + escapeHtml(url) + '" alt="Generated cinematic frame">';
         $('image-job-details').textContent = 'Completed · ' + (job.actualCostUsd ?? job.estimatedCostUsd ?? 'Cost pending') + ' USD';
         if (local) local.url = url;
-        persist(); updateOverview(); renderJobs(); return;
+        persist(); updateOverview(); renderJobs(); renderAssets(); return;
       }
       if (['failed','cancelled'].includes(job.status)) {
         $('image-job-details').textContent = job.error?.message || 'Generation did not complete.';
