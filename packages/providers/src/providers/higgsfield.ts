@@ -134,7 +134,6 @@ export class HiggsfieldProvider extends ProviderBase implements ImageGenProvider
   }
 
   async generate(request: ImageGenRequest): Promise<MediaItem> {
-    return this.run(async (signal) => {
       const hasReferences = Boolean(request.referenceImageUrls?.length);
       const model = hasReferences ? this.imageEditModel : this.imageModel;
       const input: JsonRecord = {
@@ -143,11 +142,11 @@ export class HiggsfieldProvider extends ProviderBase implements ImageGenProvider
         aspect_ratio: ratio(request.aspectRatio),
       };
       if (hasReferences) input.image_urls = request.referenceImageUrls;
-      const submitted = await this.submitModel(model, input, signal);
+      const submitted = await this.run((signal) => this.submitModel(model, input, signal));
       let body = submitted;
       if (!body.images?.[0]?.url) {
         if (!body.status_url) throw failureFromHttpStatus(this.id, 502, 'Higgsfield image response missing status_url');
-        body = await this.waitForImage(body.status_url, signal);
+        body = await this.waitForImage(body.status_url);
       }
       const image = body.images?.[0];
       if (!image?.url) throw failureFromHttpStatus(this.id, 502, 'Higgsfield image job completed without an image URL');
@@ -169,7 +168,7 @@ export class HiggsfieldProvider extends ProviderBase implements ImageGenProvider
 
   private async waitForImage(statusUrl: string, signal: AbortSignal): Promise<HiggsfieldSubmission> {
     for (let attempt = 0; attempt < this.maxPollAttempts; attempt += 1) {
-      const response = await this.fetchImpl(statusUrl, { headers: this.headers(), signal });
+      const response = await this.run((signal) => this.fetchImpl(statusUrl, { headers: this.headers(), signal }));
       const raw = await response.text();
       if (!response.ok) throw failureFromHttpStatus(this.id, response.status, raw);
       const body = JSON.parse(raw) as HiggsfieldSubmission;
@@ -178,7 +177,7 @@ export class HiggsfieldProvider extends ProviderBase implements ImageGenProvider
       if (status === 'succeeded' || body.images?.[0]?.url) {
         if (body.images?.[0]?.url) return body;
         if (body.response_url) {
-          const result = await this.fetchImpl(body.response_url, { headers: this.headers(), signal });
+          const result = await this.run((signal) => this.fetchImpl(body.response_url!, { headers: this.headers(), signal }));
           const resultText = await result.text();
           if (!result.ok) throw failureFromHttpStatus(this.id, result.status, resultText);
           return JSON.parse(resultText) as HiggsfieldSubmission;
@@ -232,7 +231,7 @@ export class HiggsfieldProvider extends ProviderBase implements ImageGenProvider
       width: video?.width,
       height: video?.height,
       mimeType: video?.content_type ?? 'video/mp4',
-      estimatedCostUsd: request.durationSeconds * (known.rateUsdPerSecond[request.resolution ?? this.videoResolution as keyof typeof known.rateUsdPerSecond] ?? 0.04),
+      estimatedCostUsd: request.durationSeconds * (known.rateUsdPerSecond[(request.resolution ?? this.videoResolution) as '480P' | '768P'] ?? 0.04),
     };
   }
 
