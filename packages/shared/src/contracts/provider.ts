@@ -50,6 +50,7 @@ export const PROVIDER_CAPABILITIES = [
   'stock-video',
   'stock-image',
   'image-generation',
+  'video-generation',
   'web-research',
   'tts',
   'music',
