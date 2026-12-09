@@ -1,4 +1,5 @@
-import type { ImageGenProvider, ImageGenRequest } from '@cineflow/providers';
+export interface ImageGenRequest { prompt: string; aspectRatio?: 'landscape' | 'portrait' | 'square'; width?: number; height?: number; negativePrompt?: string; referenceImageUrls?: string[]; resolution?: string; seed?: number; }
+export interface ImageGenProvider { generate(request: ImageGenRequest): Promise<{ url: string; providerItemId: string; mimeType?: string; width?: number; height?: number }>; }
 
 export type ImageJobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
