@@ -301,7 +301,14 @@ async function handleWebRoute(web: WebApi, req: IncomingMessage, res: ServerResp
       respond(200, await web.getResult(token, result[1]!));
       return;
     }
-    const studio = path.match(/^\\/api\\/studio\\/(.+)$/);\n    if (studio) {\n      const action = studio[1]!;\n      if (req.method === 'GET') respond(200, await web.studioCommand(token, action, Object.fromEntries(url.searchParams)));\n      else if (req.method === 'POST' || req.method === 'PATCH' || req.method === 'DELETE') respond(200, await web.studioCommand(token, action, body));\n      else respond(405, { code: 'METHOD_NOT_ALLOWED', message: 'method not allowed', requestId: 'web', retryable: false });\n      return;\n    }\n    const download = path.match(/^\/api\/artifacts\/([^/]+)\/download$/);
+    if (path.startsWith('/api/studio/')) {
+      const action = path.slice('/api/studio/'.length);
+      if (req.method === 'GET') respond(200, await web.studioCommand(token, action, Object.fromEntries(url.searchParams)));
+      else if (req.method === 'POST' || req.method === 'PATCH' || req.method === 'DELETE') respond(200, await web.studioCommand(token, action, body));
+      else respond(405, { code: 'METHOD_NOT_ALLOWED', message: 'method not allowed', requestId: 'web', retryable: false });
+      return;
+    }
+    const download = path.match(/^\/api\/artifacts\/([^/]+)\/download$/);
     if (download) {
       const { record, bytes } = await web.downloadArtifact(token, download[1]!);
       res.writeHead(200, { 'Content-Type': record.mimeType, 'Content-Length': bytes.byteLength, 'Content-Disposition': `attachment; filename="${record.artifactId}.mp4"` });
