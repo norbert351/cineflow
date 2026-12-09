@@ -27,7 +27,7 @@ export interface ImageGenerationStore {
   get(organizationId: string, jobId: string): Promise<ImageGenerationJob | undefined>;
   list(organizationId: string, projectId?: string): Promise<ImageGenerationJob[]>;
   claim(organizationId: string, jobId: string): Promise<boolean>;
-  complete(organizationId: string, jobId: string, output: NonNullable<ImageGenerationJob['output']>, actualCostUsd: number): Promise<ImageGenerationJob>;
+  complete(organizationId: string, jobId: string, output: NonNullable<ImageGenerationJob['output']>, actualCostUsd?: number): Promise<ImageGenerationJob>;
   fail(organizationId: string, jobId: string, error: NonNullable<ImageGenerationJob['error']>): Promise<ImageGenerationJob>;
   cancel(organizationId: string, jobId: string): Promise<ImageGenerationJob>;
 }
@@ -84,7 +84,7 @@ export class InMemoryImageGenerationStore implements ImageGenerationStore {
 
   async complete(organizationId: string, jobId: string, output: NonNullable<ImageGenerationJob['output']>, actualCostUsd: number) {
     const job = await this.require(organizationId, jobId);
-    const updated = { ...job, status: 'succeeded' as const, output, actualCostUsd, completedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    const updated = { ...job, status: 'succeeded' as const, output, ...(actualCostUsd !== undefined ? { actualCostUsd } : {}), completedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
     this.jobs.set(jobId, updated);
     return structuredClone(updated);
   }
@@ -173,7 +173,7 @@ export class ImageGenerationWorker {
         mimeType: result.mimeType,
         width: result.width,
         height: result.height,
-      }, job.estimatedCostUsd);
+      });
     } catch (error) {
       return this.store.fail(organizationId, jobId, {
         code: 'IMAGE_GENERATION_FAILED',
