@@ -216,6 +216,15 @@ async function loadJobs() {
 function renderJobs() {
   $('all-jobs').classList.toggle('empty-state', jobs.length === 0);
   $('all-jobs').innerHTML = jobs.length ? jobs.map(jobRow).join('') : 'No generation jobs yet.';
+  document.querySelectorAll('.cancel-image').forEach(button => button.addEventListener('click', async () => {
+    try {
+      await ensureLogin();
+      await api('/api/studio/images/' + encodeURIComponent(button.dataset.id) + '/cancel', { method: 'POST', body: '{}' });
+      const job = jobs.find(item => item.jobId === button.dataset.id);
+      if (job) job.status = 'cancelled';
+      persist(); renderJobs(); updateOverview();
+    } catch(error) { toast(error.message, true); }
+  }));
 }
 async function createImage(event) {
   event.preventDefault();
