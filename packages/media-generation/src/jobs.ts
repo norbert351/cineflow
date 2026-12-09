@@ -33,7 +33,7 @@ export interface ImageGenerationStore {
 }
 
 export interface ImageGenerationQueue {
-  enqueue(jobId: string): Promise<void>;
+  enqueue(jobId: string, organizationId: string): Promise<void>;
 }
 
 export interface ImageCostPolicy {
@@ -139,7 +139,7 @@ export class ImageGenerationService {
       request: input.request,
       estimatedCostUsd: estimate,
     });
-    if (!result.replayed) await this.queue.enqueue(result.job.jobId);
+    if (!result.replayed) await this.queue.enqueue(result.job.jobId, input.organizationId);
     return result;
   }
 
