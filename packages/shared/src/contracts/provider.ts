@@ -16,6 +16,7 @@ export const PROVIDER_IDS = [
   'unsplash',
   // AI generation
   'fal',
+  'higgsfield',
   // web research
   'firecrawl',
   'searxng',
