@@ -11,7 +11,10 @@
  */
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { fileURLToPath } from 'node:url';\nimport { HiggsfieldProvider } from '@cineflow/providers';\nimport { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore } from '@cineflow/media-generation';\nimport { ContinuityProfileService, InMemoryProfileStore } from '@cineflow/continuity';
+import { fileURLToPath } from 'node:url';
+import { HiggsfieldProvider } from '@cineflow/providers';
+import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore } from '@cineflow/media-generation';
+import { ContinuityProfileService, InMemoryProfileStore } from '@cineflow/continuity';
 import { LocalStorageDriver } from '@cineflow/storage';
 import { PermissionModel } from '@cineflow/organizations';
 import { ControlPlane, InMemoryStatusStream, TokenBucketRateLimiter } from '@cineflow/control-plane';
@@ -238,6 +241,7 @@ export function startServer(port = 8080) {
     sessions: webSessions,
     backend: agentBackend as never,
     artifacts: artifactStorageAdapter as never,
+    studio: studioBackend,
   });
   const agentRoutes = createAgentRoutes(agentApi);
   const staticDir = fileURLToPath(new URL('../../packages/web-ui/dist/public', import.meta.url));
