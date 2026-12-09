@@ -71,10 +71,56 @@ export interface ImageGenRequest {
   width?: number;
   height?: number;
   negativePrompt?: string;
+  /** Publicly accessible references, when supported by the selected model. */
+  referenceImageUrls?: string[];
+  /** Provider-specific quality tier such as 1k, 1.5k, 2k or 1080p. */
+  resolution?: string;
+  /** Optional reproducibility seed. */
+  seed?: number;
 }
 
 export interface ImageGenProvider {
   generate(request: ImageGenRequest): Promise<MediaItem>;
+}
+
+export type VideoGenerationMode = 'text-to-video' | 'image-to-video' | 'reference-to-video';
+
+export interface VideoGenRequest {
+  mode: VideoGenerationMode;
+  prompt: string;
+  durationSeconds: number;
+  aspectRatio?: 'landscape' | 'portrait' | 'square';
+  resolution?: string;
+  /** First-frame or scene image references, depending on provider capability. */
+  referenceImageUrls?: string[];
+  /** Last-frame image for models that support keyframe conditioning. */
+  endFrameUrl?: string;
+  /** Optional provider model override. */
+  model?: string;
+  /** Optional project/tenant metadata for usage attribution. */
+  metadata?: Record<string, string>;
+}
+
+export interface VideoGenerationJob {
+  providerJobId: string;
+  provider: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  statusUrl?: string;
+  cancelUrl?: string;
+  outputUrl?: string;
+  thumbnailUrl?: string;
+  durationMs?: number;
+  width?: number;
+  height?: number;
+  mimeType?: string;
+  error?: { code: string; message: string; retryable: boolean };
+  estimatedCostUsd?: number;
+}
+
+export interface VideoGenProvider {
+  submit(request: VideoGenRequest): Promise<VideoGenerationJob>;
+  getJob(job: Pick<VideoGenerationJob, 'providerJobId' | 'statusUrl'>): Promise<VideoGenerationJob>;
+  cancel?(job: Pick<VideoGenerationJob, 'providerJobId' | 'cancelUrl'>): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
