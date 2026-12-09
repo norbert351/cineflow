@@ -194,7 +194,7 @@ async function createImage(event) {
       referenceImageUrls: String(form.get('referenceImageUrls') || '').split('\n').map(x => x.trim()).filter(Boolean),
     };
     $('image-message').textContent = 'Submitting image request...';
-    $('image-status').textContent = 'QUEUED';
+    $('image-status').textContent = 'PENDING';
     const result = await api('/api/studio/images', { method: 'POST', body: JSON.stringify({
       projectId: currentProjectId, idempotencyKey: 'studio-' + crypto.randomUUID(),
       provider: 'higgsfield', model: 'bytedance/seedream/v5.0/pro/' + (request.referenceImageUrls.length ? 'edit' : 'text-to-image'),
