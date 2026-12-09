@@ -3,55 +3,95 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CineFlow</title>
+  <meta name="theme-color" content="#101116">
+  <title>CINEFLOW Studio</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header>
-    <h1>CineFlow</h1>
-    <nav><a href="/" data-nav="dashboard">Dashboard</a><a href="/create" data-nav="create">Create Video</a></nav>
-  </header>
-  <main id="app">
-    <section id="view-dashboard" class="view">
-      <h2>Your videos</h2>
-      <div id="dashboard-stats" class="stats"></div>
-      <ul id="video-list"></ul>
-    </section>
-    <section id="view-create" class="view" hidden>
-      <h2>Create a video</h2>
-      <p class="hint">Tell us what you want a video about. We handle everything else.</p>
-      <form id="create-form">
-        <label>Topic <textarea name="topic" rows="3" required placeholder="e.g. How tiny creatures survive around whales and sharks"></textarea></label>
-        <label>Instructions (optional) <textarea name="instructions" rows="2"></textarea></label>
-        <div class="row">
-          <label>Length (minutes) <input name="duration" type="number" min="1" max="60" value="7"></label>
-          <label>Language <input name="language" type="text" value="English"></label>
-          <label>Style (optional) <input name="style" type="text" placeholder="Documentary"></label>
-        </div>
-        <fieldset>
-          <legend>AI to use</legend>
-          <label><input type="radio" name="llmProvider" value="OPENAI" checked> ChatGPT</label>
-          <label><input type="radio" name="llmProvider" value="ANTHROPIC"> Claude</label>
-        </fieldset>
-        <button type="submit">Create Video</button>
-      </form>
-      <div id="create-status"></div>
-    </section>
-    <section id="view-production" class="view" hidden>
-      <h2>Making your video</h2>
-      <ul id="progress-list" class="progress"></ul>
-      <p id="progress-note"></p>
-    </section>
-    <section id="view-result" class="view" hidden>
-      <h2>Your video is ready</h2>
-      <video id="video-player" controls></video>
-      <div class="row">
-        <button id="download-btn">Download Video</button>
-        <a id="video-url" target="_blank" rel="noopener">Open video link</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="/">CINEFLOW <span>STUDIO</span></a>
+      <div class="workspace-label">WORKSPACE</div>
+      <button class="project-switcher" id="project-switcher">Stillroom Stories <span>⌄</span></button>
+      <nav class="side-nav" aria-label="Studio navigation">
+        <button class="nav-item active" data-view="overview">Overview</button>
+        <div class="nav-group">CREATE</div>
+        <button class="nav-item" data-view="image-lab">Image generation</button>
+        <button class="nav-item" data-view="characters">Characters</button>
+        <button class="nav-item" data-view="environments">Environments</button>
+        <div class="nav-group">EDIT</div>
+        <button class="nav-item" data-view="storyboard">Storyboard</button>
+        <button class="nav-item" data-view="timeline">Timeline editor</button>
+        <div class="nav-group">MANAGE</div>
+        <button class="nav-item" data-view="assets">Assets</button>
+        <button class="nav-item" data-view="jobs">Generation jobs</button>
+      </nav>
+      <div class="sidebar-bottom"><span class="status-dot"></span> Local workspace <small>Cloud services connect when configured</small></div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div><span class="crumb">Stillroom Stories</span><span class="slash">/</span><span id="current-section">Overview</span></div>
+        <div class="top-actions"><span class="connection" id="connection-state">Checking services...</span><button class="button button-quiet" id="new-project">New project</button></div>
+      </header>
+      <div class="content">
+        <section class="view active" id="view-overview">
+          <div class="page-heading"><div><p class="eyebrow">PRODUCTION WORKSPACE</p><h1>Your creative desk</h1><p class="muted">Research, build visual worlds, and shape each scene before rendering.</p></div><button class="button button-primary" data-go="storyboard">Open storyboard</button></div>
+          <div class="stat-grid"><article class="stat-card"><span>Active projects</span><strong id="stat-projects">1</strong><small>Current workspace</small></article><article class="stat-card"><span>Generation jobs</span><strong id="stat-jobs">0</strong><small>Across this session</small></article><article class="stat-card"><span>Characters</span><strong id="stat-characters">0</strong><small>Reusable profiles</small></article><article class="stat-card"><span>Environments</span><strong id="stat-environments">0</strong><small>Reusable locations</small></article></div>
+          <div class="section-heading"><div><h2>Start creating</h2><p class="muted">Choose a workspace to continue.</p></div></div>
+          <div class="launch-grid">
+            <button class="launch-card" data-go="image-lab"><span class="launch-icon">IMG</span><strong>Image generation</strong><span>Create or edit cinematic frames with reference images.</span><b>Open image lab →</b></button>
+            <button class="launch-card" data-go="characters"><span class="launch-icon">CHR</span><strong>Character library</strong><span>Lock identity, wardrobe, and visual traits across scenes.</span><b>Manage characters →</b></button>
+            <button class="launch-card" data-go="storyboard"><span class="launch-icon">STB</span><strong>Storyboard</strong><span>Organize scenes, shot intent, and visual references.</span><b>Build storyboard →</b></button>
+            <button class="launch-card" data-go="timeline"><span class="launch-icon">TL</span><strong>Timeline editor</strong><span>Arrange scene blocks and plan the final sequence.</span><b>Edit timeline →</b></button>
+          </div>
+          <div class="section-heading"><div><h2>Recent generation jobs</h2><p class="muted">Track image requests and outputs.</p></div><button class="text-button" data-go="jobs">View all</button></div>
+          <div class="panel"><div id="recent-jobs" class="empty-state">No generation jobs yet. Create your first frame in Image generation.</div></div>
+        </section>
+
+        <section class="view" id="view-image-lab">
+          <div class="page-heading"><div><p class="eyebrow">VISUAL CREATION</p><h1>Image generation</h1><p class="muted">Generate a new frame or edit an existing reference. Requests run as background jobs.</p></div></div>
+          <div class="workspace-grid">
+            <form class="panel form-panel" id="image-form">
+              <div class="panel-title"><div><h2>New image</h2><p class="muted">Describe the frame you want to create.</p></div><span class="tag">SEEDREAM 5.0 PRO</span></div>
+              <label>Prompt<textarea name="prompt" rows="6" required placeholder="A cinematic wide shot of a deserted 1970s newsroom at midnight, warm desk lamps, rain against tall windows, 35mm film grain..."></textarea></label>
+              <label>Negative prompt<textarea name="negativePrompt" rows="2" placeholder="Unwanted elements, visual errors, text, watermark..."></textarea></label>
+              <div class="field-grid"><label>Aspect ratio<select name="aspectRatio"><option value="landscape">Landscape 16:9</option><option value="portrait">Portrait 9:16</option><option value="square">Square 1:1</option></select></label><label>Resolution<select name="resolution"><option value="1k">1K draft</option><option value="1.5k">1.5K</option><option value="2k">2K final</option></select></label></div>
+              <label>Reference image URLs <textarea name="referenceImageUrls" rows="2" placeholder="Paste public image URLs, one per line"></textarea><small>Use references to guide identity, wardrobe, style, or composition.</small></label>
+              <div class="cost-row"><span>Estimated cost</span><strong id="image-estimate">$0.054</strong></div>
+              <button class="button button-primary button-wide" type="submit">Generate image</button>
+              <p class="form-note" id="image-message">Provider access requires a server-side Higgsfield API key.</p>
+            </form>
+            <div class="panel preview-panel"><div class="panel-title"><div><h2>Latest output</h2><p class="muted">Generated images appear here when ready.</p></div><span class="tag tag-muted" id="image-status">IDLE</span></div><div class="image-preview" id="image-preview"><div class="preview-placeholder"><span>FRAME PREVIEW</span><p>Your generated image will appear here.</p></div></div><div id="image-job-details" class="job-details"></div></div>
+          </div>
+        </section>
+
+        <section class="view" id="view-characters">
+          <div class="page-heading"><div><p class="eyebrow">CONTINUITY LIBRARY</p><h1>Characters</h1><p class="muted">Reusable character identities for consistent visual storytelling.</p></div></div>
+          <div class="split-layout"><form class="panel form-panel" id="character-form"><h2>Create character</h2><label>Name<input name="name" required placeholder="e.g. Mara Voss"></label><label>Description<textarea name="description" rows="3" placeholder="Role, personality, story function..."></textarea></label><label>Canonical visual traits<textarea name="traits" rows="5" placeholder="Hair: short black bob&#10;Wardrobe: charcoal wool coat&#10;Age: mid-40s&#10;Distinctive details: small scar above left eyebrow"></textarea></label><label>Reference asset IDs<input name="referenceAssetIds" placeholder="asset_01, asset_02"></label><button class="button button-primary" type="submit">Save character</button></form><div class="panel"><div class="panel-title"><h2>Character profiles</h2><span class="tag tag-muted" id="character-count">0 PROFILES</span></div><div id="character-list" class="profile-list empty-state">No characters added yet.</div></div></div>
+        </section>
+
+        <section class="view" id="view-environments">
+          <div class="page-heading"><div><p class="eyebrow">WORLD CONTINUITY</p><h1>Environments</h1><p class="muted">Save locations, sets, lighting, and visual rules for reuse.</p></div></div>
+          <div class="split-layout"><form class="panel form-panel" id="environment-form"><h2>Create environment</h2><label>Name<input name="name" required placeholder="e.g. Old newsroom"></label><label>Description<textarea name="description" rows="3" placeholder="Location, atmosphere, story context..."></textarea></label><label>Canonical visual traits<textarea name="traits" rows="5" placeholder="Era: 1970s&#10;Lighting: warm practical lamps&#10;Palette: muted amber and olive&#10;Materials: dark wood, frosted glass"></textarea></label><label>Reference asset IDs<input name="referenceAssetIds" placeholder="asset_01, asset_02"></label><button class="button button-primary" type="submit">Save environment</button></form><div class="panel"><div class="panel-title"><h2>Environment profiles</h2><span class="tag tag-muted" id="environment-count">0 PROFILES</span></div><div id="environment-list" class="profile-list empty-state">No environments added yet.</div></div></div>
+        </section>
+
+        <section class="view" id="view-storyboard">
+          <div class="page-heading"><div><p class="eyebrow">SCENE DEVELOPMENT</p><h1>Storyboard</h1><p class="muted">Build the sequence shot by shot. Changes are saved as a local draft until the project API is connected.</p></div><button class="button button-primary" id="add-scene">Add scene</button></div>
+          <div class="storyboard-layout"><div class="scene-list" id="scene-list"></div><form class="panel form-panel scene-editor" id="scene-form"><div class="panel-title"><h2>Scene details</h2><span class="tag tag-muted" id="scene-index">NO SCENE SELECTED</span></div><label>Scene title<input name="title" placeholder="Opening image"></label><label>Visual description<textarea name="description" rows="4" placeholder="What does the audience see?"></textarea></label><div class="field-grid"><label>Shot size<select name="shot"><option>Wide</option><option>Medium</option><option>Close-up</option><option>Extreme close-up</option><option>Aerial</option><option>POV</option></select></label><label>Camera movement<select name="movement"><option>Static</option><option>Slow push-in</option><option>Pull back</option><option>Pan</option><option>Tracking</option><option>Orbit</option><option>Handheld</option></select></label></div><div class="field-grid"><label>Duration (seconds)<input name="duration" type="number" min="1" max="120" value="8"></label><label>Transition<select name="transition"><option>Cut</option><option>Crossfade</option><option>Fade</option><option>Match cut</option><option>Whip</option></select></label></div><label>Character<select name="characterId" id="scene-character"><option value="">No linked character</option></select></label><label>Environment<select name="environmentId" id="scene-environment"><option value="">No linked environment</option></select></label><div class="form-actions"><button type="button" class="button button-danger" id="delete-scene">Delete scene</button><button class="button button-primary" type="submit">Save scene</button></div></form></div>
+        </section>
+
+        <section class="view" id="view-timeline">
+          <div class="page-heading"><div><p class="eyebrow">EDITING WORKSPACE</p><h1>Timeline editor</h1><p class="muted">Arrange storyboard scenes and review their planned duration. Export remains on the canonical render pipeline.</p></div><button class="button button-primary" id="save-timeline">Save timeline draft</button></div>
+          <div class="panel timeline-panel"><div class="timeline-toolbar"><span id="timeline-duration">00:00</span><span class="muted">Scene track · Drag ordering with the controls</span><button class="button button-quiet" id="reset-timeline">Reset order</button></div><div class="timeline-ruler"><span>00:00</span><span>00:30</span><span>01:00</span><span>01:30</span><span>02:00</span></div><div id="timeline-track" class="timeline-track"></div><div class="timeline-legend"><span><i class="legend-scene"></i> Scene</span><span><i class="legend-audio"></i> Narration and audio are planned separately</span></div></div>
+          <div class="panel timeline-inspector"><h2>Selected scene</h2><div id="timeline-inspector" class="muted">Select a scene block to inspect its timing.</div></div>
+        </section>
+
+        <section class="view" id="view-assets"><div class="page-heading"><div><p class="eyebrow">PROJECT MEDIA</p><h1>Assets</h1><p class="muted">Generated outputs and reusable references.</p></div></div><div class="panel"><div id="asset-list" class="empty-state">Assets are attached to the project when generation and artifact storage are connected.</div></div></section>
+        <section class="view" id="view-jobs"><div class="page-heading"><div><p class="eyebrow">BACKGROUND WORK</p><h1>Generation jobs</h1><p class="muted">View queued, running, completed, and failed image jobs.</p></div></div><div class="panel"><div id="all-jobs" class="empty-state">No generation jobs yet.</div></div></section>
       </div>
-      <dl id="video-meta" class="meta"></dl>
-    </section>
-  </main>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/app.js"></script>
 </body>
 </html>
