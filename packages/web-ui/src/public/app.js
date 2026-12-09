@@ -1,125 +1,248 @@
-/* CineFlow web app. Pure UI: every action is a fetch to the CineFlow API.
-   No pipeline knowledge, no business logic, no technical terms. */
+/* CINEFLOW Studio client. The editor owns drafts only. Provider calls and credentials stay server-side. */
 let token = localStorage.getItem('cf_token') || '';
-let currentProduction = null;
-
+let activeView = 'overview';
+let selectedSceneId = null;
+let scenes = JSON.parse(localStorage.getItem('cf_scenes') || '[]');
+let timelineOrder = JSON.parse(localStorage.getItem('cf_timeline_order') || '[]');
+let characters = JSON.parse(localStorage.getItem('cf_characters') || '[]');
+let environments = JSON.parse(localStorage.getItem('cf_environments') || '[]');
+let jobs = JSON.parse(localStorage.getItem('cf_image_jobs') || '[]');
+let currentProjectId = localStorage.getItem('cf_project_id') || 'default';
 const $ = (id) => document.getElementById(id);
 
-function show(view) {
-  document.querySelectorAll('.view').forEach((el) => (el.hidden = true));
-  $(view).hidden = false;
+function persist() {
+  localStorage.setItem('cf_scenes', JSON.stringify(scenes));
+  localStorage.setItem('cf_timeline_order', JSON.stringify(timelineOrder));
+  localStorage.setItem('cf_characters', JSON.stringify(characters));
+  localStorage.setItem('cf_environments', JSON.stringify(environments));
+  localStorage.setItem('cf_image_jobs', JSON.stringify(jobs));
 }
-
+function toast(message, error = false) {
+  const node = $('toast'); node.textContent = message; node.classList.toggle('error', error); node.classList.add('show');
+  setTimeout(() => node.classList.remove('show'), 3200);
+}
+function show(view) {
+  activeView = view;
+  document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.id === 'view-' + view));
+  document.querySelectorAll('.nav-item').forEach((el) => el.classList.toggle('active', el.dataset.view === view));
+  $('current-section').textContent = ({overview:'Overview','image-lab':'Image generation',characters:'Characters',environments:'Environments',storyboard:'Storyboard',timeline:'Timeline editor',assets:'Assets',jobs:'Generation jobs'})[view] || view;
+  if (view === 'characters') renderProfiles('character');
+  if (view === 'environments') renderProfiles('environment');
+  if (view === 'storyboard') renderScenes();
+  if (view === 'timeline') renderTimeline();
+  if (view === 'jobs') renderJobs();
+}
 async function api(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (token) headers.Authorization = 'Bearer ' + token;
   const response = await fetch(path, { ...options, headers });
-  const text = await response.text();
-  const data = text ? JSON.parse(text) : null;
-  if (!response.ok) throw new Error(data?.message || 'Something went wrong');
+  const raw = await response.text();
+  const data = raw ? JSON.parse(raw) : null;
+  if (!response.ok) throw new Error(data?.message || data?.error || 'Request failed');
   return data;
 }
-
 async function ensureLogin() {
   if (token) return;
   const login = await api('/api/login', { method: 'POST', body: JSON.stringify({ userId: 'demo-user' }) });
-  token = login.token;
-  localStorage.setItem('cf_token', token);
+  token = login.token; localStorage.setItem('cf_token', token);
 }
-
-function friendlyStage(stage) {
-  const names = {
-    research: 'Researching your topic', script: 'Writing the story', creative: 'Planning the look',
-    scenes: 'Planning scenes', assets: 'Gathering visuals', timeline: 'Building the timeline',
-    editing: 'Editing', render: 'Rendering', qa: 'Checking quality', approval: 'Final review',
-    publishing: 'Finalizing', analytics: 'Measuring', learning: 'Learning',
-  };
-  return names[stage] || stage;
+function updateOverview() {
+  $('stat-projects').textContent = '1';
+  $('stat-jobs').textContent = jobs.length;
+  $('stat-characters').textContent = characters.length;
+  $('stat-environments').textContent = environments.length;
+  const recent = jobs.slice(0, 4);
+  $('recent-jobs').innerHTML = recent.length ? recent.map(jobRow).join('') : 'No generation jobs yet. Create your first frame in Image generation.';
 }
-
-async function loadDashboard() {
-  await ensureLogin();
-  show('view-dashboard');
-  const data = await api('/api/productions');
-  const stats = $('dashboard-stats');
-  stats.innerHTML = `<div><strong>${data.recent?.length ?? 0}</strong> recent videos</div>
-    <div><strong>${data.active ?? 0}</strong> in progress</div>
-    <div><strong>${data.quota?.remaining ?? '—'}</strong> quota left</div>`;
+function jobRow(job) {
+  return '<div class="job-row"><div><strong>' + escapeHtml(job.model || 'Image generation') + '</strong><small>' + escapeHtml(job.prompt || job.jobId) + '</small></div><span class="job-status status-' + job.status + '">' + job.status + '</span></div>';
 }
-
-async function createVideo(event) {
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function estimateImage() {
+  const resolution = $('image-form').elements.resolution.value;
+  $('image-estimate').textContent = resolution === '2k' ? '$0.108' : '$0.054';
+}
+function parseTraits(text) {
+  const result = {};
+  for (const line of text.split('\n')) {
+    const split = line.indexOf(':');
+    if (split > 0) result[line.slice(0, split).trim()] = line.slice(split + 1).trim();
+  }
+  return result;
+}
+function renderProfiles(kind) {
+  const list = kind === 'character' ? characters : environments;
+  const target = kind === 'character' ? 'character-list' : 'environment-list';
+  const count = kind === 'character' ? 'character-count' : 'environment-count';
+  $(count).textContent = list.length + ' PROFILES';
+  $(target).classList.toggle('empty-state', list.length === 0);
+  $(target).innerHTML = list.length ? list.map(item => '<article class="profile-card"><div class="profile-top"><strong>' + escapeHtml(item.name) + '</strong><span class="tag">V' + item.version + '</span></div><p>' + escapeHtml(item.description || 'No description') + '</p><div class="trait-list">' + Object.entries(item.canonicalTraits || {}).map(([k,v]) => '<span><b>' + escapeHtml(k) + '</b> ' + escapeHtml(v) + '</span>').join('') + '</div><small>' + (item.referenceAssetIds.length ? item.referenceAssetIds.length + ' reference assets' : 'No reference assets') + '</small><button class="text-button archive-profile" data-id="' + item.id + '" data-kind="' + kind + '">Archive</button></article>').join('') : (kind === 'character' ? 'No characters added yet.' : 'No environments added yet.');
+  document.querySelectorAll('.archive-profile').forEach(btn => btn.addEventListener('click', () => {
+    const arr = btn.dataset.kind === 'character' ? characters : environments;
+    const i = arr.findIndex(x => x.id === btn.dataset.id); if (i >= 0) arr.splice(i, 1);
+    persist(); renderProfiles(kind); renderSceneSelectors(); updateOverview();
+  }));
+}
+function saveProfile(kind, event) {
   event.preventDefault();
-  await ensureLogin();
-  const form = new FormData(event.target);
-  const body = {
-    topic: form.get('topic'),
-    instructions: form.get('instructions') || undefined,
-    duration: Number(form.get('duration')) * 60,
-    language: form.get('language'),
-    style: form.get('style') || undefined,
-    llmProvider: form.get('llmProvider'),
+  const form = event.target, data = new FormData(form);
+  const profile = {
+    id: kind + '_' + crypto.randomUUID().replace(/-/g, ''),
+    name: String(data.get('name')).trim(), description: String(data.get('description') || ''),
+    canonicalTraits: parseTraits(String(data.get('traits') || '')),
+    referenceAssetIds: String(data.get('referenceAssetIds') || '').split(',').map(x => x.trim()).filter(Boolean),
+    version: 1, createdAt: new Date().toISOString(),
   };
-  $('create-status').textContent = 'Starting your video...';
-  const created = await api('/api/videos', { method: 'POST', body: JSON.stringify(body) });
-  currentProduction = created.productionId;
-  $('create-status').textContent = '';
-  $('create-form').reset();
-  await api(`/api/productions/${created.productionId}/start`, { method: 'POST' });
-  pollProduction();
+  if (!profile.name) return;
+  (kind === 'character' ? characters : environments).push(profile);
+  persist(); form.reset(); renderProfiles(kind); renderSceneSelectors(); updateOverview();
+  toast(kind === 'character' ? 'Character profile saved to this browser draft.' : 'Environment profile saved to this browser draft.');
 }
-
-const STAGES = ['research', 'script', 'creative', 'scenes', 'assets', 'timeline', 'editing', 'render', 'qa', 'approval', 'publishing'];
-
-async function pollProduction() {
-  show('view-production');
-  const list = $('progress-list');
-  list.innerHTML = STAGES.map((stage) => `<li data-stage="${stage}"><span class="dot"></span>${friendlyStage(stage)}</li>`).join('');
-  const timer = setInterval(async () => {
-    let done = false;
+function renderSceneSelectors() {
+  const char = $('scene-character'), env = $('scene-environment');
+  if (!char || !env) return;
+  char.innerHTML = '<option value="">No linked character</option>' + characters.map(x => '<option value="' + x.id + '">' + escapeHtml(x.name) + '</option>').join('');
+  env.innerHTML = '<option value="">No linked environment</option>' + environments.map(x => '<option value="' + x.id + '">' + escapeHtml(x.name) + '</option>').join('');
+}
+function renderScenes() {
+  const list = $('scene-list');
+  list.innerHTML = scenes.length ? scenes.map((scene, i) => '<button class="scene-card ' + (scene.id === selectedSceneId ? 'selected' : '') + '" data-id="' + scene.id + '"><span class="scene-number">SCENE ' + String(i+1).padStart(2,'0') + '</span><strong>' + escapeHtml(scene.title || 'Untitled scene') + '</strong><small>' + escapeHtml(scene.shot || 'Wide') + ' · ' + Number(scene.duration || 8) + ' sec</small><span class="scene-thumb">' + escapeHtml((scene.description || 'No visual description').slice(0,100)) + '</span></button>').join('') : '<div class="empty-state">Your storyboard is empty. Add the first scene to start building your sequence.</div>';
+  list.querySelectorAll('.scene-card').forEach(btn => btn.addEventListener('click', () => selectScene(btn.dataset.id)));
+  renderSceneSelectors();
+  if (selectedSceneId && scenes.some(x => x.id === selectedSceneId)) fillSceneForm();
+  else $('scene-form').reset();
+}
+function addScene() {
+  const id = 'scene_' + crypto.randomUUID().replace(/-/g, '');
+  scenes.push({ id, title: 'New scene', description: '', shot: 'Wide', movement: 'Static', duration: 8, transition: 'Cut', characterId: '', environmentId: '' });
+  timelineOrder = scenes.map(x => x.id); selectedSceneId = id; persist(); renderScenes(); renderTimeline();
+}
+function selectScene(id) { selectedSceneId = id; renderScenes(); }
+function fillSceneForm() {
+  const scene = scenes.find(x => x.id === selectedSceneId); if (!scene) return;
+  const form = $('scene-form');
+  for (const key of ['title','description','shot','movement','duration','transition','characterId','environmentId']) if (form.elements[key]) form.elements[key].value = scene[key] ?? '';
+  $('scene-index').textContent = 'SCENE ' + (scenes.findIndex(x => x.id === id) + 1);
+}
+function saveScene(event) {
+  event.preventDefault();
+  const scene = scenes.find(x => x.id === selectedSceneId); if (!scene) return;
+  const form = new FormData(event.target);
+  for (const key of ['title','description','shot','movement','transition','characterId','environmentId']) scene[key] = String(form.get(key) || '');
+  scene.duration = Math.max(1, Number(form.get('duration') || 8));
+  persist(); renderScenes(); renderTimeline(); toast('Scene draft saved.');
+}
+function deleteScene() {
+  if (!selectedSceneId) return;
+  scenes = scenes.filter(x => x.id !== selectedSceneId);
+  timelineOrder = timelineOrder.filter(x => x !== selectedSceneId);
+  selectedSceneId = scenes[0]?.id || null; persist(); renderScenes(); renderTimeline();
+}
+function renderTimeline() {
+  const order = timelineOrder.filter(id => scenes.some(x => x.id === id));
+  for (const scene of scenes) if (!order.includes(scene.id)) order.push(scene.id);
+  timelineOrder = order;
+  const total = order.reduce((sum,id) => sum + Number(scenes.find(x => x.id === id)?.duration || 0), 0);
+  $('timeline-duration').textContent = formatTime(total);
+  $('timeline-track').innerHTML = order.length ? order.map((id,i) => {
+    const scene = scenes.find(x => x.id === id), width = Math.max(90, Number(scene.duration || 8) * 18);
+    return '<div class="timeline-block ' + (selectedSceneId === id ? 'selected' : '') + '" style="width:' + width + 'px" data-id="' + id + '"><span>SCENE ' + (i+1) + '</span><strong>' + escapeHtml(scene.title || 'Untitled') + '</strong><small>' + scene.duration + 's</small><div class="block-controls"><button data-move="-1" data-id="' + id + '" aria-label="Move left">←</button><button data-move="1" data-id="' + id + '" aria-label="Move right">→</button></div></div>';
+  }).join('') : '<div class="empty-state">Add scenes in Storyboard to build your timeline.</div>';
+  $('timeline-track').querySelectorAll('.timeline-block').forEach(block => block.addEventListener('click', (event) => {
+    if (event.target.closest('button')) return;
+    selectedSceneId = block.dataset.id; renderTimeline(); $('timeline-inspector').textContent = scenes.find(x => x.id === selectedSceneId)?.title || '';
+  }));
+  $('timeline-track').querySelectorAll('[data-move]').forEach(button => button.addEventListener('click', (event) => {
+    event.stopPropagation(); const index = timelineOrder.indexOf(button.dataset.id), next = index + Number(button.dataset.move);
+    if (next < 0 || next >= timelineOrder.length) return;
+    [timelineOrder[index], timelineOrder[next]] = [timelineOrder[next], timelineOrder[index]];
+    persist(); renderTimeline();
+  }));
+  persist();
+}
+function formatTime(seconds) { return String(Math.floor(seconds/60)).padStart(2,'0') + ':' + String(Math.floor(seconds%60)).padStart(2,'0'); }
+function renderJobs() {
+  $('all-jobs').classList.toggle('empty-state', jobs.length === 0);
+  $('all-jobs').innerHTML = jobs.length ? jobs.map(jobRow).join('') : 'No generation jobs yet.';
+}
+async function createImage(event) {
+  event.preventDefault();
+  try {
+    await ensureLogin();
+    const form = new FormData(event.target);
+    const prompt = String(form.get('prompt') || '').trim();
+    const resolution = String(form.get('resolution') || '1k');
+    const request = {
+      prompt, negativePrompt: String(form.get('negativePrompt') || ''),
+      aspectRatio: String(form.get('aspectRatio') || 'landscape'),
+      resolution,
+      referenceImageUrls: String(form.get('referenceImageUrls') || '').split('\n').map(x => x.trim()).filter(Boolean),
+    };
+    $('image-message').textContent = 'Submitting image request...';
+    $('image-status').textContent = 'QUEUED';
+    const result = await api('/api/studio/images', { method: 'POST', body: JSON.stringify({
+      projectId: currentProjectId, idempotencyKey: 'studio-' + crypto.randomUUID(),
+      provider: 'higgsfield', model: 'bytedance/seedream/v5.0/pro/' + (request.referenceImageUrls.length ? 'edit' : 'text-to-image'),
+      request, maxCostUsd: resolution === '2k' ? 0.12 : 0.07,
+    })});
+    const job = result.job || result;
+    jobs.unshift({ jobId: job.jobId, status: job.status || 'queued', model: job.model || 'Seedream 5.0 Pro', prompt, createdAt: new Date().toISOString() });
+    persist(); updateOverview(); renderJobs(); $('image-message').textContent = 'Image job queued. You can leave this page while it runs.';
+    pollImageJob(job.jobId);
+  } catch(error) {
+    $('image-message').textContent = error.message;
+    $('image-status').textContent = 'ERROR';
+    toast(error.message, true);
+  }
+}
+async function pollImageJob(jobId) {
+  for (let i=0; i<90; i++) {
+    await new Promise(resolve => setTimeout(resolve, 2500));
     try {
-      const run = await api(`/api/productions/${currentProduction}`);
-      const status = run?.run?.status;
-      const current = run?.run?.currentStage;
-      const currentIndex = STAGES.indexOf(current);
-      document.querySelectorAll('#progress-list li').forEach((li, index) => {
-        li.classList.toggle('done', index < currentIndex);
-        li.classList.toggle('active', index === currentIndex);
-      });
-      if (status === 'PUBLISHED') {
-        done = true;
-        clearInterval(timer);
-        await loadResult();
+      const data = await api('/api/studio/images/' + encodeURIComponent(jobId));
+      const job = data.job || data;
+      const local = jobs.find(x => x.jobId === jobId);
+      if (local) local.status = job.status;
+      $('image-status').textContent = String(job.status || 'running').toUpperCase();
+      if (job.output?.url || job.outputUrl) {
+        const url = job.output?.url || job.outputUrl;
+        $('image-preview').innerHTML = '<img src="' + escapeHtml(url) + '" alt="Generated cinematic frame">';
+        $('image-job-details').textContent = 'Completed · ' + (job.actualCostUsd ?? job.estimatedCostUsd ?? 'Cost pending') + ' USD';
+        if (local) local.url = url;
+        persist(); updateOverview(); renderJobs(); return;
       }
-    } catch {
-      /* keep polling */
-    }
-    $('progress-note').textContent = done ? '' : 'Working on it. This can take a few minutes.';
-  }, 2000);
+      if (['failed','cancelled'].includes(job.status)) {
+        $('image-job-details').textContent = job.error?.message || 'Generation did not complete.';
+        persist(); renderJobs(); return;
+      }
+    } catch(error) { $('image-message').textContent = error.message; return; }
+  }
+  $('image-job-details').textContent = 'Still processing. Check Generation jobs for the latest status.';
 }
-
-async function loadResult() {
-  const data = await api(`/api/productions/${currentProduction}/result`);
-  const result = data.result;
-  show('view-result');
-  const player = $('video-player');
-  player.src = result.videoUrl;
-  $('download-btn').onclick = () => { window.location.href = `/api/artifacts/${currentProduction}/download`; };
-  $('video-url').href = result.videoUrl;
-  const meta = $('video-meta');
-  meta.innerHTML = `
-    <dt>Duration</dt><dd>${result.durationSeconds ? Math.round(result.durationSeconds / 60) + ' min' : '—'}</dd>
-    <dt>Quality score</dt><dd>${result.qualityScore ?? '—'}</dd>
-    <dt>Format</dt><dd>${result.format ?? 'mp4'}</dd>`;
+function bind() {
+  document.querySelectorAll('[data-view]').forEach(btn => btn.addEventListener('click', () => show(btn.dataset.view)));
+  document.querySelectorAll('[data-go]').forEach(btn => btn.addEventListener('click', () => show(btn.dataset.go)));
+  $('image-form').addEventListener('submit', createImage);
+  $('image-form').elements.resolution.addEventListener('change', estimateImage);
+  $('character-form').addEventListener('submit', e => saveProfile('character',e));
+  $('environment-form').addEventListener('submit', e => saveProfile('environment',e));
+  $('add-scene').addEventListener('click', addScene);
+  $('scene-form').addEventListener('submit', saveScene);
+  $('delete-scene').addEventListener('click', deleteScene);
+  $('save-timeline').addEventListener('click', () => { persist(); toast('Timeline order saved as a local draft.'); });
+  $('reset-timeline').addEventListener('click', () => { timelineOrder = scenes.map(x => x.id); persist(); renderTimeline(); });
+  $('new-project').addEventListener('click', () => toast('Project creation will be enabled when the project API is connected.'));
+  renderSceneSelectors(); updateOverview(); estimateImage(); show('overview');
 }
-
 document.addEventListener('DOMContentLoaded', () => {
-  document.querySelectorAll('[data-nav]').forEach((link) => {
-    link.addEventListener('click', (event) => {
-      event.preventDefault();
-      if (link.dataset.nav === 'create') show('view-create');
-      else loadDashboard();
-    });
+  bind();
+  ensureLogin().then(() => {
+    $('connection-state').textContent = 'API connected';
+    $('connection-state').classList.add('connected');
+  }).catch(() => {
+    $('connection-state').textContent = 'API unavailable';
+    $('connection-state').classList.add('disconnected');
   });
-  $('create-form').addEventListener('submit', createVideo);
-  loadDashboard();
 });
