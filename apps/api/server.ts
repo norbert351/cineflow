@@ -11,7 +11,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath } from 'node:url';\nimport { HiggsfieldProvider } from '@cineflow/providers';\nimport { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore } from '@cineflow/media-generation';\nimport { ContinuityProfileService, InMemoryProfileStore } from '@cineflow/continuity';
 import { LocalStorageDriver } from '@cineflow/storage';
 import { PermissionModel } from '@cineflow/organizations';
 import { ControlPlane, InMemoryStatusStream, TokenBucketRateLimiter } from '@cineflow/control-plane';
@@ -126,6 +126,93 @@ const artifactStorageAdapter = {
     return record;
   },
 };
+// --- Creative Studio services (local in-memory draft stores; PostgreSQL activation is deferred to VPS deployment) ---
+const imageJobStore = new InMemoryImageGenerationStore();
+const profileService = new ContinuityProfileService(new InMemoryProfileStore());
+const higgsfieldKey = process.env.HIGGSFIELD_API_KEY ?? env.HIGGSFIELD_API_KEY;
+const higgsfield = higgsfieldKey ? new HiggsfieldProvider({
+  apiKey: higgsfieldKey,
+  baseUrl: process.env.HIGGSFIELD_BASE_URL ?? env.HIGGSFIELD_BASE_URL,
+  imageModel: process.env.HIGGSFIELD_IMAGE_MODEL ?? env.HIGGSFIELD_IMAGE_MODEL,
+  imageEditModel: process.env.HIGGSFIELD_IMAGE_EDIT_MODEL ?? env.HIGGSFIELD_IMAGE_EDIT_MODEL,
+  imageResolution: (process.env.HIGGSFIELD_IMAGE_RESOLUTION ?? env.HIGGSFIELD_IMAGE_RESOLUTION ?? '1k') as '1k' | '1.5k' | '2k',
+}) : undefined;
+let imageWorker: ImageGenerationWorker;
+const imageQueue = {
+  enqueue: async (jobId: string) => {
+    setTimeout(() => {
+      void imageWorker.process('default', jobId).catch((error) => console.error('image worker failed', error));
+    }, 0);
+  },
+};
+const imageProviders = {
+  get: (id: string) => {
+    if (id !== 'higgsfield' || !higgsfield) throw new Error('Higgsfield is not configured. Add HIGGSFIELD_API_KEY on the server.');
+    return higgsfield;
+  },
+};
+imageWorker = new ImageGenerationWorker(imageJobStore, imageProviders);
+const imageGeneration = new ImageGenerationService(imageJobStore, imageQueue, {
+  estimate: (_provider, model, request) => {
+    if (!model.startsWith('bytedance/seedream/v5.0/pro/')) throw new Error('unsupported image model');
+    const resolution = request.resolution ?? '1k';
+    return resolution === '2k' ? 0.108 : 0.054;
+  },
+  authorize: async (_organizationId, estimate, max) => {
+    if (estimate > max) throw new Error('image estimate exceeds request budget');
+  },
+});
+const studioDocuments = new Map<string, { documentType: string; content: unknown; version: number; updatedAt: string }>();
+const studioBackend = {
+  handle: async ({ organizationId, userId, action, payload }: { organizationId: string; userId: string; action: string; payload: unknown }) => {
+    const input = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+    const projectId = String(input.projectId ?? 'default');
+    if (action === 'images' && input.idempotencyKey) {
+      if (!higgsfield) throw new Error('Higgsfield is not configured. Add HIGGSFIELD_API_KEY to the server environment.');
+      const result = await imageGeneration.create({
+        organizationId, projectId, createdBy: userId,
+        idempotencyKey: String(input.idempotencyKey),
+        provider: String(input.provider ?? 'higgsfield'),
+        model: String(input.model ?? 'bytedance/seedream/v5.0/pro/text-to-image'),
+        request: input.request as { prompt: string; aspectRatio?: 'landscape' | 'portrait' | 'square'; resolution?: string; negativePrompt?: string; referenceImageUrls?: string[] },
+        maxCostUsd: Number(input.maxCostUsd ?? 0.1),
+      });
+      return { job: result.job, replayed: result.replayed };
+    }
+    const imageMatch = action.match(/^images\/([^/]+)$/);
+    if (imageMatch) return { job: await imageGeneration.get(organizationId, imageMatch[1]!) };
+    if (action === 'images') return { jobs: await imageGeneration.list(organizationId, projectId) };
+    if (action === 'characters' && input.name) {
+      return { profile: await profileService.createCharacter({
+        organizationId, projectId, name: String(input.name), description: String(input.description ?? ''),
+        canonicalTraits: (input.canonicalTraits ?? {}) as Record<string, string | number | boolean | string[]>,
+        referenceAssetIds: Array.isArray(input.referenceAssetIds) ? input.referenceAssetIds.map(String) : [],
+      }) };
+    }
+    if (action === 'characters') return { profiles: await profileService.listCharacters(organizationId, projectId) };
+    if (action === 'environments' && input.name) {
+      return { profile: await profileService.createEnvironment({
+        organizationId, projectId, name: String(input.name), description: String(input.description ?? ''),
+        canonicalTraits: (input.canonicalTraits ?? {}) as Record<string, string | number | boolean | string[]>,
+        referenceAssetIds: Array.isArray(input.referenceAssetIds) ? input.referenceAssetIds.map(String) : [],
+      }) };
+    }
+    if (action === 'environments') return { profiles: await profileService.listEnvironments(organizationId, projectId) };
+    if (action === 'documents/storyboard' || action === 'documents/timeline') {
+      const type = action.endsWith('storyboard') ? 'storyboard' : 'timeline';
+      const key = organizationId + ':' + projectId + ':' + type;
+      if (input.content !== undefined) {
+        const previous = studioDocuments.get(key);
+        const record = { documentType: type, content: input.content, version: (previous?.version ?? 0) + 1, updatedAt: new Date().toISOString() };
+        studioDocuments.set(key, record);
+        return { document: record };
+      }
+      return { document: studioDocuments.get(key) ?? { documentType: type, content: null, version: 0 } };
+    }
+    throw new Error('unknown Creative Studio action: ' + action);
+  },
+};
+
 const agentApi = new AgentApi({
   keys: agentKeys,
   backend: agentBackend as never,
