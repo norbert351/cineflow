@@ -119,6 +119,21 @@ function renderSceneSelectors() {
   char.innerHTML = '<option value="">No linked character</option>' + characters.map(x => '<option value="' + x.id + '">' + escapeHtml(x.name) + '</option>').join('');
   env.innerHTML = '<option value="">No linked environment</option>' + environments.map(x => '<option value="' + x.id + '">' + escapeHtml(x.name) + '</option>').join('');
 }
+async function loadDocument(type) {
+  try {
+    await ensureLogin();
+    const data = await api('/api/studio/documents/' + type + '?projectId=' + encodeURIComponent(currentProjectId));
+    const content = data.document?.content;
+    if (type === 'storyboard' && Array.isArray(content)) {
+      scenes = content; timelineOrder = scenes.map(x => x.id);
+      selectedSceneId = scenes[0]?.id || null; persist(); renderScenes();
+    }
+    if (type === 'timeline' && content && Array.isArray(content.order)) {
+      scenes = Array.isArray(content.scenes) ? content.scenes : scenes;
+      timelineOrder = content.order; persist(); renderTimeline();
+    }
+  } catch(error) { /* retain browser draft */ }
+}
 function renderScenes() {
   const list = $('scene-list');
   list.innerHTML = scenes.length ? scenes.map((scene, i) => '<button class="scene-card ' + (scene.id === selectedSceneId ? 'selected' : '') + '" data-id="' + scene.id + '"><span class="scene-number">SCENE ' + String(i+1).padStart(2,'0') + '</span><strong>' + escapeHtml(scene.title || 'Untitled scene') + '</strong><small>' + escapeHtml(scene.shot || 'Wide') + ' · ' + Number(scene.duration || 8) + ' sec</small><span class="scene-thumb">' + escapeHtml((scene.description || 'No visual description').slice(0,100)) + '</span></button>').join('') : '<div class="empty-state">Your storyboard is empty. Add the first scene to start building your sequence.</div>';
