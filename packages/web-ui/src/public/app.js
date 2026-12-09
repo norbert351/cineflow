@@ -124,7 +124,7 @@ function fillSceneForm() {
   const scene = scenes.find(x => x.id === selectedSceneId); if (!scene) return;
   const form = $('scene-form');
   for (const key of ['title','description','shot','movement','duration','transition','characterId','environmentId']) if (form.elements[key]) form.elements[key].value = scene[key] ?? '';
-  $('scene-index').textContent = 'SCENE ' + (scenes.findIndex(x => x.id === id) + 1);
+  $('scene-index').textContent = 'SCENE ' + (scenes.findIndex(x => x.id === selectedSceneId) + 1);
 }
 function saveScene(event) {
   event.preventDefault();
@@ -132,7 +132,7 @@ function saveScene(event) {
   const form = new FormData(event.target);
   for (const key of ['title','description','shot','movement','transition','characterId','environmentId']) scene[key] = String(form.get(key) || '');
   scene.duration = Math.max(1, Number(form.get('duration') || 8));
-  persist(); renderScenes(); renderTimeline(); toast('Scene draft saved.');
+  persist(); renderScenes(); renderTimeline();\n  void api('/api/studio/documents/storyboard', { method: 'POST', body: JSON.stringify({ projectId: currentProjectId, content: scenes }) }).catch(() => {});\n  toast('Scene draft saved.');
 }
 function deleteScene() {
   if (!selectedSceneId) return;
@@ -231,7 +231,7 @@ function bind() {
   $('add-scene').addEventListener('click', addScene);
   $('scene-form').addEventListener('submit', saveScene);
   $('delete-scene').addEventListener('click', deleteScene);
-  $('save-timeline').addEventListener('click', () => { persist(); toast('Timeline order saved as a local draft.'); });
+  $('save-timeline').addEventListener('click', async () => { persist(); try { await ensureLogin(); await api('/api/studio/documents/timeline', { method: 'POST', body: JSON.stringify({ projectId: currentProjectId, content: { order: timelineOrder, scenes } }) }); toast('Timeline draft saved.'); } catch(error) { toast('Saved locally. API: ' + error.message, true); } });
   $('reset-timeline').addEventListener('click', () => { timelineOrder = scenes.map(x => x.id); persist(); renderTimeline(); });
   $('new-project').addEventListener('click', () => toast('Project creation will be enabled when the project API is connected.'));
   renderSceneSelectors(); updateOverview(); estimateImage(); show('overview');
