@@ -30,7 +30,7 @@ function show(view) {
   if (view === 'environments') renderProfiles('environment');
   if (view === 'storyboard') renderScenes();
   if (view === 'timeline') renderTimeline();
-  if (view === 'jobs') renderJobs();
+  if (view === 'jobs') { renderJobs(); void loadJobs(); }
 }
 async function api(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
@@ -71,6 +71,19 @@ function parseTraits(text) {
     if (split > 0) result[line.slice(0, split).trim()] = line.slice(split + 1).trim();
   }
   return result;
+}
+async function loadProfiles(kind) {
+  try {
+    await ensureLogin();
+    const route = kind === 'character' ? 'characters' : 'environments';
+    const data = await api('/api/studio/' + route + '?projectId=' + encodeURIComponent(currentProjectId));
+    const received = data.profiles || [];
+    if (kind === 'character') characters = received;
+    else environments = received;
+    persist(); renderProfiles(kind); renderSceneSelectors(); updateOverview();
+  } catch(error) {
+    // Keep local drafts usable when the API is not configured.
+  }
 }
 function renderProfiles(kind) {
   const list = kind === 'character' ? characters : environments;
