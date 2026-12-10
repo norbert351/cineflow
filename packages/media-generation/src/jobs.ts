@@ -126,7 +126,14 @@ export class ImageGenerationService {
     provider: string; model: string; request: ImageGenRequest; maxCostUsd: number;
   }) {
     if (input.idempotencyKey.length < 8) throw new Error('an idempotency key of at least 8 characters is required');
-    if (!input.request.prompt.trim()) throw new Error('image prompt is required');\n    if (input.request.prompt.length > 12000) throw new Error('image prompt is too long');\n    if ((input.request.referenceImageUrls?.length ?? 0) > 10) throw new Error('a maximum of 10 reference images is supported');\n    for (const reference of input.request.referenceImageUrls ?? []) {\n      let url: URL;\n      try { url = new URL(reference); } catch { throw new Error('reference images must be valid HTTPS URLs'); }\n      if (url.protocol !== 'https:') throw new Error('reference images must use HTTPS');\n    }
+    if (!input.request.prompt.trim()) throw new Error('image prompt is required');
+    if (input.request.prompt.length > 12000) throw new Error('image prompt is too long');
+    if ((input.request.referenceImageUrls?.length ?? 0) > 10) throw new Error('a maximum of 10 reference images is supported');
+    for (const reference of input.request.referenceImageUrls ?? []) {
+      let url: URL;
+      try { url = new URL(reference); } catch { throw new Error('reference images must be valid HTTPS URLs'); }
+      if (url.protocol !== 'https:') throw new Error('reference images must use HTTPS');
+    }
     const estimate = this.policy.estimate(input.provider, input.model, input.request);
     if (!Number.isFinite(estimate) || estimate < 0) throw new Error('invalid image cost estimate');
     if (estimate > input.maxCostUsd) throw new Error('estimated image cost exceeds the request limit');
