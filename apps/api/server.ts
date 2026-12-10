@@ -27,7 +27,8 @@ import {
 // --- load env ---
 const env: Record<string, string> = {};
 try {
-  for (const line of readFileSync(new URL('../../.env', import.meta.url), 'utf8').split('\n')) {
+  for (const line of readFileSync(new URL('../../.env', import.meta.url), 'utf8').split('
+')) {
     const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
     if (m) env[m[1]] = m[2];
   }
@@ -209,7 +210,9 @@ const studioBackend = {
         referenceAssetIds: Array.isArray(input.referenceAssetIds) ? input.referenceAssetIds.map(String) : [],
       }) };
     }
-    if (action === 'characters/update') return { profile: await profileService.update(organizationId, String(input.id), Number(input.expectedVersion), input.patch as never) };\n    if (action === 'characters/archive') return { profile: await profileService.archive(organizationId, String(input.id)) };\n    if (action === 'characters') return { profiles: await profileService.listCharacters(organizationId, projectId) };
+    if (action === 'characters/update') return { profile: await profileService.update(organizationId, String(input.id), Number(input.expectedVersion), input.patch as never) };
+    if (action === 'characters/archive') return { profile: await profileService.archive(organizationId, String(input.id)) };
+    if (action === 'characters') return { profiles: await profileService.listCharacters(organizationId, projectId) };
     if (action === 'environments' && input.name) {
       return { profile: await profileService.createEnvironment({
         organizationId, projectId, name: String(input.name), description: String(input.description ?? ''),
@@ -217,7 +220,9 @@ const studioBackend = {
         referenceAssetIds: Array.isArray(input.referenceAssetIds) ? input.referenceAssetIds.map(String) : [],
       }) };
     }
-    if (action === 'environments/update') return { profile: await profileService.update(organizationId, String(input.id), Number(input.expectedVersion), input.patch as never) };\n    if (action === 'environments/archive') return { profile: await profileService.archive(organizationId, String(input.id)) };\n    if (action === 'environments') return { profiles: await profileService.listEnvironments(organizationId, projectId) };
+    if (action === 'environments/update') return { profile: await profileService.update(organizationId, String(input.id), Number(input.expectedVersion), input.patch as never) };
+    if (action === 'environments/archive') return { profile: await profileService.archive(organizationId, String(input.id)) };
+    if (action === 'environments') return { profiles: await profileService.listEnvironments(organizationId, projectId) };
     if (action === 'documents/storyboard' || action === 'documents/timeline') {
       const type = action.endsWith('storyboard') ? 'storyboard' : 'timeline';
       const key = organizationId + ':' + projectId + ':' + type;
