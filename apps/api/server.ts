@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { HiggsfieldProvider } from '@cineflow/providers';
+import { FalProvider, HiggsfieldProvider } from '@cineflow/providers';
 import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore } from '@cineflow/media-generation';
 import { ContinuityProfileService, InMemoryProfileStore } from '@cineflow/continuity';
 import { LocalStorageDriver } from '@cineflow/storage';
@@ -133,6 +133,8 @@ const artifactStorageAdapter = {
 // --- Creative Studio services (local in-memory draft stores; PostgreSQL activation is deferred to VPS deployment) ---
 const imageJobStore = new InMemoryImageGenerationStore();
 const profileService = new ContinuityProfileService(new InMemoryProfileStore());
+const falVideo = process.env.FAL_KEY ? new FalProvider({ apiKey: process.env.FAL_KEY }) : undefined;
+const videoJobs = new Map<string, { organizationId: string; job: import('@cineflow/providers').VideoGenerationJob }>();
 const higgsfieldKey = process.env.HIGGSFIELD_API_KEY ?? env.HIGGSFIELD_API_KEY;
 const higgsfield = higgsfieldKey ? new HiggsfieldProvider({
   apiKey: higgsfieldKey,
@@ -244,7 +246,7 @@ const agentApi = new AgentApi({
   artifacts: artifactStorageAdapter as never,
 });
 
-export { db, repo, agentKeys, artifacts, controlPlane, productionService, agentApi };
+export { db, repo, agentKeys, artifacts, controlPlane, productionService, agentApi, imageGeneration, studioBackend, falVideo, videoJobs };
 
 // --- HTTP server ---
 export function startServer(port = 8080) {
@@ -269,6 +271,88 @@ export function startServer(port = 8080) {
   const staticDir = fileURLToPath(new URL('../../packages/web-ui/dist/public', import.meta.url));
   const base = createCineflowServer(web, agentRoutes, staticDir) as unknown as (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void;
   const server = createServer(async (req, res) => {
+
+    // Stateless Streamable HTTP MCP endpoint. A scoped deployment token is required.
+    if (url.pathname === '/mcp' && req.method === 'POST') {
+      const expected = process.env.CINEFLOW_MCP_TOKEN;
+      const supplied = (req.headers.authorization ?? '').replace(/^Bearer\\s+/i, '');
+      if (!expected || supplied !== expected) {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'unauthorized' } }));
+        return;
+      }
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      let rpc: { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
+      try { rpc = JSON.parse(body) as typeof rpc; } catch {
+        res.writeHead(400, { 'content-type': 'application/json' }); res.end('{}'); return;
+      }
+      const id = rpc.id ?? null;
+      const result = async (): Promise<unknown> => {
+        if (rpc.method === 'initialize') return {
+          protocolVersion: '2025-06-18',
+          capabilities: { tools: {} },
+          serverInfo: { name: 'cineflow', version: '0.2.0' },
+        };
+        if (rpc.method === 'notifications/initialized') return {};
+        if (rpc.method === 'ping') return {};
+        if (rpc.method === 'tools/list') return { tools: [
+          { name: 'cineflow_generate_image', description: 'Generate a Seedream image through the configured Studio image provider. Returns a generation job.', inputSchema: { type: 'object', properties: { prompt: { type: 'string' }, projectId: { type: 'string' }, aspectRatio: { type: 'string', enum: ['landscape','portrait','square'] }, resolution: { type: 'string', enum: ['1k','1.5k','2k'] }, maxCostUsd: { type: 'number' }, idempotencyKey: { type: 'string' } }, required: ['prompt','idempotencyKey'] } },
+          { name: 'cineflow_submit_image_to_video', description: 'Animate an existing image with MiniMax H3 Max Turbo on fal. Returns a provider job ID.', inputSchema: { type: 'object', properties: { imageUrl: { type: 'string' }, prompt: { type: 'string' }, durationSeconds: { type: 'number' }, projectId: { type: 'string' }, aspectRatio: { type: 'string', enum: ['landscape','portrait','square'] } }, required: ['imageUrl','prompt','durationSeconds'] } },
+          { name: 'cineflow_get_video_job', description: 'Check a MiniMax video generation job and retrieve its output URL when complete.', inputSchema: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] } },
+          { name: 'cineflow_update_storyboard', description: 'Save the complete storyboard document for a project.', inputSchema: { type: 'object', properties: { projectId: { type: 'string' }, content: {} }, required: ['content'] } },
+          { name: 'cineflow_update_timeline', description: 'Save the complete ordered scene timeline for a project before rendering.', inputSchema: { type: 'object', properties: { projectId: { type: 'string' }, content: {} }, required: ['content'] } },
+          { name: 'cineflow_get_timeline', description: 'Read the saved timeline document for a project.', inputSchema: { type: 'object', properties: { projectId: { type: 'string' } } } },
+          { name: 'cineflow_get_production', description: 'Read production status and metadata.', inputSchema: { type: 'object', properties: { productionId: { type: 'string' } }, required: ['productionId'] } },
+          { name: 'cineflow_start_production', description: 'Start an existing production using CINEFLOW production services and canonical render workflow.', inputSchema: { type: 'object', properties: { productionId: { type: 'string' } }, required: ['productionId'] } }
+        ] };
+        if (rpc.method !== 'tools/call') throw new Error('unsupported MCP method');
+        const params = rpc.params ?? {};
+        const name = String(params.name ?? '');
+        const args = (params.arguments ?? {}) as Record<string, unknown>;
+        const organizationId = process.env.CINEFLOW_MCP_ORGANIZATION_ID ?? 'default';
+        const userId = process.env.CINEFLOW_MCP_USER_ID ?? 'mcp-agent';
+        let value: unknown;
+        if (name === 'cineflow_generate_image') {
+          const request = { prompt: String(args.prompt ?? ''), aspectRatio: args.aspectRatio as 'landscape'|'portrait'|'square'|undefined, resolution: String(args.resolution ?? '1k') };
+          const created = await imageGeneration.create({ organizationId, projectId: String(args.projectId ?? 'default'), createdBy: userId, idempotencyKey: String(args.idempotencyKey), provider: 'higgsfield', model: 'bytedance/seedream/v5.0/pro/text-to-image', request, maxCostUsd: Number(args.maxCostUsd ?? 0.1) });
+          value = created.job;
+        } else if (name === 'cineflow_submit_image_to_video') {
+          if (!falVideo) throw new Error('FAL_KEY is not configured on the CINEFLOW server');
+          const job = await falVideo.submit({ mode: 'image-to-video', prompt: String(args.prompt), durationSeconds: Number(args.durationSeconds), aspectRatio: args.aspectRatio as 'landscape'|'portrait'|'square'|undefined, referenceImageUrls: [String(args.imageUrl)] });
+          videoJobs.set(job.providerJobId, { organizationId, job });
+          value = job;
+        } else if (name === 'cineflow_get_video_job') {
+          if (!falVideo) throw new Error('FAL_KEY is not configured on the CINEFLOW server');
+          const record = videoJobs.get(String(args.jobId));
+          if (!record || record.organizationId !== organizationId) throw new Error('video job not found');
+          const job = await falVideo.getJob(record.job);
+          videoJobs.set(job.providerJobId, { organizationId, job });
+          value = job;
+        } else if (name === 'cineflow_update_storyboard' || name === 'cineflow_update_timeline') {
+          const action = name.endsWith('storyboard') ? 'documents/storyboard' : 'documents/timeline';
+          value = await studioBackend.handle({ organizationId, userId, action, payload: { projectId: String(args.projectId ?? 'default'), content: args.content } });
+        } else if (name === 'cineflow_get_timeline') {
+          value = await studioBackend.handle({ organizationId, userId, action: 'documents/timeline', payload: { projectId: String(args.projectId ?? 'default') } });
+        } else if (name === 'cineflow_get_production') {
+          value = await productionService.get(organizationId, String(args.productionId));
+        } else if (name === 'cineflow_start_production') {
+          value = await productionService.start(organizationId, String(args.productionId), userId);
+        } else throw new Error('unknown CINEFLOW MCP tool: ' + name);
+        return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value };
+      };
+      if (rpc.method === 'notifications/initialized') { res.writeHead(202); res.end(); return; }
+      try {
+        const output = await result();
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id, result: output }));
+      } catch (error) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message: error instanceof Error ? error.message : 'MCP request failed' } }));
+      }
+      return;
+    }
+
     // Signed artifact endpoint (shared by web download + agent artifact:read).
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
     if (url.pathname === '/v1/artifacts/signed') {
