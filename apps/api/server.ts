@@ -133,7 +133,7 @@ const artifactStorageAdapter = {
 // --- Creative Studio services (local in-memory draft stores; PostgreSQL activation is deferred to VPS deployment) ---
 const imageJobStore = new InMemoryImageGenerationStore();
 const profileService = new ContinuityProfileService(new InMemoryProfileStore());
-const falVideo = process.env.FAL_KEY ? new FalProvider({ apiKey: process.env.FAL_KEY }) : undefined;
+const falVideo = process.env.FAL_KEY ? new FalProvider({ apiKey: process.env.FAL_KEY, videoModel: process.env.FAL_VIDEO_MODEL ?? env.FAL_VIDEO_MODEL }) : undefined;
 const videoJobs = new Map<string, { organizationId: string; job: import('@cineflow/providers').VideoGenerationJob }>();
 const higgsfieldKey = process.env.HIGGSFIELD_API_KEY ?? env.HIGGSFIELD_API_KEY;
 const higgsfield = higgsfieldKey ? new HiggsfieldProvider({
