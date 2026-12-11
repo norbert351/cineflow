@@ -52,4 +52,35 @@ describe('FalProvider', () => {
       retryable: true,
     });
   });
+
+  it('submits MiniMax image-to-video through fal queue and polls the result', async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ request_id: 'req-1', status_url: 'https://queue.fal.run/status/req-1', response_url: 'https://queue.fal.run/result/req-1' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'COMPLETED' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ video: { url: 'https://fal.media/out.mp4', content_type: 'video/mp4' } }), { status: 200 }));
+    const provider = new FalProvider({ apiKey: 'k' }, { fetchImpl });
+    const submitted = await provider.submit({
+      mode: 'image-to-video',
+      prompt: 'A slow cinematic camera push',
+      durationSeconds: 5,
+      referenceImageUrls: ['https://example.com/scene.png'],
+    });
+    expect(submitted.providerJobId).toBe('req-1');
+    expect(submitted.status).toBe('queued');
+    const completed = await provider.getJob(submitted);
+    expect(completed.status).toBe('succeeded');
+    expect(completed.outputUrl).toBe('https://fal.media/out.mp4');
+    const [, init] = fetchImpl.mock.calls[0] ?? [];
+    const body = JSON.parse((init?.body as string) ?? '{}');
+    expect(body.image_url).toBe('https://example.com/scene.png');
+    expect(body.prompt).toBe('A slow cinematic camera push');
+  });
+
+  it('rejects video generation without an image reference', async () => {
+    const provider = new FalProvider({ apiKey: 'k' }, { fetchImpl: makeFetch({}) });
+    await expect(provider.submit({
+      mode: 'image-to-video', prompt: 'animate', durationSeconds: 5,
+    })).rejects.toThrow('requires image-to-video mode and one reference image URL');
+  });
+
 });

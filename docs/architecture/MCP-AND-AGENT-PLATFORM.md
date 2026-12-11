@@ -134,3 +134,17 @@ An external MCP client can:
 7. Request a render using the canonical RenderPlan path.
 8. Read QA status and artifact metadata.
 9. Be denied access to another tenant's project and to publishing when the required scope is absent.
+
+
+## 9. Initial hosted MCP implementation
+
+The API exposes a stateless Streamable HTTP JSON-RPC endpoint at `POST /mcp`. Configure a long random `CINEFLOW_MCP_TOKEN` and send it as a Bearer token. The initial deployment binds the agent to `CINEFLOW_MCP_ORGANIZATION_ID` and `CINEFLOW_MCP_USER_ID`; this is suitable for a trusted single-organization deployment, not yet a multi-tenant SaaS authentication system.
+
+Implemented tools:
+- `cineflow_generate_image`: creates an image generation job through the existing Studio image service.
+- `cineflow_submit_image_to_video`: submits MiniMax H3 Max Turbo image-to-video through fal and returns immediately with a provider job ID.
+- `cineflow_get_video_job`: polls fal and returns the output URL when ready.
+- `cineflow_update_storyboard`, `cineflow_update_timeline`, `cineflow_get_timeline`: read and write Studio documents.
+- `cineflow_get_production`, `cineflow_start_production`: use the existing production service and canonical production pipeline.
+
+Current limitations: MCP video job records and Studio documents are in-memory and reset on restart. The timeline document API is not yet translated into the canonical RenderPlan, so saving a timeline and starting a production are separate operations until that adapter is implemented. Image generation still uses the currently configured Studio image provider. The MCP endpoint does not expose publishing or arbitrary filesystem/shell tools.

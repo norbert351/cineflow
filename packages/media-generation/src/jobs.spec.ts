@@ -1,0 +1,54 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore } from './jobs.js';
+
+describe('image generation jobs', () => {
+  it('creates idempotent jobs and enqueues only once', async () => {
+    const store = new InMemoryImageGenerationStore();
+    const queue = { enqueue: vi.fn() };
+    const policy = { estimate: () => 0.054, authorize: vi.fn() };
+    const service = new ImageGenerationService(store, queue, policy);
+    const input = {
+      organizationId: 'org-a', projectId: 'project-a', createdBy: 'user-a',
+      idempotencyKey: 'image-request-0001', provider: 'higgsfield',
+      model: 'bytedance/seedream/v5.0/pro/text-to-image',
+      request: { prompt: 'Cinematic aerial view of a coastal city', aspectRatio: 'landscape' as const },
+      maxCostUsd: 0.1,
+    };
+    const first = await service.create(input);
+    const replay = await service.create(input);
+    expect(first.job.jobId).toBe(replay.job.jobId);
+    expect(replay.replayed).toBe(true);
+    expect(queue.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects requests over their cost limit before creating a job', async () => {
+    const store = new InMemoryImageGenerationStore();
+    const queue = { enqueue: vi.fn() };
+    const service = new ImageGenerationService(store, queue, { estimate: () => 0.2, authorize: vi.fn() });
+    await expect(service.create({
+      organizationId: 'org-a', projectId: 'project-a', createdBy: 'user-a',
+      idempotencyKey: 'image-request-0002', provider: 'higgsfield', model: 'seedream',
+      request: { prompt: 'A shot' }, maxCostUsd: 0.1,
+    })).rejects.toThrow(/exceeds/);
+    expect(await store.list('org-a')).toHaveLength(0);
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('runs provider generation asynchronously and isolates jobs by tenant', async () => {
+    const store = new InMemoryImageGenerationStore();
+    const created = await store.create({
+      organizationId: 'org-a', projectId: 'project-a', createdBy: 'user-a',
+      idempotencyKey: 'image-request-0003', provider: 'higgsfield', model: 'seedream',
+      request: { prompt: 'A cinematic frame' }, estimatedCostUsd: 0.054,
+    });
+    const provider = { generate: vi.fn().mockResolvedValue({
+      provider: 'higgsfield', providerItemId: 'provider-1', kind: 'image',
+      url: 'https://cdn.example/image.png', downloadUrl: 'https://cdn.example/image.png',
+      license: 'standard', mimeType: 'image/png', tags: [], score: 7,
+    }) };
+    const worker = new ImageGenerationWorker(store, { get: () => provider });
+    const result = await worker.process('org-a', created.job.jobId);
+    expect(result?.status).toBe('succeeded');
+    expect(await store.get('org-b', created.job.jobId)).toBeUndefined();
+  });
+});
