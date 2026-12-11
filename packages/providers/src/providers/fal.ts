@@ -41,7 +41,7 @@ const SIZES = {
  */
 export class FalProvider extends ProviderBase implements ImageGenProvider, VideoGenProvider {
   readonly id = 'fal' as const;
-  readonly capabilities = ['image-generation'] as const;
+  readonly capabilities = ['image-generation', 'video-generation'] as const;
 
   private readonly apiKey: string;
   private readonly model: string;
