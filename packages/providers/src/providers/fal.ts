@@ -92,7 +92,7 @@ export class FalProvider extends ProviderBase implements ImageGenProvider, Video
     });
   }
 
-  async getJob(job: Pick<VideoGenerationJob, 'providerJobId' | 'statusUrl' | 'outputUrl'>): Promise<VideoGenerationJob> {
+  async getJob(job: Pick<VideoGenerationJob, 'providerJobId' | 'statusUrl'> & { outputUrl?: string }): Promise<VideoGenerationJob> {
     const statusUrl = job.statusUrl ?? `https://queue.fal.run/${this.videoModel}/requests/${job.providerJobId}/status`;
     const statusResponse = await this.run((signal) => this.fetchImpl(statusUrl, {
       headers: { authorization: `Key ${this.apiKey}` }, signal,
