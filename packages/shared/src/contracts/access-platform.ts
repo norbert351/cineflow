@@ -3,8 +3,7 @@ import { z } from 'zod';
 /**
  * Access-layer contracts (Agent + Web). LLM provider configuration,
  * artifact records and delivery, agent keys and scopes, production status
- * views and video results. Exactly two user-facing LLM providers exist:
- * OpenAI and Anthropic.
+ * views and video results. OpenAI, Anthropic and DeepSeek are supported LLM providers.
  */
 
 // ------------------------------------------------------------------ LLM
