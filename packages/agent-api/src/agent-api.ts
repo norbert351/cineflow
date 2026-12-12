@@ -74,6 +74,13 @@ export const AGENT_SCOPES: readonly AgentScope[] = [
   'artifact:read',
   'quality:read',
   'channel:read',
+  'research:read',
+  'studio:read',
+  'studio:write',
+  'generation:image',
+  'generation:video',
+  'generation:read',
+  'generation:cancel',
 ];
 
 /** Publish scopes deliberately do not exist in this milestone. */
