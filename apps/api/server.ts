@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider } from '@cineflow/providers';
+import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider, ProviderRegistry, type VideoGenProvider } from '@cineflow/providers';
 import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore, VideoGenerationService, InMemoryVideoGenerationStore } from '@cineflow/media-generation';
 import { ContinuityProfileService, InMemoryProfileStore } from '@cineflow/continuity';
 import { LocalStorageDriver } from '@cineflow/storage';
@@ -140,10 +140,13 @@ const falVideo = (process.env.FAL_KEY ?? env.FAL_KEY)
       textVideoModel: process.env.FAL_TEXT_VIDEO_MODEL ?? env.FAL_TEXT_VIDEO_MODEL,
     })
   : undefined;
+const generationProviders = new ProviderRegistry();
+if (falVideo) generationProviders.register(falVideo);
 const videoGeneration = new VideoGenerationService(new InMemoryVideoGenerationStore(), {
-  get: (id: string) => {
-    if (id !== 'fal' || !falVideo) throw new Error('fal.ai video generation is not configured');
-    return falVideo;
+  get: (id: string): VideoGenProvider => {
+    const provider = generationProviders.byCapability('video-generation').find((candidate) => candidate.id === id);
+    if (!provider) throw new Error(`video generation provider ${id} is not registered or does not expose video-generation capability`);
+    return provider as VideoGenProvider;
   },
 }, {
   estimate: (provider, model, request) => {
