@@ -192,7 +192,7 @@ const searxng = searxngBaseUrl ? new SearxngProvider({ baseUrl: searxngBaseUrl }
 const researchService = {
   research: async (query: string) => {
     if (!firecrawl && !searxng) throw new Error('Configure FIRECRAWL_API_KEY/FIRECRAWL_BASE_URL or SEARXNG_BASE_URL to enable web research');
-    let results;
+    let results: Awaited<ReturnType<FirecrawlProvider['search']>>;
     let provider: 'firecrawl' | 'searxng' = firecrawl ? 'firecrawl' : 'searxng';
     try { results = await (firecrawl ?? searxng!).search({ query, limit: 6 }); }
     catch (error) {
@@ -458,7 +458,7 @@ export function startServer(port = 8080) {
             : name === 'cineflow_create_creative_blueprint' ? 'creative_blueprint'
             : name === 'cineflow_create_scene_plan' ? 'scene_plan' : 'storyboard';
           const documentType = kind === 'story_brief' ? 'creative_brief' : kind;
-          value = await creativeService.generate(kind, args);
+          value = await creativeService.generate(kind, { ...args, organizationId, projectId: pid });
           await studioBackend.handle({ organizationId, userId, action: 'documents/' + documentType, payload: { projectId: pid, content: value } });
         } else if (name === 'cineflow_get_document' || name === 'cineflow_update_document') {
           const documentType = String(args.documentType ?? '');
