@@ -22,6 +22,7 @@ export interface VideoGenerationJob {
 export interface VideoGenerationStore {
   create(input: Omit<VideoGenerationJob, 'jobId' | 'status' | 'createdAt' | 'updatedAt'>): Promise<{ job: VideoGenerationJob; replayed: boolean }>;
   get(organizationId: string, jobId: string): Promise<VideoGenerationJob | undefined>;
+  findByIdempotency(organizationId: string, idempotencyKey: string): Promise<VideoGenerationJob | undefined>;
   list(organizationId: string, projectId?: string): Promise<VideoGenerationJob[]>;
   update(organizationId: string, jobId: string, patch: Partial<VideoGenerationJob>): Promise<VideoGenerationJob>;
 }
@@ -60,6 +61,11 @@ export class InMemoryVideoGenerationStore implements VideoGenerationStore {
   async get(organizationId: string, jobId: string) {
     const job = this.jobs.get(jobId);
     return job?.organizationId === organizationId ? structuredClone(job) : undefined;
+  }
+
+  async findByIdempotency(organizationId: string, idempotencyKey: string) {
+    const jobId = this.idempotency.get(organizationId + ':' + idempotencyKey);
+    return jobId ? this.get(organizationId, jobId) : undefined;
   }
 
   async list(organizationId: string, projectId?: string) {
@@ -103,6 +109,15 @@ export class VideoGenerationService {
     }
     if (input.request.mode === 'image-to-video' && !input.request.referenceImageUrls?.[0]) {
       throw new Error('image-to-video requires a reference image URL');
+    }
+    const existing = await this.store.findByIdempotency(input.organizationId, input.idempotencyKey);
+    if (existing) {
+      if (existing.providerJob && !existing.usageRecorded && this.policy.record) {
+        await this.policy.record(input.organizationId, existing.providerJob, existing.request, existing.estimatedCostUsd);
+        const job = await this.store.update(input.organizationId, existing.jobId, { usageRecorded: true });
+        return { job, replayed: true };
+      }
+      return { job: existing, replayed: true };
     }
     const estimate = this.policy.estimate(input.provider, input.model, input.request);
     if (!Number.isFinite(estimate) || estimate < 0) throw new Error('invalid video cost estimate');
