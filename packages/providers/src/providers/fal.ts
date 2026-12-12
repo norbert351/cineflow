@@ -28,7 +28,6 @@ const SIZES = {
 } as const;
 const TURBO_I2V = 'minimax/h3-max-turbo/image-to-video';
 const TURBO_T2V = 'minimax/h3-max-turbo/text-to-video';
-const MAX_REFERENCE = 'minimax/h3-max/reference-to-video';
 
 export class FalProvider extends ProviderBase implements ImageGenProvider, VideoGenProvider {
   readonly id = 'fal' as const;
@@ -48,7 +47,7 @@ export class FalProvider extends ProviderBase implements ImageGenProvider, Video
 
   async submit(request: VideoGenRequest): Promise<VideoGenerationJob> {
     const model = request.model ?? (request.mode === 'text-to-video' ? this.textVideoModel : this.videoModel);
-    const allowed = [TURBO_I2V, TURBO_T2V, 'minimax/h3-max/image-to-video', 'minimax/h3-max/text-to-video', MAX_REFERENCE];
+    const allowed = [TURBO_I2V, TURBO_T2V];
     if (!allowed.includes(model)) throw new Error(`unsupported fal video model: ${model}`);
     if (request.mode === 'image-to-video' && !request.referenceImageUrls?.[0]) {
       throw new Error('image-to-video requires at least one reference image URL');
@@ -59,11 +58,8 @@ export class FalProvider extends ProviderBase implements ImageGenProvider, Video
     if (request.mode === 'image-to-video' && model.endsWith('/text-to-video')) {
       throw new Error('image-to-video requires an image-to-video model endpoint');
     }
-    if (request.mode === 'reference-to-video' && model !== MAX_REFERENCE) {
-      throw new Error('reference-to-video requires the H3 Max reference-to-video endpoint');
-    }
-    if (request.mode === 'reference-to-video' && !request.referenceImageUrls?.length) {
-      throw new Error('reference-to-video requires at least one reference image URL');
+    if (request.mode === 'reference-to-video') {
+      throw new Error('fal H3 Max Turbo currently supports text-to-video and image-to-video only');
     }
     return this.run(async (signal) => {
       const input: Record<string, unknown> = {
@@ -74,11 +70,7 @@ export class FalProvider extends ProviderBase implements ImageGenProvider, Video
         prompt_expansion_mode: 'disabled',
       };
       if (request.mode === 'image-to-video') input.image_url = request.referenceImageUrls![0];
-      if (request.mode === 'reference-to-video') input.reference_images = request.referenceImageUrls;
       if (request.endFrameUrl) input.end_image_url = request.endFrameUrl;
-      if (request.mode === 'text-to-video' && request.aspectRatio) {
-        input.aspect_ratio = request.aspectRatio === 'portrait' ? '9:16' : request.aspectRatio === 'square' ? '1:1' : '16:9';
-      }
       const response = await this.fetchImpl(`https://queue.fal.run/${model}`, {
         method: 'POST',
         headers: { authorization: `Key ${this.apiKey}`, 'content-type': 'application/json' },
@@ -89,8 +81,6 @@ export class FalProvider extends ProviderBase implements ImageGenProvider, Video
       if (!response.ok) throw failureFromHttpStatus(this.id, response.status, raw);
       const body = JSON.parse(raw) as FalResponse;
       if (!body.request_id) throw failureFromHttpStatus(this.id, 502, 'fal response missing request_id');
-      const turbo = model.includes('h3-max-turbo');
-      const max = model.includes('h3-max') && !turbo;
       return {
         providerJobId: body.request_id,
         provider: this.id,
@@ -99,7 +89,7 @@ export class FalProvider extends ProviderBase implements ImageGenProvider, Video
         statusUrl: body.status_url ?? `https://queue.fal.run/${model}/requests/${body.request_id}/status`,
         cancelUrl: body.cancel_url ?? `https://queue.fal.run/${model}/requests/${body.request_id}/cancel`,
         outputUrl: body.response_url ?? `https://queue.fal.run/${model}/requests/${body.request_id}`,
-        estimatedCostUsd: request.durationSeconds * (turbo ? 0.015 : max ? (model === MAX_REFERENCE ? 0.05 : 0.03) : 0.03),
+        estimatedCostUsd: request.durationSeconds * 0.015,
       };
     });
   }
