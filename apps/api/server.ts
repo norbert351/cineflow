@@ -98,8 +98,8 @@ const productionService = new ProductionService({
 
 // --- Agent backend over the SAME production service ---
 const agentBackend = {
-  createProduction: (input: { organizationId: string; channelId: string; projectId: string; topic: string }) =>
-    productionService.create({ organizationId: input.organizationId, userId: '', channelId: input.channelId, projectId: input.projectId, topic: input.topic }),
+  createProduction: (input: { organizationId: string; channelId: string; projectId: string; topic: string; workflow: string }) =>
+    productionService.create({ organizationId: input.organizationId, userId: '', channelId: input.channelId, projectId: input.projectId, topic: input.topic, workflow: input.workflow }),
   getProduction: async (organizationId: string, productionId: string) => ({ run: await productionService.get(organizationId, productionId) }),
   startProduction: (organizationId: string, productionId: string) => productionService.start(organizationId, productionId, ''),
   pauseProduction: (organizationId: string, productionId: string) => productionService.pause(organizationId, productionId, ''),
