@@ -62,7 +62,7 @@ function escapeHtml(value) {
 }
 function estimateImage() {
   const resolution = $('image-form').elements.resolution.value;
-  $('image-estimate').textContent = resolution === '2k' ? '$0.108' : '$0.054';
+  $('image-estimate').textContent = '$0.045';
 }
 function parseTraits(text) {
   const result = {};
@@ -250,8 +250,8 @@ async function createImage(event) {
     $('image-status').textContent = 'PENDING';
     const result = await api('/api/studio/images', { method: 'POST', body: JSON.stringify({
       projectId: currentProjectId, idempotencyKey: 'studio-' + crypto.randomUUID(),
-      provider: 'higgsfield', model: 'bytedance/seedream/v5.0/pro/' + (request.referenceImageUrls.length ? 'edit' : 'text-to-image'),
-      request, maxCostUsd: resolution === '2k' ? 0.12 : 0.07,
+      provider: 'byteplus',
+      request, maxCostUsd: 0.07,
     })});
     const job = result.job || result;
     jobs.unshift({ jobId: job.jobId, status: job.status?.startsWith('q') ? 'pending' : (job.status || 'pending'), model: job.model || 'Seedream 5.0 Pro', prompt, createdAt: new Date().toISOString() });
