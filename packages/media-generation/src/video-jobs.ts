@@ -118,17 +118,9 @@ export class VideoGenerationService {
       estimatedCostUsd: estimate,
     });
     if (created.replayed) return created;
+    let providerJob: ProviderVideoJob;
     try {
-      const providerJob = await this.providers.get(input.provider).submit({ ...input.request, model: input.model });
-      const job = await this.store.update(input.organizationId, created.job.jobId, {
-        providerJob,
-        status: providerJob.status,
-        estimatedCostUsd: providerJob.estimatedCostUsd ?? estimate,
-        ...(providerJob.status === 'succeeded' || providerJob.status === 'failed' || providerJob.status === 'cancelled'
-          ? { completedAt: new Date().toISOString() } : {}),
-      });
-      await this.policy.record?.(input.organizationId, providerJob, input.request, job.estimatedCostUsd);
-      return { job, replayed: false };
+      providerJob = await this.providers.get(input.provider).submit({ ...input.request, model: input.model });
     } catch (error) {
       const job = await this.store.update(input.organizationId, created.job.jobId, {
         status: 'failed',
@@ -137,6 +129,15 @@ export class VideoGenerationService {
       });
       return { job, replayed: false };
     }
+    const job = await this.store.update(input.organizationId, created.job.jobId, {
+      providerJob,
+      status: providerJob.status,
+      estimatedCostUsd: providerJob.estimatedCostUsd ?? estimate,
+      ...(providerJob.status === 'succeeded' || providerJob.status === 'failed' || providerJob.status === 'cancelled'
+        ? { completedAt: new Date().toISOString() } : {}),
+    });
+    await this.policy.record?.(input.organizationId, providerJob, input.request, job.estimatedCostUsd);
+    return { job, replayed: false };
   }
 
   async get(organizationId: string, jobId: string) {
