@@ -551,6 +551,7 @@ export function buildAuthoritativePipelineArtifacts(options = {}) {
 export function prepareAuthoritativeAudioAssets(options) {
   const { renderPlan, workDir } = options;
   const slicesDir = join(workDir, 'audio-slices');
+  const sfxDir = resolve(options.sfxDir ?? process.env.CINEFLOW_SFX_DIR ?? join(REPO_ROOT, 'assets/sfx'));
   mkdirSync(slicesDir, { recursive: true });
 
   const narrationWav = options.narrationWavPath ?? join(workDir, 'narration.wav');
@@ -610,17 +611,32 @@ export function prepareAuthoritativeAudioAssets(options) {
         }
       }
       audioAssets[track.assetRef] = slicePath;
-    } else {
-      // sfx or ambient track
+    } else if (track.kind === 'sfx') {
+      // Real SFX must be imported through the licensed asset workflow. Never
+      // replace a missing effect with synthetic pink noise and call it SFX.
+      const sourcePath = join(sfxDir, `${safeRef}.mp3`);
+      if (!existsSync(sourcePath)) {
+        throw new Error(`Missing imported sound effect for assetRef ${track.assetRef}. Search and import a CC0 effect before rendering.`);
+      }
       const slicePath = join(slicesDir, `${safeRef}-${track.startMs}-${track.endMs}.wav`);
       if (!existsSync(slicePath)) {
         execFileSync('ffmpeg', [
-          '-y', '-v', 'error',
-          '-f', 'lavfi',
+          '-y', '-v', 'error', '-i', sourcePath,
+          '-t', durSec.toFixed(3),
+          '-af', `apad=pad_dur=${durSec.toFixed(3)},atrim=duration=${durSec.toFixed(3)},afade=t=in:d=${Math.min(0.08, durSec / 4).toFixed(3)},afade=t=out:st=${Math.max(0, durSec - 0.12).toFixed(3)}:d=${Math.min(0.12, durSec / 4).toFixed(3)}`,
+          '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', slicePath,
+        ], { timeout: 120000 });
+      }
+      audioAssets[track.assetRef] = slicePath;
+    } else {
+      // Ambient fallback remains a generated low-level room-tone bed.
+      const slicePath = join(slicesDir, `${safeRef}-${track.startMs}-${track.endMs}.wav`);
+      if (!existsSync(slicePath)) {
+        execFileSync('ffmpeg', [
+          '-y', '-v', 'error', '-f', 'lavfi',
           '-i', `anoisesrc=color=pink:amplitude=0.03:duration=${durSec.toFixed(3)}`,
           '-af', 'lowpass=f=400,highpass=f=80,volume=0.35',
-          '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le',
-          slicePath,
+          '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', slicePath,
         ], { timeout: 120000 });
       }
       audioAssets[track.assetRef] = slicePath;
