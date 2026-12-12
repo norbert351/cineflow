@@ -10,6 +10,8 @@
  * Run:  node apps/api/server.mjs   (or via the platform build below)
  */
 import { readFileSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider, FreesoundProvider, ProviderRegistry, type VideoGenProvider } from '@cineflow/providers';
@@ -221,6 +223,7 @@ const isProductionDeployment = (process.env.NODE_ENV ?? env.NODE_ENV) === 'produ
 const freesound = freesoundKey && (freesoundCommercialApproved || (!isProductionDeployment && freesoundNonCommercialAllowed))
   ? new FreesoundProvider({ apiKey: freesoundKey })
   : undefined;
+const sfxDirectory = resolve(process.env.CINEFLOW_SFX_DIR ?? env.CINEFLOW_SFX_DIR ?? 'assets/sfx');
 const researchService = {
   research: async (query: string) => {
     if (!firecrawl && !searxng) throw new Error('Configure FIRECRAWL_API_KEY/FIRECRAWL_BASE_URL or SEARXNG_BASE_URL to enable web research');
@@ -414,12 +417,13 @@ export function startServer(port = 8080) {
       const project = { type: 'string', description: 'CINEFLOW project ID' };
       const idempotency = { type: 'string', minLength: 8 };
       const tools = [
-        { name: 'cineflow_create_agent_key', description: 'Create a new scoped agent API key. Master MCP token only. The raw key is returned once and must be stored securely by the caller.', inputSchema: objectSchema({ keyId: stringField, label: stringField, scopes: { type: 'array', items: { type: 'string', enum: ['production:create','production:read','production:control','artifact:read','quality:read','channel:read','research:read','studio:read','studio:write','generation:image','generation:video','generation:read','generation:cancel','audio:search'] }, minItems: 1, uniqueItems: true } }, ['keyId','label','scopes']) },
+        { name: 'cineflow_create_agent_key', description: 'Create a new scoped agent API key. Master MCP token only. The raw key is returned once and must be stored securely by the caller.', inputSchema: objectSchema({ keyId: stringField, label: stringField, scopes: { type: 'array', items: { type: 'string', enum: ['production:create','production:read','production:control','artifact:read','quality:read','channel:read','research:read','studio:read','studio:write','generation:image','generation:video','generation:read','generation:cancel','audio:search','audio:import'] }, minItems: 1, uniqueItems: true } }, ['keyId','label','scopes']) },
         { name: 'cineflow_list_agent_keys', description: 'List agent keys for this organization without exposing key hashes or raw secrets. Master MCP token only.', inputSchema: objectSchema({}) },
         { name: 'cineflow_revoke_agent_key', description: 'Revoke an agent API key. Master MCP token only.', inputSchema: objectSchema({ keyId: stringField }, ['keyId']) },
         { name: 'cineflow_list_available_models', description: 'List configured image, video and language models available to this CINEFLOW deployment.', inputSchema: objectSchema({}) },
         { name: 'cineflow_research_topic', description: 'Search the web and collect source material for a production topic. Requires configured Firecrawl or SearXNG.', inputSchema: objectSchema({ projectId: project, query: stringField }, ['query']) },
         { name: 'cineflow_search_sound_effects', description: 'Search Freesound for CC0 sound effects. Results include preview URLs, creator, source URL and CC0 licence metadata. Only CC0 results are returned.', inputSchema: objectSchema({ projectId: project, query: stringField, limit: { type: 'integer', minimum: 1, maximum: 30 }, durationMaxMs: { type: 'integer', minimum: 1 } }, ['query']) },
+        { name: 'cineflow_import_sound_effect', description: 'Import a Freesound CC0 sound effect into the configured CINEFLOW sound library and return a timeline synchronization cue. The sound is rechecked for CC0 before download.', inputSchema: objectSchema({ projectId: project, soundId: stringField, startMs: { type: 'integer', minimum: 0 }, volume: { type: 'number', minimum: 0, maximum: 1 }, sceneId: stringField }, ['soundId','startMs']) },
         { name: 'cineflow_create_story_brief', description: 'Create a sourced story brief with DeepSeek from a topic and optional research.', inputSchema: objectSchema({ projectId: project, topic: stringField, audience: stringField, duration: stringField, sources: { type: 'array', items: { type: 'object' } } }, ['topic']) },
         { name: 'cineflow_generate_script', description: 'Generate a video or documentary script with DeepSeek and save it to the project.', inputSchema: objectSchema({ projectId: project, topic: stringField, brief: {}, audience: stringField, duration: stringField, tone: stringField, sources: { type: 'array', items: { type: 'object' } } }, ['topic']) },
         { name: 'cineflow_create_creative_blueprint', description: 'Create the creative direction and visual language for a production.', inputSchema: objectSchema({ projectId: project, script: {}, channel: stringField, visualStyle: stringField, tone: stringField }, ['script']) },
@@ -474,7 +478,8 @@ export function startServer(port = 8080) {
         const name = String(params.name ?? '');
         const args = (params.arguments ?? {}) as Record<string, unknown>;
         const pid = String(args.projectId ?? 'default');
-        const requiredScope = name === 'cineflow_search_sound_effects' ? 'audio:search'
+        const requiredScope = name === 'cineflow_import_sound_effect' ? 'audio:import'
+          : name === 'cineflow_search_sound_effects' ? 'audio:search'
           : name === 'cineflow_research_topic' ? 'research:read'
           : name === 'cineflow_generate_image' ? 'generation:image'
           : name === 'cineflow_submit_video_generation' ? 'generation:video'
@@ -516,6 +521,26 @@ export function startServer(port = 8080) {
             durationMaxMs: args.durationMaxMs === undefined ? undefined : Number(args.durationMaxMs),
           });
           value = { provider: 'freesound', items, licencePolicy: 'CC0 only', note: 'Search results are previews. Import the selected audio into durable CINEFLOW asset storage before production rendering.' };
+        } else if (name === 'cineflow_import_sound_effect') {
+          if (!freesound) throw new Error('Freesound is not enabled. Configure FREESOUND_API_KEY and either approved commercial API access or explicit non-commercial development mode.');
+          const soundId = String(args.soundId ?? '');
+          const downloaded = await freesound.downloadCc0Preview(soundId);
+          const assetRef = `sfx:freesound-${soundId}`;
+          const safeAssetName = assetRef.replace(/[^a-zA-Z0-9_-]/g, '_');
+          const targetPath = join(sfxDirectory, `${safeAssetName}.mp3`);
+          await mkdir(sfxDirectory, { recursive: true });
+          await writeFile(targetPath, downloaded.bytes);
+          const startMs = Number(args.startMs);
+          const endMs = startMs + Math.max(1, downloaded.durationMs);
+          const sceneId = args.sceneId === undefined ? undefined : String(args.sceneId);
+          value = {
+            assetRef, sourcePath: targetPath, sourceUrl: downloaded.sourceUrl,
+            author: downloaded.author, licenseName: 'Creative Commons 0',
+            licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+            attributionRequired: false, durationMs: downloaded.durationMs,
+            timelineSyncEntry: { id: `freesound-${soundId}`, kind: 'sfx', ...(sceneId ? { sceneId } : {}), startMs, endMs, ref: assetRef, label: `Freesound CC0 effect ${soundId}` },
+            instruction: 'Add timelineSyncEntry to timeline.synchronization.sfx. The canonical renderer resolves assetRef from CINEFLOW_SFX_DIR.',
+          };
         } else if (name === 'cineflow_research_topic') {
           const sources = await researchService.research(String(args.query ?? ''));
           value = { sources };
