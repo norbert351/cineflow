@@ -50,6 +50,41 @@ export class FreesoundProvider extends ProviderBase implements AudioSearchProvid
     this.apiKey = config.apiKey;
   }
 
+
+  /** Download a CC0 preview after re-checking its licence against the API. */
+  async downloadCc0Preview(soundId: string): Promise<{ bytes: Uint8Array; contentType: string; durationMs: number; sourceUrl: string; author?: string }> {
+    if (!/^\\d+$/.test(soundId)) throw new Error('soundId must be a numeric Freesound ID');
+    return this.run(async (signal) => {
+      const detailsResponse = await this.fetchImpl(`https://freesound.org/apiv2/sounds/${soundId}/?fields=id,name,username,license,duration,url,previews`, {
+        headers: { authorization: `Token ${this.apiKey}` }, signal,
+      });
+      const detailsText = await detailsResponse.text();
+      if (!detailsResponse.ok) throw failureFromHttpStatus(this.id, detailsResponse.status, detailsText);
+      const details = JSON.parse(detailsText) as FreesoundHit;
+      if (details.license !== 'Creative Commons 0') throw new Error('Only Creative Commons 0 sound effects can be imported');
+      const preview = details.previews?.['preview-hq-mp3'] ?? details.previews?.['preview-lq-mp3'];
+      if (!preview) throw new Error('Freesound sound does not provide an MP3 preview');
+      const previewUrl = new URL(preview);
+      if (previewUrl.protocol !== 'https:' || !(previewUrl.hostname === 'freesound.org' || previewUrl.hostname.endsWith('.freesound.org'))) {
+        throw new Error('Freesound returned an untrusted preview URL');
+      }
+      const audioResponse = await this.fetchImpl(previewUrl, { signal });
+      if (!audioResponse.ok) throw failureFromHttpStatus(this.id, audioResponse.status, await audioResponse.text());
+      const contentType = (audioResponse.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+      if (!['audio/mpeg', 'audio/mp3', 'application/octet-stream'].includes(contentType)) {
+        throw new Error(`Freesound preview has unsupported content type: ${contentType || 'unknown'}`);
+      }
+      const declaredSize = Number(audioResponse.headers.get('content-length') ?? 0);
+      if (declaredSize > 25 * 1024 * 1024) throw new Error('Freesound preview exceeds the 25 MB import limit');
+      const bytes = new Uint8Array(await audioResponse.arrayBuffer());
+      if (bytes.byteLength === 0 || bytes.byteLength > 25 * 1024 * 1024) throw new Error('Freesound preview is empty or exceeds the 25 MB import limit');
+      return {
+        bytes, contentType: 'audio/mpeg', durationMs: Math.round((details.duration ?? 0) * 1000),
+        sourceUrl: `https://freesound.org/s/${soundId}/`, author: details.username,
+      };
+    });
+  }
+
   async search(request: AudioSearchRequest): Promise<MediaItem[]> {
     if (request.kind !== 'sfx') return [];
 
