@@ -443,7 +443,9 @@ export function startServer(port = 8080) {
           : name === 'cineflow_cancel_video_job' || name === 'cineflow_cancel_image_job' ? 'generation:cancel'
           : name === 'cineflow_get_video_job' || name === 'cineflow_get_image_job' || name === 'cineflow_list_image_jobs' || name === 'cineflow_estimate_generation_cost' || name === 'cineflow_list_available_models' ? 'generation:read'
           : name === 'cineflow_create_production' ? 'production:create'
-          : name === 'cineflow_get_production' || name === 'cineflow_list_productions' || name === 'cineflow_get_quality_status' || name === 'cineflow_list_production_artifacts' || name === 'cineflow_get_artifact_download' ? 'production:read'
+          : name === 'cineflow_get_quality_status' ? 'quality:read'
+          : name === 'cineflow_list_production_artifacts' || name === 'cineflow_get_artifact_download' ? 'artifact:read'
+          : name === 'cineflow_get_production' || name === 'cineflow_list_productions' ? 'production:read'
           : name === 'cineflow_start_production' || name === 'cineflow_pause_production' || name === 'cineflow_resume_production' || name === 'cineflow_cancel_production' || name === 'cineflow_retry_production' ? 'production:control'
           : name === 'cineflow_get_document' || name === 'cineflow_get_storyboard' || name === 'cineflow_get_timeline' || name === 'cineflow_list_characters' || name === 'cineflow_list_environments' ? 'studio:read'
           : name.startsWith('cineflow_') ? 'studio:write' : undefined;
