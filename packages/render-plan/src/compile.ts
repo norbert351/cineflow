@@ -218,9 +218,9 @@ function compileAudioTracks(plan: EditPlan, timeline: TimelinePlan, audioPaths: 
       sourcePath: audioPaths[`sfx:${entry.id}`],
       startMs: entry.startMs,
       endMs: entry.endMs,
-      volume: 0.8,
-      fadeInMs: 0,
-      fadeOutMs: 0,
+      volume: 0.35,
+      fadeInMs: 40,
+      fadeOutMs: 120,
     });
   }
   for (const interaction of plan.audioInteractionMap.entries.filter((entry) => entry.kind === 'sfx-cue')) {
@@ -231,9 +231,9 @@ function compileAudioTracks(plan: EditPlan, timeline: TimelinePlan, audioPaths: 
       sourcePath: audioPaths[`sfx:${interaction.interactionId}`],
       startMs: interaction.startMs,
       endMs: interaction.endMs,
-      volume: 0.8,
-      fadeInMs: 0,
-      fadeOutMs: 0,
+      volume: 0.35,
+      fadeInMs: 40,
+      fadeOutMs: 120,
     });
   }
 
@@ -259,8 +259,8 @@ function compileAudioTracks(plan: EditPlan, timeline: TimelinePlan, audioPaths: 
       endMs: interaction.endMs,
       volume: 0,
       silenceMs: interaction.endMs - interaction.startMs,
-      fadeInMs: 0,
-      fadeOutMs: 0,
+      fadeInMs: 40,
+      fadeOutMs: 120,
     });
   }
 
