@@ -614,9 +614,10 @@ export function prepareAuthoritativeAudioAssets(options) {
     } else if (track.kind === 'sfx') {
       // Real SFX must be imported through the licensed asset workflow. Never
       // replace a missing effect with synthetic pink noise and call it SFX.
-      const sourcePath = join(sfxDir, `${safeRef}.mp3`);
-      if (!existsSync(sourcePath)) {
-        throw new Error(`Missing imported sound effect for assetRef ${track.assetRef}. Search and import a CC0 effect before rendering.`);
+      const supportedSfxExtensions = ['.wav', '.mp3', '.ogg', '.flac', '.m4a', '.aiff', '.aif', '.aac'];
+      const sourcePath = supportedSfxExtensions.map((extension) => join(sfxDir, `${safeRef}${extension}`)).find(existsSync);
+      if (!sourcePath) {
+        throw new Error(`Missing imported sound effect for assetRef ${track.assetRef}. Search the local sound library and import the selected effect before rendering.`);
       }
       const slicePath = join(slicesDir, `${safeRef}-${track.startMs}-${track.endMs}.wav`);
       if (!existsSync(slicePath)) {

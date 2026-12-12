@@ -10,11 +10,10 @@
  * Run:  node apps/api/server.mjs   (or via the platform build below)
  */
 import { readFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider, FreesoundProvider, ProviderRegistry, type VideoGenProvider } from '@cineflow/providers';
+import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider, ProviderRegistry, type VideoGenProvider } from '@cineflow/providers';
+import { searchLocalSoundEffects, importLocalSoundEffect } from './sound-library.mjs';
 import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore, VideoGenerationService, InMemoryVideoGenerationStore } from '@cineflow/media-generation';
 import { ContinuityProfileService, InMemoryProfileStore } from '@cineflow/continuity';
 import { LocalStorageDriver } from '@cineflow/storage';
@@ -216,14 +215,8 @@ const firecrawlBaseUrl = process.env.FIRECRAWL_BASE_URL ?? env.FIRECRAWL_BASE_UR
 const firecrawl = firecrawlKey || firecrawlBaseUrl ? new FirecrawlProvider({ apiKey: firecrawlKey, baseUrl: firecrawlBaseUrl }) : undefined;
 const searxngBaseUrl = process.env.SEARXNG_BASE_URL ?? env.SEARXNG_BASE_URL;
 const searxng = searxngBaseUrl ? new SearxngProvider({ baseUrl: searxngBaseUrl }) : undefined;
-const freesoundKey = process.env.FREESOUND_API_KEY ?? env.FREESOUND_API_KEY;
-const freesoundCommercialApproved = (process.env.FREESOUND_API_COMMERCIAL_LICENSE_CONFIRMED ?? env.FREESOUND_API_COMMERCIAL_LICENSE_CONFIRMED) === 'true';
-const freesoundNonCommercialAllowed = (process.env.FREESOUND_API_NONCOMMERCIAL_USE ?? env.FREESOUND_API_NONCOMMERCIAL_USE) === 'true';
-const isProductionDeployment = (process.env.NODE_ENV ?? env.NODE_ENV) === 'production';
-const freesound = freesoundKey && (freesoundCommercialApproved || (!isProductionDeployment && freesoundNonCommercialAllowed))
-  ? new FreesoundProvider({ apiKey: freesoundKey })
-  : undefined;
-const sfxDirectory = resolve(process.env.CINEFLOW_SFX_DIR ?? env.CINEFLOW_SFX_DIR ?? 'assets/sfx');
+const sfxLibraryDirectory = process.env.CINEFLOW_SFX_LIBRARY_DIR ?? env.CINEFLOW_SFX_LIBRARY_DIR ?? 'assets/sfx-library';
+const sfxDirectory = process.env.CINEFLOW_SFX_DIR ?? env.CINEFLOW_SFX_DIR ?? 'assets/sfx';
 const researchService = {
   research: async (query: string) => {
     if (!firecrawl && !searxng) throw new Error('Configure FIRECRAWL_API_KEY/FIRECRAWL_BASE_URL or SEARXNG_BASE_URL to enable web research');
@@ -422,8 +415,8 @@ export function startServer(port = 8080) {
         { name: 'cineflow_revoke_agent_key', description: 'Revoke an agent API key. Master MCP token only.', inputSchema: objectSchema({ keyId: stringField }, ['keyId']) },
         { name: 'cineflow_list_available_models', description: 'List configured image, video and language models available to this CINEFLOW deployment.', inputSchema: objectSchema({}) },
         { name: 'cineflow_research_topic', description: 'Search the web and collect source material for a production topic. Requires configured Firecrawl or SearXNG.', inputSchema: objectSchema({ projectId: project, query: stringField }, ['query']) },
-        { name: 'cineflow_search_sound_effects', description: 'Search Freesound for CC0 sound effects. Results include preview URLs, creator, source URL and CC0 licence metadata. Only CC0 results are returned.', inputSchema: objectSchema({ projectId: project, query: stringField, limit: { type: 'integer', minimum: 1, maximum: 30 }, durationMaxMs: { type: 'integer', minimum: 1 } }, ['query']) },
-        { name: 'cineflow_import_sound_effect', description: 'Import a Freesound CC0 sound effect into the configured CINEFLOW sound library and return a timeline synchronization cue. The sound is rechecked for CC0 before download.', inputSchema: objectSchema({ projectId: project, soundId: stringField, startMs: { type: 'integer', minimum: 0 }, sceneId: stringField }, ['soundId','startMs']) },
+        { name: 'cineflow_search_sound_effects', description: 'Search the locally installed, license-accepted sound-effects library by filename, folder and metadata. No external API key or recurring provider fee is required.', inputSchema: objectSchema({ projectId: project, query: stringField, limit: { type: 'integer', minimum: 1, maximum: 50 } }, ['query']) },
+        { name: 'cineflow_import_sound_effect', description: 'Select a sound from the local licensed library, copy it into the renderer working audio directory and return a timeline synchronization cue. Sound files remain local and are only used synchronized in the user’s video projects.', inputSchema: objectSchema({ projectId: project, soundId: stringField, startMs: { type: 'integer', minimum: 0 }, sceneId: stringField }, ['soundId','startMs']) },
         { name: 'cineflow_create_story_brief', description: 'Create a sourced story brief with DeepSeek from a topic and optional research.', inputSchema: objectSchema({ projectId: project, topic: stringField, audience: stringField, duration: stringField, sources: { type: 'array', items: { type: 'object' } } }, ['topic']) },
         { name: 'cineflow_generate_script', description: 'Generate a video or documentary script with DeepSeek and save it to the project.', inputSchema: objectSchema({ projectId: project, topic: stringField, brief: {}, audience: stringField, duration: stringField, tone: stringField, sources: { type: 'array', items: { type: 'object' } } }, ['topic']) },
         { name: 'cineflow_create_creative_blueprint', description: 'Create the creative direction and visual language for a production.', inputSchema: objectSchema({ projectId: project, script: {}, channel: stringField, visualStyle: stringField, tone: stringField }, ['script']) },
@@ -513,40 +506,24 @@ export function startServer(port = 8080) {
             value = { keyId: String(args.keyId), status: 'REVOKED' };
           }
         } else if (name === 'cineflow_search_sound_effects') {
-          if (!freesound) throw new Error('Freesound is not enabled. Configure FREESOUND_API_KEY and either approved commercial API access or explicit non-commercial development mode.');
-          const items = await freesound.search({
+          const items = await searchLocalSoundEffects({
+            libraryDirectory: sfxLibraryDirectory,
             query: String(args.query ?? ''),
-            kind: 'sfx',
             limit: Number(args.limit ?? 20),
-            durationMaxMs: args.durationMaxMs === undefined ? undefined : Number(args.durationMaxMs),
           });
-          value = { provider: 'freesound', items, licencePolicy: 'CC0 only', note: 'Search results are previews. Import the selected audio into durable CINEFLOW asset storage before production rendering.' };
-        } else if (name === 'cineflow_import_sound_effect') {
-          if (!freesound) throw new Error('Freesound is not enabled. Configure FREESOUND_API_KEY and either approved commercial API access or explicit non-commercial development mode.');
-          const soundId = String(args.soundId ?? '');
-          const downloaded = await freesound.downloadCc0Preview(soundId);
-          const assetRef = `sfx:freesound-${soundId}`;
-          const safeAssetName = assetRef.replace(/[^a-zA-Z0-9_-]/g, '_');
-          const targetPath = join(sfxDirectory, `${safeAssetName}.mp3`);
-          await mkdir(sfxDirectory, { recursive: true });
-          await writeFile(targetPath, downloaded.bytes);
-          await writeFile(join(sfxDirectory, `${safeAssetName}.json`), JSON.stringify({
-            assetRef, soundId, provider: 'freesound', sourceUrl: downloaded.sourceUrl,
-            author: downloaded.author, licenseName: 'Creative Commons 0',
-            licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
-            attributionRequired: false, importedAt: new Date().toISOString(),
-          }, null, 2));
-          const startMs = Number(args.startMs);
-          const endMs = startMs + Math.max(1, downloaded.durationMs);
-          const sceneId = args.sceneId === undefined ? undefined : String(args.sceneId);
           value = {
-            assetRef, sourcePath: targetPath, sourceUrl: downloaded.sourceUrl,
-            author: downloaded.author, licenseName: 'Creative Commons 0',
-            licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
-            attributionRequired: false, durationMs: downloaded.durationMs,
-            timelineSyncEntry: { id: `freesound-${soundId}`, kind: 'sfx', ...(sceneId ? { sceneId } : {}), startMs, endMs, ref: assetRef, label: `Freesound CC0 effect ${soundId}` },
-            instruction: 'Add timelineSyncEntry to timeline.synchronization.sfx. The canonical renderer resolves assetRef from CINEFLOW_SFX_DIR.',
+            provider: 'local-library',
+            items,
+            note: 'Search results come only from the locally installed library. Sonniss bundle sounds are for synchronized project use and must never be redistributed as standalone files or used for AI training.',
           };
+        } else if (name === 'cineflow_import_sound_effect') {
+          value = await importLocalSoundEffect({
+            libraryDirectory: sfxLibraryDirectory,
+            assetDirectory: sfxDirectory,
+            soundId: String(args.soundId ?? ''),
+            startMs: Number(args.startMs),
+            sceneId: args.sceneId === undefined ? undefined : String(args.sceneId),
+          });
         } else if (name === 'cineflow_research_topic') {
           const sources = await researchService.research(String(args.query ?? ''));
           value = { sources };
