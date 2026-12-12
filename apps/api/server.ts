@@ -539,35 +539,37 @@ export function startServer(port = 8080) {
           const idempotencyKey = String(args.idempotencyKey);
           const idem = organizationId + ':' + idempotencyKey;
           const existingJobId = videoIdempotency.get(idem);
-          if (existingJobId) {
-            const existing = videoJobs.get(existingJobId);
-            if (existing) { value = existing.job; break; }
+          const existing = existingJobId ? videoJobs.get(existingJobId) : undefined;
+          if (existing) {
+            value = existing.job;
+          } else {
+            if (idempotencyKey.length < 8) throw new Error('an idempotency key of at least 8 characters is required');
+            const estimatedCostUsd = durationSeconds * 0.015;
+            const maxCostUsd = Number(args.maxCostUsd ?? 0.1);
+            if (!Number.isFinite(maxCostUsd) || maxCostUsd < estimatedCostUsd) throw new Error(`estimated video cost $${estimatedCostUsd.toFixed(3)} exceeds maxCostUsd`);
+            await repo.usage.enforce(organizationId, 'AI_CALLS', 1);
+            const imageUrl = String(args.imageUrl ?? '');
+            const job = await falVideo.submit({
+              mode, prompt: String(args.prompt ?? ''), durationSeconds,
+              resolution: String(args.resolution ?? '768P'),
+              ...(mode === 'image-to-video' ? { referenceImageUrls: [imageUrl] } : {}),
+            });
+            videoJobs.set(job.providerJobId, { organizationId, job });
+            videoIdempotency.set(idem, job.providerJobId);
+            await repo.usage.record({
+              schemaVersion: '1.0.0',
+              eventId: 'video_' + job.providerJobId,
+              organizationId,
+              provider: 'fal',
+              operation: 'AI_GENERATION',
+              units: durationSeconds,
+              costKind: 'ESTIMATED',
+              estimatedCostUsd: job.estimatedCostUsd,
+              timestamp: new Date().toISOString(),
+              metadata: { jobId: job.providerJobId, model: job.model, mode },
+            });
+            value = job;
           }
-          const estimatedCostUsd = durationSeconds * 0.015;
-          const maxCostUsd = Number(args.maxCostUsd ?? 0.1);
-          if (!Number.isFinite(maxCostUsd) || maxCostUsd < estimatedCostUsd) throw new Error(`estimated video cost $${estimatedCostUsd.toFixed(3)} exceeds maxCostUsd`);
-          await repo.usage.enforce(organizationId, 'AI_CALLS', 1);
-          const imageUrl = String(args.imageUrl ?? '');
-          const job = await falVideo.submit({
-            mode, prompt: String(args.prompt ?? ''), durationSeconds,
-            resolution: String(args.resolution ?? '768P'),
-            ...(mode === 'image-to-video' ? { referenceImageUrls: [imageUrl] } : {}),
-          });
-          videoJobs.set(job.providerJobId, { organizationId, job });
-          videoIdempotency.set(idem, job.providerJobId);
-          await repo.usage.record({
-            schemaVersion: '1.0.0',
-            eventId: 'video_' + job.providerJobId,
-            organizationId,
-            provider: 'fal',
-            operation: 'AI_GENERATION',
-            units: durationSeconds,
-            costKind: 'ESTIMATED',
-            estimatedCostUsd: job.estimatedCostUsd,
-            timestamp: new Date().toISOString(),
-            metadata: { jobId: job.providerJobId, model: job.model, mode },
-          });
-          value = job;
         } else if (name === 'cineflow_get_video_job' || name === 'cineflow_cancel_video_job') {
           if (!falVideo) throw new Error('FAL_KEY is not configured on the CINEFLOW server');
           const jobId = String(args.jobId);
