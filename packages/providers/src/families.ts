@@ -104,8 +104,10 @@ export interface VideoGenRequest {
 export interface VideoGenerationJob {
   providerJobId: string;
   provider: string;
+  model?: string;
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   statusUrl?: string;
+  cancelUrl?: string;
   cancelUrl?: string;
   outputUrl?: string;
   thumbnailUrl?: string;
