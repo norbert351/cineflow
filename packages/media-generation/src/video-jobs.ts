@@ -11,6 +11,7 @@ export interface VideoGenerationJob {
   request: VideoGenRequest;
   status: ProviderVideoJob['status'] | 'submitting';
   estimatedCostUsd: number;
+  usageRecorded?: boolean;
   providerJob?: ProviderVideoJob;
   error?: { code: string; message: string; retryable: boolean };
   createdAt: string;
@@ -117,7 +118,14 @@ export class VideoGenerationService {
       request: input.request,
       estimatedCostUsd: estimate,
     });
-    if (created.replayed) return created;
+    if (created.replayed) {
+      if (created.job.providerJob && !created.job.usageRecorded && this.policy.record) {
+        await this.policy.record(input.organizationId, created.job.providerJob, created.job.request, created.job.estimatedCostUsd);
+        const job = await this.store.update(input.organizationId, created.job.jobId, { usageRecorded: true });
+        return { job, replayed: true };
+      }
+      return created;
+    }
     let providerJob: ProviderVideoJob;
     try {
       providerJob = await this.providers.get(input.provider).submit({ ...input.request, model: input.model });
@@ -136,7 +144,11 @@ export class VideoGenerationService {
       ...(providerJob.status === 'succeeded' || providerJob.status === 'failed' || providerJob.status === 'cancelled'
         ? { completedAt: new Date().toISOString() } : {}),
     });
-    await this.policy.record?.(input.organizationId, providerJob, input.request, job.estimatedCostUsd);
+    if (this.policy.record) {
+      await this.policy.record(input.organizationId, providerJob, input.request, job.estimatedCostUsd);
+      const recordedJob = await this.store.update(input.organizationId, job.jobId, { usageRecorded: true });
+      return { job: recordedJob, replayed: false };
+    }
     return { job, replayed: false };
   }
 
