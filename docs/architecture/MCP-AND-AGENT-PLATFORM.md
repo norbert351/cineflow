@@ -13,7 +13,7 @@ External agent / Studio
 -> provider adapters and the canonical renderer
 -> asset storage and production artifacts
 
-MCP is a transport adapter. It must not implement provider logic, access database tables, shell out to FFmpeg or bypass the canonical render pipeline.
+MCP is a transport adapter. It must not implement provider logic, access database tables, shell out to FFmpeg or bypass the canonical render pipeline. Video jobs resolve providers through the shared `ProviderRegistry` `video-generation` capability and the `VideoGenProvider` contract, then call the provider-neutral `VideoGenerationService`.
 
 ## 2. Connection
 
@@ -127,10 +127,11 @@ These are explicit deployment gates, not features that should be described as du
 - Validate JSON-RPC method and tool arguments.
 - Reject oversized request bodies.
 - Authenticate before executing tools.
-- Enforce tenant ownership and per-tool scope on every call.
+- Enforce tenant ownership and an explicit least-privilege scope on every scoped-agent tool call. Unknown or unmapped tools are denied by default. Agent-key administration is master-token-only.
+- Use the shared `PermissionModel` for organization-role authorization. It denies access when no membership role is present. No allow-all permission callback is used.
 - Keep provider credentials server-side.
 - Return stable tool results and error messages.
-- Never expose raw database queries, filesystem paths or shell commands.
+- Never expose raw database queries, filesystem paths or shell commands. Runtime storage paths are configured through environment settings, not fixed VPS home-directory paths.
 - Keep publishing disabled unless a separately reviewed publishing policy and scope are introduced.
 
 ## 7. Acceptance tests
