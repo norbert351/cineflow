@@ -39,18 +39,20 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
   // The topic and channel come from the persisted production, NEVER hardcoded.
   let prodTopic = 'a topic';
   let prodChannelId = '';
+  let prodWorkflow = 'standard';
   try {
     const run = await repositories.runs.get(organizationId, productionId);
     if (run) {
       prodTopic = run.topic || prodTopic;
       prodChannelId = run.channelId || '';
+      prodWorkflow = run.workflow || 'standard';
     }
   } catch (e) {
     report.warn = `could not read production record; using defaults (${e instanceof Error ? e.message : 'error'})`;
   }
 
   // Build the production context consumed by every stage script.
-  const context = { productionId, topic: prodTopic, channelId: prodChannelId };
+  const context = { productionId, topic: prodTopic, channelId: prodChannelId, workflow: prodWorkflow };
   // Resolve the ChannelConfig file (niche -> configs/channels/<niche>-*.json)
   // so channel-specific behavior lives ONLY in configuration (Part 4).
   let channelConfig = {};
