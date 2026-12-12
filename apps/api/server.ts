@@ -287,8 +287,9 @@ const studioBackend = {
     if (action === 'environments/update') return { profile: await profileService.update(organizationId, String(input.id), Number(input.expectedVersion), input.patch as never) };
     if (action === 'environments/archive') return { profile: await profileService.archive(organizationId, String(input.id)) };
     if (action === 'environments') return { profiles: await profileService.listEnvironments(organizationId, projectId) };
-    if (action === 'documents/storyboard' || action === 'documents/timeline') {
-      const type = action.endsWith('storyboard') ? 'storyboard' : 'timeline';
+    const documentMatch = action.match(/^documents\/(research|creative_brief|script|creative_blueprint|scene_plan|storyboard|timeline)$/);
+    if (documentMatch) {
+      const type = documentMatch[1]!;
       const key = organizationId + ':' + projectId + ':' + type;
       if (input.content !== undefined) {
         const previous = studioDocuments.get(key);
@@ -369,6 +370,14 @@ export function startServer(port = 8080) {
       const idempotency = { type: 'string', minLength: 8 };
       const tools = [
         { name: 'cineflow_list_available_models', description: 'List configured image, video and language models available to this CINEFLOW deployment.', inputSchema: objectSchema({}) },
+        { name: 'cineflow_research_topic', description: 'Search the web and collect source material for a production topic. Requires configured Firecrawl or SearXNG.', inputSchema: objectSchema({ projectId: project, query: stringField }, ['query']) },
+        { name: 'cineflow_create_story_brief', description: 'Create a sourced story brief with DeepSeek from a topic and optional research.', inputSchema: objectSchema({ projectId: project, topic: stringField, audience: stringField, duration: stringField, sources: { type: 'array', items: { type: 'object' } } }, ['topic']) },
+        { name: 'cineflow_generate_script', description: 'Generate a video or documentary script with DeepSeek and save it to the project.', inputSchema: objectSchema({ projectId: project, topic: stringField, brief: {}, audience: stringField, duration: stringField, tone: stringField, sources: { type: 'array', items: { type: 'object' } } }, ['topic']) },
+        { name: 'cineflow_create_creative_blueprint', description: 'Create the creative direction and visual language for a production.', inputSchema: objectSchema({ projectId: project, script: {}, channel: stringField, visualStyle: stringField, tone: stringField }, ['script']) },
+        { name: 'cineflow_create_scene_plan', description: 'Create a structured scene plan from a script and creative brief.', inputSchema: objectSchema({ projectId: project, script: {}, brief: {}, targetDuration: stringField, channel: stringField }, ['script']) },
+        { name: 'cineflow_generate_storyboard', description: 'Turn a scene plan into a structured storyboard for the Studio.', inputSchema: objectSchema({ projectId: project, scenePlan: {}, characterIds: { type: 'array', items: stringField }, environmentIds: { type: 'array', items: stringField } }, ['scenePlan']) },
+        { name: 'cineflow_get_document', description: 'Read a saved research, brief, script, creative blueprint, scene plan, storyboard or timeline document.', inputSchema: objectSchema({ projectId: project, documentType: { type: 'string', enum: ['research','creative_brief','script','creative_blueprint','scene_plan','storyboard','timeline'] } }, ['documentType']) },
+        { name: 'cineflow_update_document', description: 'Save or revise a project production document.', inputSchema: objectSchema({ projectId: project, documentType: { type: 'string', enum: ['research','creative_brief','script','creative_blueprint','scene_plan','storyboard','timeline'] }, content: {} }, ['documentType','content']) },
         { name: 'cineflow_estimate_generation_cost', description: 'Estimate image or video generation cost before submitting a paid job.', inputSchema: objectSchema({ kind: { type: 'string', enum: ['image','video'] }, model: stringField, durationSeconds: { type: 'number', minimum: 1 }, resolution: stringField }, ['kind','model']) },
         { name: 'cineflow_generate_image', description: 'Generate a Seedream image through BytePlus ModelArk. Returns an asynchronous CINEFLOW image job.', inputSchema: objectSchema({ prompt: stringField, projectId: project, aspectRatio: { type: 'string', enum: ['landscape','portrait','square'] }, resolution: { type: 'string', enum: ['1k','1.5k','2k'] }, referenceImageUrls: { type: 'array', items: stringField, maxItems: 10 }, maxCostUsd: { type: 'number', minimum: 0 }, idempotencyKey: idempotency }, ['prompt','idempotencyKey']) },
         { name: 'cineflow_list_image_jobs', description: 'List image generation jobs for a project.', inputSchema: objectSchema({ projectId: project }) },
@@ -413,7 +422,27 @@ export function startServer(port = 8080) {
         const args = (params.arguments ?? {}) as Record<string, unknown>;
         const pid = String(args.projectId ?? 'default');
         let value: unknown;
-        if (name === 'cineflow_list_available_models') {
+        if (name === 'cineflow_research_topic') {
+          const sources = await researchService.research(String(args.query ?? ''));
+          value = { sources };
+          await studioBackend.handle({ organizationId, userId, action: 'documents/research', payload: { projectId: pid, content: value } });
+        } else if (name === 'cineflow_create_story_brief' || name === 'cineflow_generate_script' || name === 'cineflow_create_creative_blueprint' || name === 'cineflow_create_scene_plan' || name === 'cineflow_generate_storyboard') {
+          const kind = name === 'cineflow_create_story_brief' ? 'story_brief'
+            : name === 'cineflow_generate_script' ? 'script'
+            : name === 'cineflow_create_creative_blueprint' ? 'creative_blueprint'
+            : name === 'cineflow_create_scene_plan' ? 'scene_plan' : 'storyboard';
+          const documentType = kind === 'story_brief' ? 'creative_brief' : kind;
+          value = await creativeService.generate(kind, args);
+          await studioBackend.handle({ organizationId, userId, action: 'documents/' + documentType, payload: { projectId: pid, content: value } });
+        } else if (name === 'cineflow_get_document' || name === 'cineflow_update_document') {
+          const documentType = String(args.documentType ?? '');
+          const allowed = ['research','creative_brief','script','creative_blueprint','scene_plan','storyboard','timeline'];
+          if (!allowed.includes(documentType)) throw new Error('unsupported document type');
+          value = await studioBackend.handle({
+            organizationId, userId, action: 'documents/' + documentType,
+            payload: name === 'cineflow_update_document' ? { projectId: pid, content: args.content } : { projectId: pid },
+          });
+        } else if (name === 'cineflow_list_available_models') {
           value = {
             language: (process.env.DEEPSEEK_API_KEY ?? env.DEEPSEEK_API_KEY) ? [{ provider: 'deepseek', model: process.env.DEEPSEEK_MODEL ?? env.DEEPSEEK_MODEL ?? 'deepseek-chat' }] : [],
             image: byteplus ? [{ provider: 'byteplus', model: seedreamEndpoint }] : [],
