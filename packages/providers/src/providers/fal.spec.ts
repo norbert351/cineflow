@@ -88,7 +88,7 @@ describe('FalProvider', () => {
     const body = JSON.parse((init?.body as string) ?? '{}');
     expect(body.prompt_expansion_mode).toBe('disabled');
     expect(body.resolution).toBe('768P');
-    expect(body.aspect_ratio).toBe('16:9');
+    expect(body.aspect_ratio).toBeUndefined();
   });
 
   it('rejects video generation without an image reference', async () => {
