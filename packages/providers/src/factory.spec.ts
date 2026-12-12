@@ -76,6 +76,16 @@ describe('buildRegistry', () => {
     expect(registry.has('freesound')).toBe(false);
   });
 
+  it('enables Freesound in production only after commercial API approval', () => {
+    const registry = buildRegistry({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'x',
+      FREESOUND_API_KEY: 'fs-key',
+      FREESOUND_API_COMMERCIAL_LICENSE_CONFIRMED: 'true',
+    } as never);
+    expect(registry.has('freesound')).toBe(true);
+  });
+
   it('exposes render and storage capabilities', () => {
     const registry = buildRegistry(FULL_ENV as never);
     const render = registry.byCapability('render');
