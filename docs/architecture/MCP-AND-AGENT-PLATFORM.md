@@ -51,8 +51,9 @@ Research uses the configured Firecrawl or SearXNG service. Creative documents us
 
 ### Audio and sound design
 - `cineflow_search_sound_effects`
+- `cineflow_import_sound_effect`
 
-The sound-effects search returns Freesound CC0-only results with preview URLs, creator and licence metadata. The `audio:search` scope is separate from production and generation permissions. Preview URLs are temporary discovery results, selected sounds must be ingested into durable asset storage before rendering. Freesound's free API terms are non-commercial. Production deployments must have a separate commercial API agreement confirmed before the adapter is enabled.
+The sound-effects search returns Freesound CC0-only results with preview URLs, creator and licence metadata. `cineflow_import_sound_effect` rechecks the sound's licence, downloads its MP3 preview, and stores it under the configured `CINEFLOW_SFX_DIR`. The `audio:search` and `audio:import` scopes are separate from production and generation permissions. Imported sound IDs become timeline SFX references. The canonical renderer resolves those references to real audio files and fails clearly when an imported SFX is missing, rather than substituting generated noise. Freesound's free API terms are non-commercial. Production deployments must have a separate commercial API agreement confirmed before the adapter is enabled.
 
 ### Models and generation
 - `cineflow_list_available_models`
@@ -108,6 +109,7 @@ Scoped MCP keys support:
 - `generation:read`
 - `generation:cancel`
 - `audio:search`
+- `audio:import`
 - `production:create`
 - `production:read`
 - `production:control`
@@ -155,6 +157,7 @@ An external MCP client must be able to:
 10. Retrieve production QA status and signed artifact download URLs.
 11. Be denied access to another organization's records.
 12. Search for sound effects and receive only CC0 results with source and licence metadata.
+13. Import a CC0 effect, place its returned cue in timeline synchronization, and render the real audio asset.
 
 A timeline draft is not a render plan. Rendering must continue through:
 
