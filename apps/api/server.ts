@@ -477,8 +477,9 @@ export function startServer(port = 8080) {
           : name === 'cineflow_get_production' || name === 'cineflow_list_productions' ? 'production:read'
           : name === 'cineflow_start_production' || name === 'cineflow_pause_production' || name === 'cineflow_resume_production' || name === 'cineflow_cancel_production' || name === 'cineflow_retry_production' ? 'production:control'
           : name === 'cineflow_get_document' || name === 'cineflow_get_storyboard' || name === 'cineflow_get_timeline' || name === 'cineflow_list_characters' || name === 'cineflow_list_environments' ? 'studio:read'
-          : name.startsWith('cineflow_') ? 'studio:write' : undefined;
-        if (scopedAgentContext && requiredScope && !scopedAgentContext.key.scopes.includes(requiredScope as never)) {
+          : name === 'cineflow_create_story_brief' || name === 'cineflow_generate_script' || name === 'cineflow_create_creative_blueprint' || name === 'cineflow_create_scene_plan' || name === 'cineflow_generate_storyboard' || name === 'cineflow_update_document' || name === 'cineflow_create_character' || name === 'cineflow_update_character' || name === 'cineflow_archive_character' || name === 'cineflow_create_environment' || name === 'cineflow_update_environment' || name === 'cineflow_archive_environment' || name === 'cineflow_update_storyboard' || name === 'cineflow_update_timeline' ? 'studio:write' : undefined;
+        if (scopedAgentContext && !requiredScope) throw new Error(`MCP tool ${name} has no configured agent scope and is denied by default`);
+        if (scopedAgentContext && !scopedAgentContext.key.scopes.includes(requiredScope as never)) {
           throw new Error(`agent key lacks scope ${requiredScope}`);
         }
         let value: unknown;
