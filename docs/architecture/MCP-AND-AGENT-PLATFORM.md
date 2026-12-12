@@ -57,10 +57,11 @@ Research uses the configured Firecrawl or SearXNG service. Creative documents us
 - `cineflow_get_image_job`
 - `cineflow_cancel_image_job`
 - `cineflow_submit_video_generation`
+- `cineflow_list_video_jobs`
 - `cineflow_get_video_job`
 - `cineflow_cancel_video_job`
 
-Image generation uses BytePlus Seedream 5.0 Pro. Video generation uses MiniMax H3 Max Turbo through fal.ai. The provider keys never leave the server.
+Image generation uses BytePlus Seedream 5.0 Pro. Video generation uses MiniMax H3 Max Turbo through fal.ai. Video jobs use the shared provider-neutral VideoGenerationService with in-memory storage until the PostgreSQL/VPS adapter is implemented. The provider keys never leave the server.
 
 ### Continuity and Studio
 - `cineflow_create_character`
