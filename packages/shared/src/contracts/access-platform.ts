@@ -101,6 +101,7 @@ export const agentScopeSchema = z.enum([
   'generation:video',
   'generation:read',
   'generation:cancel',
+  'audio:search',
 ]);
 
 export const agentKeySchema = z.object({
