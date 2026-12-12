@@ -1,113 +1,85 @@
 # CINEFLOW Model Strategy
 
-Status: Initial integration baseline, benchmark and account access still pending  
-Provider: Higgsfield unified generative media API  
-Documentation reviewed: 2026-12-09
+Status: provider adapters implemented; live account smoke tests and final benchmark remain pending.
 
-## 1. API architecture
+## 1. Approved initial provider stack
 
-Higgsfield exposes multiple image and video models through one authenticated server-side REST API. CINEFLOW sends requests to `https://api.higgsfield.ai/<model-id>`, stores the returned request/job identifiers, polls status URLs and retrieves the completed media. The API key is a server secret and must never be sent to browser code, MCP clients or external agents.
+| Capability | Provider | Model | Configuration |
+|---|---|---|---|
+| Research and scripts | DeepSeek direct | Configurable DeepSeek chat model | `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` |
+| Image generation and reference editing | BytePlus ModelArk direct | Seedream 5.0 Pro deployment | `BYTEPLUS_API_KEY`, `BYTEPLUS_SEEDREAM_MODEL` |
+| Text-to-video and image-to-video | fal.ai | MiniMax H3 Max Turbo | `FAL_KEY`, `FAL_VIDEO_MODEL`, `FAL_TEXT_VIDEO_MODEL` |
 
-The provider adapter is implemented at `packages/providers/src/providers/higgsfield.ts`. It is registered when `HIGGSFIELD_API_KEY` is configured. The environment template is in `.env.example`.
+All credentials remain server-side. The browser, MCP clients and external agents receive provider-neutral job and asset contracts only.
 
-Official quick start: https://open.higgsfield.ai/quick-start
+## 2. BytePlus Seedream 5.0 Pro
 
-## 2. Initial integrated models
+CINEFLOW calls the ModelArk image-generation API directly:
 
-### Images
+- Endpoint: `POST /api/v3/images/generations`
+- Default regional base URL: `https://ark.ap-southeast.bytepluses.com/api/v3`
+- Authentication: Bearer API key.
+- Model: the endpoint ID created in the user's ModelArk account, supplied as `BYTEPLUS_SEEDREAM_MODEL`.
+- Supported reference input: up to 10 image URLs.
+- Resolution values: 1K, 1.5K and 2K.
+- Output: image URL, downloaded and ingested into CINEFLOW asset storage by the media layer.
 
-| Model | Operation | Model ID | Published starting price |
-|---|---|---|---:|
-| Seedream 5.0 Pro | Text-to-image | `bytedance/seedream/v5.0/pro/text-to-image` | $0.054/image at 1K |
-| Seedream 5.0 Pro | Image edit | `bytedance/seedream/v5.0/pro/edit` | $0.054/image at 1K |
-| Seedream 5.0 Pro | 2K image | Same endpoints, resolution 2k | $0.108/image |
-
-Official references:
-- https://open.higgsfield.ai/models/bytedance/seedream/v5.0/pro/text-to-image/api-reference
-- https://open.higgsfield.ai/models/bytedance/seedream/v5.0/pro/edit/api-reference
-
-Soul 2 is listed in the Higgsfield catalogue at a low starting price and has image-to-image reference conditioning. It is a candidate for a later adapter configuration. Do not assume it has the same request schema as Seedream.
-
-### Video
-
-| Model | Operation | Model ID | Published starting price |
-|---|---|---|---:|
-| MiniMax H3 Lite | Text-to-video | `minimax/h3-lite/text-to-video` | $0.025/sec at 480P |
-| MiniMax H3 Lite | Image-to-video | `minimax/h3-lite/image-to-video` | $0.025/sec at 480P |
-| MiniMax H3 Lite | Reference-to-video | `minimax/h3-lite/reference-to-video` | $0.025/sec at 480P |
-| Wan 3.0 | Text-to-video | `alibaba/wan-3.0/text-to-video` | from $0.038/sec |
-| Wan 3.0 | Image-to-video | `alibaba/wan-3.0/image-to-video` | from $0.038/sec |
-| Wan 3.0 | Reference-to-video | `alibaba/wan-3.0/reference-to-video` | from $0.038/sec |
-
-MiniMax H3 Lite supports 4-15 second output. Its documented reference-to-video endpoint supports image, video and audio references. Wan 3.0 supports 2-30 seconds and 480p, 720p or 1080p depending on the operation.
+Do not hardcode a model name as the deployed endpoint ID. BytePlus ModelArk requires the endpoint identifier associated with the user's deployed model.
 
 Official references:
-- https://open.higgsfield.ai/models/minimax/h3-lite/text-to-video/api-reference
-- https://open.higgsfield.ai/models/minimax/h3-lite/image-to-video/api-reference
-- https://open.higgsfield.ai/models/minimax/h3-lite/reference-to-video/api-reference
-- https://open.higgsfield.ai/models/alibaba/wan-3.0/text-to-video/api-reference
-- https://open.higgsfield.ai/models/alibaba/wan-3.0/reference-to-video/api-reference
+- https://docs.byteplus.com/en/docs/modelark/image-generation-api
+- https://docs.byteplus.com/en/docs/ModelArk/seedream-5-0-pro
 
-### Higher-quality escalation
+The configured estimate defaults to USD 0.045 per image and can be changed with `BYTEPLUS_SEEDREAM_ESTIMATED_COST_USD`. Reconcile it against the actual ModelArk billing and usage data before using it for customer billing.
 
-Seedance 2.5 reference-to-video is a later benchmark candidate. It supports image, video and audio inputs and draft-to-final workflows. Draft and finalization are separately billed, so use it only when review quality justifies the added spend.
+## 3. fal.ai MiniMax H3 Max Turbo
 
-Official reference: https://open.higgsfield.ai/models/bytedance/seedance-2.5/reference-to-video/api-reference
+CINEFLOW uses fal's queue API, not a blocking request:
 
-## 3. Initial defaults
+- Image-to-video: `minimax/h3-max-turbo/image-to-video`
+- Text-to-video: `minimax/h3-max-turbo/text-to-video`
+- Authentication: `Authorization: Key <FAL_KEY>`
+- Required prompt expansion field: `prompt_expansion_mode`, defaulted to `disabled`.
+- Resolution values are uppercase: `480P`, `768P`, `1080P`.
+- Image-to-video supplies `image_url`.
+- Jobs retain provider request, status, response and cancellation URLs.
 
-- Image draft: Seedream 5.0 Pro at 1K.
-- Image edit/reference: Seedream 5.0 Pro edit endpoint.
-- Video draft: MiniMax H3 Lite at 480P.
-- Video image/reference workflow: MiniMax H3 Lite endpoints, with Wan 3.0 available as an explicit model choice.
-- Higher-quality escalation: not automatic in the first release. User/project policy must authorize it.
+The published fal pricing table lists H3 Max Turbo at USD 0.015 per generated second. CINEFLOW records this as an estimate, not a guaranteed invoice amount. Provider pricing and model schema must be rechecked before production rollout.
 
-The default is a starting policy, not proof that the model is the best quality-per-dollar for our stories. Benchmark results may change it.
+Official references:
+- https://fal.ai/models/minimax/h3-max-turbo/image-to-video/api
+- https://fal.ai/models/minimax/h3-max-turbo/text-to-video/api
+- https://fal.ai/pricing
 
-## 4. Cost examples
+## 4. DeepSeek
 
-- One Seedream 1K image: approximately $0.054.
-- One Seedream 2K image: approximately $0.108.
-- One 5-second MiniMax H3 Lite 480P clip: approximately $0.125.
-- One 5-second MiniMax H3 Lite 768P clip: approximately $0.20.
-- One 5-second Wan 3.0 clip at the published starting rate: approximately $0.19.
+DeepSeek is called directly through its OpenAI-compatible chat-completions endpoint:
 
-These are published starting-price estimates, not account-specific quotes. Actual pricing depends on model, resolution, duration, operation and current provider terms. Store the price snapshot date and reconcile the provider's actual usage. Do not assume a failed request is always free unless the provider terms for that model say so.
+- Base URL: `https://api.deepseek.com`
+- Authentication: Bearer API key.
+- Default model: `deepseek-chat`, overridable through `DEEPSEEK_MODEL`.
+- Structured creative outputs use JSON-object mode and are validated by the application layer.
 
-## 5. Provider contract and job lifecycle
+Set `DEEPSEEK_INPUT_COST_PER_MILLION_USD` and `DEEPSEEK_OUTPUT_COST_PER_MILLION_USD` from the current account pricing before enabling cost-based routing. Zero means no token cost estimate has been configured, not that inference is free.
 
-CINEFLOW now has:
-- `ImageGenProvider` with optional reference URLs and resolution.
-- `VideoGenProvider` with submit, status retrieval and cancellation.
-- `VideoGenerationJob` as the normalized asynchronous job record.
-- A Higgsfield provider adapter for image generation and initial MiniMax/Wan video operations.
-- Provider registration through `HIGGSFIELD_API_KEY`.
+## 5. Provider architecture rules
 
-The provider adapter is the integration boundary. The next application layer must persist job state, enforce idempotency and budgets, download and validate results, store artifacts and publish job events. Do not keep a long-running generation inside an HTTP request.
+- ScenePlan, VisualPlan, TimelinePlan and RenderPlan never contain vendor-specific behavior.
+- Provider adapters implement capability contracts and normalize outputs.
+- The model router and application services select providers. MCP and REST never call providers directly.
+- Every paid generation request must validate a cost ceiling before submission.
+- Every async request returns a CINEFLOW job ID and can be polled or cancelled where supported.
+- Save provider model ID, settings, references, job IDs, output metadata and estimated/actual cost.
+- Mock provider calls in automated tests. Live smoke tests require explicit operator approval and a strict spend ceiling.
+- No Higgsfield provider, environment variable, SDK, API route or model configuration is part of the approved stack.
 
-## 6. Benchmark before production defaults
+## 6. Benchmark gate
 
-Use matched prompts, references, duration and output targets. Test:
-- Photorealism and skin/fabric texture.
-- Character identity and wardrobe consistency.
-- Motion naturalness and temporal stability.
-- Camera and prompt adherence.
-- Scene coherence, artifacts and facial/hand quality.
-- Output resolution and actual duration.
-- Generation latency, timeout rate and retry rate.
-- Cost per accepted clip, including rejected outputs.
-- Commercial use, storage and retention terms.
+Before setting permanent defaults, compare:
+- Seedream image quality at 1K, 1.5K and 2K.
+- Reference-image consistency across multiple scenes.
+- H3 Max Turbo image-to-video motion, prompt adherence and output quality.
+- H3 Max Turbo text-to-video versus image-to-video for the same creative brief.
+- Actual spend, latency, failure rate and retry cost.
 
-Benchmark one portrait, one two-person scene, one establishing shot, one motion-heavy shot and one recurring-character reference scene. A successful HTTP response is not an accepted creative result.
-
-## 7. Security and cost guardrails
-
-- Keep API keys server-side.
-- No paid API calls in unit tests.
-- Use mocked HTTP fixtures and deterministic tests.
-- Apply project and tenant spend caps before submitting a job.
-- Persist estimated and actual costs separately.
-- Require explicit permission for premium escalation.
-- Cache by normalized prompt, model, settings and reference hashes.
-- Keep model IDs and price tables configurable.
-- Do not expose provider job credentials or arbitrary provider URLs to clients.
+The final default must be selected from benchmark evidence, not from the lowest advertised price alone.
