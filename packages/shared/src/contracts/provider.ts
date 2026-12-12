@@ -28,7 +28,7 @@ export const PROVIDER_IDS = [
   'elevenlabs',
   // music and sound effects
   'pixabay-music',
-  'zapsplat',
+  'freesound',
   // rendering
   'remotion',
   'ffmpeg',
@@ -121,6 +121,10 @@ export const mediaItemSchema = z
     tags: z.array(z.string()).default([]),
     score: z.number().min(0).max(10),
     hash: z.string().min(1).optional(),
+    sourceUrl: z.string().url().optional(),
+    licenseUrl: z.string().url().optional(),
+    licenseName: z.string().min(1).optional(),
+    attributionRequired: z.boolean().optional(),
   })
   .strict();
 
