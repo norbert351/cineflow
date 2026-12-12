@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider } from '@cineflow/providers';
-import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore } from '@cineflow/media-generation';
+import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore, VideoGenerationService, InMemoryVideoGenerationStore } from '@cineflow/media-generation';
 import { ContinuityProfileService, InMemoryProfileStore } from '@cineflow/continuity';
 import { LocalStorageDriver } from '@cineflow/storage';
 import { PermissionModel } from '@cineflow/organizations';
@@ -140,8 +140,29 @@ const falVideo = (process.env.FAL_KEY ?? env.FAL_KEY)
       textVideoModel: process.env.FAL_TEXT_VIDEO_MODEL ?? env.FAL_TEXT_VIDEO_MODEL,
     })
   : undefined;
-const videoJobs = new Map<string, { organizationId: string; job: import('@cineflow/providers').VideoGenerationJob }>();
-const videoIdempotency = new Map<string, string>();
+const videoGeneration = new VideoGenerationService(new InMemoryVideoGenerationStore(), {
+  get: (id: string) => {
+    if (id !== 'fal' || !falVideo) throw new Error('fal.ai video generation is not configured');
+    return falVideo;
+  },
+}, {
+  estimate: (provider, model, request) => {
+    if (provider !== 'fal' || !['minimax/h3-max-turbo/image-to-video','minimax/h3-max-turbo/text-to-video'].includes(model)) throw new Error('unsupported video provider or model');
+    return request.durationSeconds * 0.015;
+  },
+  authorize: async (organizationId, estimate, maxCostUsd) => {
+    if (estimate > maxCostUsd) throw new Error('estimated video cost exceeds request limit');
+    await repo.usage.enforce(organizationId, 'AI_CALLS', 1);
+  },
+  record: async (organizationId, job, request, estimate) => {
+    await repo.usage.record({
+      schemaVersion: '1.0.0', eventId: 'video_' + job.providerJobId, organizationId,
+      provider: 'fal', operation: 'AI_GENERATION', units: request.durationSeconds,
+      costKind: 'ESTIMATED', estimatedCostUsd: estimate, timestamp: new Date().toISOString(),
+      metadata: { jobId: job.providerJobId, model: job.model, mode: request.mode },
+    });
+  },
+});
 const bytePlusKey = process.env.BYTEPLUS_API_KEY ?? env.BYTEPLUS_API_KEY;
 const seedreamEndpoint = process.env.BYTEPLUS_SEEDREAM_MODEL ?? env.BYTEPLUS_SEEDREAM_MODEL;
 const byteplus = bytePlusKey && seedreamEndpoint
@@ -401,6 +422,7 @@ export function startServer(port = 8080) {
         { name: 'cineflow_get_image_job', description: 'Get an image generation job and its output.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
         { name: 'cineflow_cancel_image_job', description: 'Cancel an image generation job.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
         { name: 'cineflow_submit_video_generation', description: 'Submit an asynchronous MiniMax H3 Max Turbo text-to-video or image-to-video job through fal.ai.', inputSchema: objectSchema({ mode: { type: 'string', enum: ['text-to-video','image-to-video'] }, prompt: stringField, imageUrl: stringField, durationSeconds: { type: 'number', minimum: 2, maximum: 30 }, resolution: { type: 'string', enum: ['480P','768P','1080P'] }, projectId: project, maxCostUsd: { type: 'number', minimum: 0 }, idempotencyKey: idempotency }, ['mode','prompt','durationSeconds','idempotencyKey']) },
+        { name: 'cineflow_list_video_jobs', description: 'List video generation jobs for a project.', inputSchema: objectSchema({ projectId: project }) },
         { name: 'cineflow_get_video_job', description: 'Poll a fal video job and return the output URL when ready.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
         { name: 'cineflow_cancel_video_job', description: 'Cancel a queued fal video generation job when the provider permits it.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
         { name: 'cineflow_create_character', description: 'Create a versioned character profile for visual continuity.', inputSchema: objectSchema({ projectId: project, name: stringField, description: stringField, canonicalTraits: { type: 'object' }, referenceAssetIds: { type: 'array', items: stringField } }, ['name']) },
@@ -445,7 +467,7 @@ export function startServer(port = 8080) {
           : name === 'cineflow_generate_image' ? 'generation:image'
           : name === 'cineflow_submit_video_generation' ? 'generation:video'
           : name === 'cineflow_cancel_video_job' || name === 'cineflow_cancel_image_job' ? 'generation:cancel'
-          : name === 'cineflow_get_video_job' || name === 'cineflow_get_image_job' || name === 'cineflow_list_image_jobs' || name === 'cineflow_estimate_generation_cost' || name === 'cineflow_list_available_models' ? 'generation:read'
+          : name === 'cineflow_get_video_job' || name === 'cineflow_list_video_jobs' || name === 'cineflow_get_image_job' || name === 'cineflow_list_image_jobs' || name === 'cineflow_estimate_generation_cost' || name === 'cineflow_list_available_models' ? 'generation:read'
           : name === 'cineflow_create_production' ? 'production:create'
           : name === 'cineflow_get_quality_status' ? 'quality:read'
           : name === 'cineflow_list_production_artifacts' || name === 'cineflow_get_artifact_download' ? 'artifact:read'
@@ -535,57 +557,27 @@ export function startServer(port = 8080) {
         } else if (name === 'cineflow_submit_video_generation') {
           if (!falVideo) throw new Error('FAL_KEY is not configured on the CINEFLOW server');
           const mode = String(args.mode) as 'text-to-video'|'image-to-video';
-          const durationSeconds = Number(args.durationSeconds);
-          if (!Number.isFinite(durationSeconds) || durationSeconds < 2 || durationSeconds > 30) throw new Error('durationSeconds must be between 2 and 30');
-          const idempotencyKey = String(args.idempotencyKey);
-          const idem = organizationId + ':' + idempotencyKey;
-          const existingJobId = videoIdempotency.get(idem);
-          const existing = existingJobId ? videoJobs.get(existingJobId) : undefined;
-          if (existing) {
-            value = existing.job;
-          } else {
-            if (idempotencyKey.length < 8) throw new Error('an idempotency key of at least 8 characters is required');
-            const estimatedCostUsd = durationSeconds * 0.015;
-            const maxCostUsd = Number(args.maxCostUsd ?? 0.1);
-            if (!Number.isFinite(maxCostUsd) || maxCostUsd < estimatedCostUsd) throw new Error(`estimated video cost $${estimatedCostUsd.toFixed(3)} exceeds maxCostUsd`);
-            await repo.usage.enforce(organizationId, 'AI_CALLS', 1);
-            const imageUrl = String(args.imageUrl ?? '');
-            const job = await falVideo.submit({
-              mode, prompt: String(args.prompt ?? ''), durationSeconds,
+          const model = mode === 'text-to-video'
+            ? (process.env.FAL_TEXT_VIDEO_MODEL ?? env.FAL_TEXT_VIDEO_MODEL ?? 'minimax/h3-max-turbo/text-to-video')
+            : (process.env.FAL_VIDEO_MODEL ?? env.FAL_VIDEO_MODEL ?? 'minimax/h3-max-turbo/image-to-video');
+          const created = await videoGeneration.submit({
+            organizationId, projectId: pid, createdBy: userId,
+            idempotencyKey: String(args.idempotencyKey), provider: 'fal', model,
+            request: {
+              mode, prompt: String(args.prompt ?? ''), durationSeconds: Number(args.durationSeconds),
               resolution: String(args.resolution ?? '768P'),
-              ...(mode === 'image-to-video' ? { referenceImageUrls: [imageUrl] } : {}),
-            });
-            videoJobs.set(job.providerJobId, { organizationId, job });
-            videoIdempotency.set(idem, job.providerJobId);
-            await repo.usage.record({
-              schemaVersion: '1.0.0',
-              eventId: 'video_' + job.providerJobId,
-              organizationId,
-              provider: 'fal',
-              operation: 'AI_GENERATION',
-              units: durationSeconds,
-              costKind: 'ESTIMATED',
-              estimatedCostUsd: job.estimatedCostUsd,
-              timestamp: new Date().toISOString(),
-              metadata: { jobId: job.providerJobId, model: job.model, mode },
-            });
-            value = job;
-          }
+              ...(mode === 'image-to-video' ? { referenceImageUrls: [String(args.imageUrl ?? '')] } : {}),
+            },
+            maxCostUsd: Number(args.maxCostUsd ?? 0.1),
+          });
+          value = created.job;
+        } else if (name === 'cineflow_list_video_jobs') {
+          value = await videoGeneration.list(organizationId, pid);
         } else if (name === 'cineflow_get_video_job' || name === 'cineflow_cancel_video_job') {
-          if (!falVideo) throw new Error('FAL_KEY is not configured on the CINEFLOW server');
           const jobId = String(args.jobId);
-          const record = videoJobs.get(jobId);
-          if (!record || record.organizationId !== organizationId) throw new Error('video job not found');
-          if (name === 'cineflow_cancel_video_job') {
-            await falVideo.cancel?.(record.job);
-            const cancelled = { ...record.job, status: 'cancelled' as const };
-            videoJobs.set(jobId, { organizationId, job: cancelled });
-            value = cancelled;
-          } else {
-            const job = await falVideo.getJob(record.job);
-            videoJobs.set(job.providerJobId, { organizationId, job });
-            value = job;
-          }
+          value = name === 'cineflow_cancel_video_job'
+            ? await videoGeneration.cancel(organizationId, jobId)
+            : await videoGeneration.get(organizationId, jobId);
         } else if (name.startsWith('cineflow_create_character') || name.startsWith('cineflow_list_characters') || name.startsWith('cineflow_update_character') || name.startsWith('cineflow_archive_character')) {
           const action = name === 'cineflow_create_character' ? 'characters'
             : name === 'cineflow_list_characters' ? 'characters'
