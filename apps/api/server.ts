@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { FalProvider, HiggsfieldProvider } from '@cineflow/providers';
+import { FalProvider, BytePlusProvider } from '@cineflow/providers';
 import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore } from '@cineflow/media-generation';
 import { ContinuityProfileService, InMemoryProfileStore } from '@cineflow/continuity';
 import { LocalStorageDriver } from '@cineflow/storage';
@@ -133,16 +133,23 @@ const artifactStorageAdapter = {
 // --- Creative Studio services (local in-memory draft stores; PostgreSQL activation is deferred to VPS deployment) ---
 const imageJobStore = new InMemoryImageGenerationStore();
 const profileService = new ContinuityProfileService(new InMemoryProfileStore());
-const falVideo = process.env.FAL_KEY ? new FalProvider({ apiKey: process.env.FAL_KEY, videoModel: process.env.FAL_VIDEO_MODEL ?? env.FAL_VIDEO_MODEL }) : undefined;
+const falVideo = (process.env.FAL_KEY ?? env.FAL_KEY)
+  ? new FalProvider({
+      apiKey: process.env.FAL_KEY ?? env.FAL_KEY,
+      videoModel: process.env.FAL_VIDEO_MODEL ?? env.FAL_VIDEO_MODEL,
+      textVideoModel: process.env.FAL_TEXT_VIDEO_MODEL ?? env.FAL_TEXT_VIDEO_MODEL,
+    })
+  : undefined;
 const videoJobs = new Map<string, { organizationId: string; job: import('@cineflow/providers').VideoGenerationJob }>();
-const higgsfieldKey = process.env.HIGGSFIELD_API_KEY ?? env.HIGGSFIELD_API_KEY;
-const higgsfield = higgsfieldKey ? new HiggsfieldProvider({
-  apiKey: higgsfieldKey,
-  baseUrl: process.env.HIGGSFIELD_BASE_URL ?? env.HIGGSFIELD_BASE_URL,
-  imageModel: process.env.HIGGSFIELD_IMAGE_MODEL ?? env.HIGGSFIELD_IMAGE_MODEL,
-  imageEditModel: process.env.HIGGSFIELD_IMAGE_EDIT_MODEL ?? env.HIGGSFIELD_IMAGE_EDIT_MODEL,
-  imageResolution: (process.env.HIGGSFIELD_IMAGE_RESOLUTION ?? env.HIGGSFIELD_IMAGE_RESOLUTION ?? '1k') as '1k' | '1.5k' | '2k',
-}) : undefined;
+const bytePlusKey = process.env.BYTEPLUS_API_KEY ?? env.BYTEPLUS_API_KEY;
+const seedreamEndpoint = process.env.BYTEPLUS_SEEDREAM_MODEL ?? env.BYTEPLUS_SEEDREAM_MODEL;
+const byteplus = bytePlusKey && seedreamEndpoint
+  ? new BytePlusProvider({
+      apiKey: bytePlusKey,
+      model: seedreamEndpoint,
+      baseUrl: process.env.BYTEPLUS_BASE_URL ?? env.BYTEPLUS_BASE_URL,
+    })
+  : undefined;
 let imageWorker: ImageGenerationWorker;
 const imageQueue = {
   enqueue: async (jobId: string, organizationId: string) => {
@@ -153,16 +160,16 @@ const imageQueue = {
 };
 const imageProviders = {
   get: (id: string) => {
-    if (id !== 'higgsfield' || !higgsfield) throw new Error('Higgsfield is not configured. Add HIGGSFIELD_API_KEY on the server.');
-    return higgsfield;
+    if (id !== 'byteplus' || !byteplus) throw new Error('BytePlus Seedream is not configured. Set BYTEPLUS_API_KEY and BYTEPLUS_SEEDREAM_MODEL on the server.');
+    return byteplus;
   },
 };
 imageWorker = new ImageGenerationWorker(imageJobStore, imageProviders);
 const imageGeneration = new ImageGenerationService(imageJobStore, imageQueue, {
-  estimate: (_provider, model, request) => {
-    if (!model.startsWith('bytedance/seedream/v5.0/pro/')) throw new Error('unsupported image model');
-    const resolution = request.resolution ?? '1k';
-    return resolution === '2k' ? 0.108 : 0.054;
+  estimate: (provider, model, request) => {
+    if (provider !== 'byteplus' || model !== seedreamEndpoint) throw new Error('unsupported image provider or model');
+    if (request.resolution && !['1k', '1.5k', '2k', '1K', '1.5K', '2K'].includes(request.resolution)) throw new Error('Seedream resolution must be 1k, 1.5k or 2k');
+    return Number(process.env.BYTEPLUS_SEEDREAM_ESTIMATED_COST_USD ?? env.BYTEPLUS_SEEDREAM_ESTIMATED_COST_USD ?? 0.045);
   },
   authorize: async (organizationId, estimate, max) => {
     if (estimate > max) throw new Error('image estimate exceeds request budget');
@@ -272,76 +279,192 @@ export function startServer(port = 8080) {
   const base = createCineflowServer(web, agentRoutes, staticDir) as unknown as (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void;
   const server = createServer(async (req, res) => {
 
-    // Stateless Streamable HTTP MCP endpoint. A scoped deployment token is required.
+    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
+    // Stateless Streamable HTTP MCP endpoint. All tools call the same application services as REST and Studio.
     if (url.pathname === '/mcp' && req.method === 'POST') {
-      const expected = process.env.CINEFLOW_MCP_TOKEN;
-      const supplied = (req.headers.authorization ?? '').replace(/^Bearer\\s+/i, '');
+      const expected = process.env.CINEFLOW_MCP_TOKEN ?? env.CINEFLOW_MCP_TOKEN;
+      const authorization = req.headers.authorization ?? '';
+      const supplied = authorization.match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
       if (!expected || supplied !== expected) {
         res.writeHead(401, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'unauthorized' } }));
         return;
       }
       let body = '';
-      for await (const chunk of req) body += chunk;
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 1_000_000) {
+          res.writeHead(413, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'request body too large' } }));
+          return;
+        }
+      }
       let rpc: { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
       try { rpc = JSON.parse(body) as typeof rpc; } catch {
         res.writeHead(400, { 'content-type': 'application/json' }); res.end('{}'); return;
       }
       const id = rpc.id ?? null;
+      const organizationId = process.env.CINEFLOW_MCP_ORGANIZATION_ID ?? env.CINEFLOW_MCP_ORGANIZATION_ID ?? 'default';
+      const userId = process.env.CINEFLOW_MCP_USER_ID ?? env.CINEFLOW_MCP_USER_ID ?? 'mcp-agent';
+      const objectSchema = (properties: Record<string, unknown>, required: string[] = []) => ({
+        type: 'object', properties, required, additionalProperties: false,
+      });
+      const stringField = { type: 'string' };
+      const project = { type: 'string', description: 'CINEFLOW project ID' };
+      const idempotency = { type: 'string', minLength: 8 };
+      const tools = [
+        { name: 'cineflow_list_available_models', description: 'List configured image, video and language models available to this CINEFLOW deployment.', inputSchema: objectSchema({}) },
+        { name: 'cineflow_estimate_generation_cost', description: 'Estimate image or video generation cost before submitting a paid job.', inputSchema: objectSchema({ kind: { type: 'string', enum: ['image','video'] }, model: stringField, durationSeconds: { type: 'number', minimum: 1 }, resolution: stringField }, ['kind','model']) },
+        { name: 'cineflow_generate_image', description: 'Generate a Seedream image through BytePlus ModelArk. Returns an asynchronous CINEFLOW image job.', inputSchema: objectSchema({ prompt: stringField, projectId: project, aspectRatio: { type: 'string', enum: ['landscape','portrait','square'] }, resolution: { type: 'string', enum: ['1k','1.5k','2k'] }, referenceImageUrls: { type: 'array', items: stringField, maxItems: 10 }, maxCostUsd: { type: 'number', minimum: 0 }, idempotencyKey: idempotency }, ['prompt','idempotencyKey']) },
+        { name: 'cineflow_list_image_jobs', description: 'List image generation jobs for a project.', inputSchema: objectSchema({ projectId: project }) },
+        { name: 'cineflow_get_image_job', description: 'Get an image generation job and its output.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
+        { name: 'cineflow_cancel_image_job', description: 'Cancel an image generation job.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
+        { name: 'cineflow_submit_video_generation', description: 'Submit an asynchronous MiniMax H3 Max Turbo text-to-video or image-to-video job through fal.ai.', inputSchema: objectSchema({ mode: { type: 'string', enum: ['text-to-video','image-to-video'] }, prompt: stringField, imageUrl: stringField, durationSeconds: { type: 'number', minimum: 2, maximum: 30 }, resolution: { type: 'string', enum: ['480P','768P','1080P'] }, aspectRatio: { type: 'string', enum: ['landscape','portrait','square'] }, projectId: project }, ['mode','prompt','durationSeconds']) },
+        { name: 'cineflow_get_video_job', description: 'Poll a fal video job and return the output URL when ready.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
+        { name: 'cineflow_cancel_video_job', description: 'Cancel a queued fal video generation job when the provider permits it.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
+        { name: 'cineflow_create_character', description: 'Create a versioned character profile for visual continuity.', inputSchema: objectSchema({ projectId: project, name: stringField, description: stringField, canonicalTraits: { type: 'object' }, referenceAssetIds: { type: 'array', items: stringField } }, ['name']) },
+        { name: 'cineflow_list_characters', description: 'List project character profiles.', inputSchema: objectSchema({ projectId: project }) },
+        { name: 'cineflow_update_character', description: 'Update a character profile using optimistic version checking.', inputSchema: objectSchema({ id: stringField, expectedVersion: { type: 'integer', minimum: 1 }, patch: { type: 'object' } }, ['id','expectedVersion','patch']) },
+        { name: 'cineflow_archive_character', description: 'Archive a character profile.', inputSchema: objectSchema({ id: stringField }, ['id']) },
+        { name: 'cineflow_create_environment', description: 'Create a versioned environment profile for visual continuity.', inputSchema: objectSchema({ projectId: project, name: stringField, description: stringField, canonicalTraits: { type: 'object' }, referenceAssetIds: { type: 'array', items: stringField } }, ['name']) },
+        { name: 'cineflow_list_environments', description: 'List project environment profiles.', inputSchema: objectSchema({ projectId: project }) },
+        { name: 'cineflow_update_environment', description: 'Update an environment profile using optimistic version checking.', inputSchema: objectSchema({ id: stringField, expectedVersion: { type: 'integer', minimum: 1 }, patch: { type: 'object' } }, ['id','expectedVersion','patch']) },
+        { name: 'cineflow_archive_environment', description: 'Archive an environment profile.', inputSchema: objectSchema({ id: stringField }, ['id']) },
+        { name: 'cineflow_get_storyboard', description: 'Read the project storyboard document.', inputSchema: objectSchema({ projectId: project }) },
+        { name: 'cineflow_update_storyboard', description: 'Save the project storyboard document.', inputSchema: objectSchema({ projectId: project, content: {} }, ['content']) },
+        { name: 'cineflow_get_timeline', description: 'Read the project timeline draft.', inputSchema: objectSchema({ projectId: project }) },
+        { name: 'cineflow_update_timeline', description: 'Save the project timeline draft. This does not bypass the canonical RenderPlan pipeline.', inputSchema: objectSchema({ projectId: project, content: {} }, ['content']) },
+        { name: 'cineflow_create_production', description: 'Create a production using an existing organization channel and project.', inputSchema: objectSchema({ channelId: stringField, projectId: project, topic: stringField, idempotencyKey: stringField }, ['channelId','topic']) },
+        { name: 'cineflow_list_productions', description: 'List productions visible to the authenticated CINEFLOW organization.', inputSchema: objectSchema({ channelId: stringField, projectId: project }) },
+        { name: 'cineflow_get_production', description: 'Get production status and metadata.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+        { name: 'cineflow_start_production', description: 'Start an existing production through the canonical CINEFLOW production pipeline.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+        { name: 'cineflow_pause_production', description: 'Pause a running production.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+        { name: 'cineflow_resume_production', description: 'Resume a paused production.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+        { name: 'cineflow_cancel_production', description: 'Cancel a production.', inputSchema: objectSchema({ productionId: stringField, reason: stringField }, ['productionId']) },
+        { name: 'cineflow_retry_production', description: 'Retry a failed production.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+      ];
       const result = async (): Promise<unknown> => {
         if (rpc.method === 'initialize') return {
           protocolVersion: '2025-06-18',
           capabilities: { tools: {} },
-          serverInfo: { name: 'cineflow', version: '0.2.0' },
+          serverInfo: { name: 'cineflow', version: '0.3.0' },
         };
         if (rpc.method === 'notifications/initialized') return {};
         if (rpc.method === 'ping') return {};
-        if (rpc.method === 'tools/list') return { tools: [
-          { name: 'cineflow_generate_image', description: 'Generate a Seedream image through the configured Studio image provider. Returns a generation job.', inputSchema: { type: 'object', properties: { prompt: { type: 'string' }, projectId: { type: 'string' }, aspectRatio: { type: 'string', enum: ['landscape','portrait','square'] }, resolution: { type: 'string', enum: ['1k','1.5k','2k'] }, maxCostUsd: { type: 'number' }, idempotencyKey: { type: 'string' } }, required: ['prompt','idempotencyKey'] } },
-          { name: 'cineflow_submit_image_to_video', description: 'Animate an existing image with MiniMax H3 Max Turbo on fal. Returns a provider job ID.', inputSchema: { type: 'object', properties: { imageUrl: { type: 'string' }, prompt: { type: 'string' }, durationSeconds: { type: 'number' }, projectId: { type: 'string' }, aspectRatio: { type: 'string', enum: ['landscape','portrait','square'] } }, required: ['imageUrl','prompt','durationSeconds'] } },
-          { name: 'cineflow_get_video_job', description: 'Check a MiniMax video generation job and retrieve its output URL when complete.', inputSchema: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] } },
-          { name: 'cineflow_update_storyboard', description: 'Save the complete storyboard document for a project.', inputSchema: { type: 'object', properties: { projectId: { type: 'string' }, content: {} }, required: ['content'] } },
-          { name: 'cineflow_update_timeline', description: 'Save the complete ordered scene timeline for a project before rendering.', inputSchema: { type: 'object', properties: { projectId: { type: 'string' }, content: {} }, required: ['content'] } },
-          { name: 'cineflow_get_timeline', description: 'Read the saved timeline document for a project.', inputSchema: { type: 'object', properties: { projectId: { type: 'string' } } } },
-          { name: 'cineflow_get_production', description: 'Read production status and metadata.', inputSchema: { type: 'object', properties: { productionId: { type: 'string' } }, required: ['productionId'] } },
-          { name: 'cineflow_start_production', description: 'Start an existing production using CINEFLOW production services and canonical render workflow.', inputSchema: { type: 'object', properties: { productionId: { type: 'string' } }, required: ['productionId'] } }
-        ] };
+        if (rpc.method === 'tools/list') return { tools };
         if (rpc.method !== 'tools/call') throw new Error('unsupported MCP method');
         const params = rpc.params ?? {};
         const name = String(params.name ?? '');
         const args = (params.arguments ?? {}) as Record<string, unknown>;
-        const organizationId = process.env.CINEFLOW_MCP_ORGANIZATION_ID ?? 'default';
-        const userId = process.env.CINEFLOW_MCP_USER_ID ?? 'mcp-agent';
+        const pid = String(args.projectId ?? 'default');
         let value: unknown;
-        if (name === 'cineflow_generate_image') {
-          const request = { prompt: String(args.prompt ?? ''), aspectRatio: args.aspectRatio as 'landscape'|'portrait'|'square'|undefined, resolution: String(args.resolution ?? '1k') };
-          const created = await imageGeneration.create({ organizationId, projectId: String(args.projectId ?? 'default'), createdBy: userId, idempotencyKey: String(args.idempotencyKey), provider: 'higgsfield', model: 'bytedance/seedream/v5.0/pro/text-to-image', request, maxCostUsd: Number(args.maxCostUsd ?? 0.1) });
+        if (name === 'cineflow_list_available_models') {
+          value = {
+            language: (process.env.DEEPSEEK_API_KEY ?? env.DEEPSEEK_API_KEY) ? [{ provider: 'deepseek', model: process.env.DEEPSEEK_MODEL ?? env.DEEPSEEK_MODEL ?? 'deepseek-chat' }] : [],
+            image: byteplus ? [{ provider: 'byteplus', model: seedreamEndpoint }] : [],
+            video: falVideo ? [
+              { provider: 'fal', model: process.env.FAL_VIDEO_MODEL ?? env.FAL_VIDEO_MODEL ?? 'minimax/h3-max-turbo/image-to-video' },
+              { provider: 'fal', model: process.env.FAL_TEXT_VIDEO_MODEL ?? env.FAL_TEXT_VIDEO_MODEL ?? 'minimax/h3-max-turbo/text-to-video' },
+            ] : [],
+          };
+        } else if (name === 'cineflow_estimate_generation_cost') {
+          const model = String(args.model ?? '');
+          if (args.kind === 'image') {
+            if (!byteplus || model !== seedreamEndpoint) throw new Error('requested image model is not configured');
+            value = { provider: 'byteplus', model, estimatedCostUsd: Number(process.env.BYTEPLUS_SEEDREAM_ESTIMATED_COST_USD ?? env.BYTEPLUS_SEEDREAM_ESTIMATED_COST_USD ?? 0.045) };
+          } else {
+            if (!falVideo || !model.startsWith('minimax/h3-max')) throw new Error('requested video model is not configured');
+            const rate = model.includes('turbo') ? 0.015 : model.includes('reference') ? 0.05 : 0.03;
+            value = { provider: 'fal', model, estimatedCostUsd: Number(args.durationSeconds ?? 5) * rate, billingUnit: 'second' };
+          }
+        } else if (name === 'cineflow_generate_image') {
+          if (!byteplus) throw new Error('BytePlus Seedream is not configured on the CINEFLOW server');
+          const created = await imageGeneration.create({
+            organizationId, projectId: pid, createdBy: userId,
+            idempotencyKey: String(args.idempotencyKey),
+            provider: 'byteplus', model: String(seedreamEndpoint),
+            request: {
+              prompt: String(args.prompt ?? ''),
+              aspectRatio: args.aspectRatio as 'landscape'|'portrait'|'square'|undefined,
+              resolution: String(args.resolution ?? '2k'),
+              referenceImageUrls: Array.isArray(args.referenceImageUrls) ? args.referenceImageUrls.map(String) : [],
+            },
+            maxCostUsd: Number(args.maxCostUsd ?? 0.1),
+          });
           value = created.job;
-        } else if (name === 'cineflow_submit_image_to_video') {
+        } else if (name === 'cineflow_list_image_jobs') {
+          value = await imageGeneration.list(organizationId, pid);
+        } else if (name === 'cineflow_get_image_job' || name === 'cineflow_cancel_image_job') {
+          const jobId = String(args.jobId);
+          value = name === 'cineflow_get_image_job' ? await imageGeneration.get(organizationId, jobId) : await imageGeneration.cancel(organizationId, jobId);
+        } else if (name === 'cineflow_submit_video_generation') {
           if (!falVideo) throw new Error('FAL_KEY is not configured on the CINEFLOW server');
-          const job = await falVideo.submit({ mode: 'image-to-video', prompt: String(args.prompt), durationSeconds: Number(args.durationSeconds), aspectRatio: args.aspectRatio as 'landscape'|'portrait'|'square'|undefined, referenceImageUrls: [String(args.imageUrl)] });
+          const mode = String(args.mode) as 'text-to-video'|'image-to-video';
+          const imageUrl = String(args.imageUrl ?? '');
+          const job = await falVideo.submit({
+            mode, prompt: String(args.prompt ?? ''), durationSeconds: Number(args.durationSeconds),
+            resolution: String(args.resolution ?? '768P'),
+            aspectRatio: args.aspectRatio as 'landscape'|'portrait'|'square'|undefined,
+            ...(mode === 'image-to-video' ? { referenceImageUrls: [imageUrl] } : {}),
+          });
           videoJobs.set(job.providerJobId, { organizationId, job });
           value = job;
-        } else if (name === 'cineflow_get_video_job') {
+        } else if (name === 'cineflow_get_video_job' || name === 'cineflow_cancel_video_job') {
           if (!falVideo) throw new Error('FAL_KEY is not configured on the CINEFLOW server');
-          const record = videoJobs.get(String(args.jobId));
+          const jobId = String(args.jobId);
+          const record = videoJobs.get(jobId);
           if (!record || record.organizationId !== organizationId) throw new Error('video job not found');
-          const job = await falVideo.getJob(record.job);
-          videoJobs.set(job.providerJobId, { organizationId, job });
-          value = job;
-        } else if (name === 'cineflow_update_storyboard' || name === 'cineflow_update_timeline') {
-          const action = name.endsWith('storyboard') ? 'documents/storyboard' : 'documents/timeline';
-          value = await studioBackend.handle({ organizationId, userId, action, payload: { projectId: String(args.projectId ?? 'default'), content: args.content } });
-        } else if (name === 'cineflow_get_timeline') {
-          value = await studioBackend.handle({ organizationId, userId, action: 'documents/timeline', payload: { projectId: String(args.projectId ?? 'default') } });
+          if (name === 'cineflow_cancel_video_job') {
+            await falVideo.cancel?.(record.job);
+            value = { ...record.job, status: 'cancelled' };
+          } else {
+            const job = await falVideo.getJob(record.job);
+            videoJobs.set(job.providerJobId, { organizationId, job });
+            value = job;
+          }
+        } else if (name.startsWith('cineflow_create_character') || name.startsWith('cineflow_list_characters') || name.startsWith('cineflow_update_character') || name.startsWith('cineflow_archive_character')) {
+          const action = name === 'cineflow_create_character' ? 'characters'
+            : name === 'cineflow_list_characters' ? 'characters'
+            : name === 'cineflow_update_character' ? 'characters/update' : 'characters/archive';
+          value = await studioBackend.handle({ organizationId, userId, action, payload: args });
+        } else if (name.startsWith('cineflow_create_environment') || name.startsWith('cineflow_list_environments') || name.startsWith('cineflow_update_environment') || name.startsWith('cineflow_archive_environment')) {
+          const action = name === 'cineflow_create_environment' ? 'environments'
+            : name === 'cineflow_list_environments' ? 'environments'
+            : name === 'cineflow_update_environment' ? 'environments/update' : 'environments/archive';
+          value = await studioBackend.handle({ organizationId, userId, action, payload: args });
+        } else if (name === 'cineflow_get_storyboard' || name === 'cineflow_update_storyboard' || name === 'cineflow_get_timeline' || name === 'cineflow_update_timeline') {
+          const type = name.includes('storyboard') ? 'storyboard' : 'timeline';
+          value = await studioBackend.handle({
+            organizationId, userId, action: 'documents/' + type,
+            payload: name.startsWith('cineflow_update_') ? { projectId: pid, content: args.content } : { projectId: pid },
+          });
+        } else if (name === 'cineflow_create_production') {
+          value = await productionService.create({
+            organizationId, userId, channelId: String(args.channelId), projectId: pid,
+            topic: String(args.topic), idempotencyKey: args.idempotencyKey ? String(args.idempotencyKey) : undefined,
+          });
+        } else if (name === 'cineflow_list_productions') {
+          value = await productionService.list(organizationId, args.channelId ? String(args.channelId) : undefined, args.projectId ? String(args.projectId) : undefined);
         } else if (name === 'cineflow_get_production') {
           value = await productionService.get(organizationId, String(args.productionId));
         } else if (name === 'cineflow_start_production') {
           value = await productionService.start(organizationId, String(args.productionId), userId);
-        } else throw new Error('unknown CINEFLOW MCP tool: ' + name);
+        } else if (name === 'cineflow_pause_production') {
+          value = await productionService.pause(organizationId, String(args.productionId), userId);
+        } else if (name === 'cineflow_resume_production') {
+          value = await productionService.resume(organizationId, String(args.productionId), userId);
+        } else if (name === 'cineflow_cancel_production') {
+          value = await productionService.cancel(organizationId, String(args.productionId), userId, args.reason ? String(args.reason) : undefined);
+        } else if (name === 'cineflow_retry_production') {
+          value = await productionService.retry(organizationId, String(args.productionId), userId);
+        } else {
+          throw new Error('unknown CINEFLOW MCP tool: ' + name);
+        }
         return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value };
       };
-      if (rpc.method === 'notifications/initialized') { res.writeHead(202); res.end(); return; }
+      if (rpc.method === 'notifications/initialized' || rpc.method?.startsWith('notifications/')) {
+        res.writeHead(202); res.end(); return;
+      }
       try {
         const output = await result();
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -354,7 +477,6 @@ export function startServer(port = 8080) {
     }
 
     // Signed artifact endpoint (shared by web download + agent artifact:read).
-    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
     if (url.pathname === '/v1/artifacts/signed') {
       const token = url.searchParams.get('token') ?? '';
       const resolved = await artifacts.resolveSignedToken(token);
