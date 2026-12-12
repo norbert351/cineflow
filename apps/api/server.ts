@@ -414,6 +414,9 @@ export function startServer(port = 8080) {
         { name: 'cineflow_create_production', description: 'Create a production using an existing organization channel and project.', inputSchema: objectSchema({ channelId: stringField, projectId: project, topic: stringField, idempotencyKey: stringField }, ['channelId','topic']) },
         { name: 'cineflow_list_productions', description: 'List productions visible to the authenticated CINEFLOW organization.', inputSchema: objectSchema({ channelId: stringField, projectId: project }) },
         { name: 'cineflow_get_production', description: 'Get production status and metadata.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+        { name: 'cineflow_get_quality_status', description: 'Read quality status and stage results for a production.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+        { name: 'cineflow_list_production_artifacts', description: 'List artifacts created by a production.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+        { name: 'cineflow_get_artifact_download', description: 'Get a short-lived signed download URL for an artifact owned by the authenticated organization.', inputSchema: objectSchema({ artifactId: stringField }, ['artifactId']) },
         { name: 'cineflow_start_production', description: 'Start an existing production through the canonical CINEFLOW production pipeline.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
         { name: 'cineflow_pause_production', description: 'Pause a running production.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
         { name: 'cineflow_resume_production', description: 'Resume a paused production.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
@@ -440,7 +443,7 @@ export function startServer(port = 8080) {
           : name === 'cineflow_cancel_video_job' || name === 'cineflow_cancel_image_job' ? 'generation:cancel'
           : name === 'cineflow_get_video_job' || name === 'cineflow_get_image_job' || name === 'cineflow_list_image_jobs' || name === 'cineflow_estimate_generation_cost' || name === 'cineflow_list_available_models' ? 'generation:read'
           : name === 'cineflow_create_production' ? 'production:create'
-          : name === 'cineflow_get_production' || name === 'cineflow_list_productions' ? 'production:read'
+          : name === 'cineflow_get_production' || name === 'cineflow_list_productions' || name === 'cineflow_get_quality_status' || name === 'cineflow_list_production_artifacts' || name === 'cineflow_get_artifact_download' ? 'production:read'
           : name === 'cineflow_start_production' || name === 'cineflow_pause_production' || name === 'cineflow_resume_production' || name === 'cineflow_cancel_production' || name === 'cineflow_retry_production' ? 'production:control'
           : name === 'cineflow_get_document' || name === 'cineflow_get_storyboard' || name === 'cineflow_get_timeline' || name === 'cineflow_list_characters' || name === 'cineflow_list_environments' ? 'studio:read'
           : name.startsWith('cineflow_') ? 'studio:write' : undefined;
@@ -555,6 +558,13 @@ export function startServer(port = 8080) {
           });
         } else if (name === 'cineflow_list_productions') {
           value = await productionService.list(organizationId, args.channelId ? String(args.channelId) : undefined, args.projectId ? String(args.projectId) : undefined);
+        } else if (name === 'cineflow_get_quality_status') {
+          const run = await productionService.get(organizationId, String(args.productionId));
+          value = { productionId: run.productionId, status: run.status, currentStage: run.currentStage, qualityStatus: run.qualityStatus, stages: run.stages };
+        } else if (name === 'cineflow_list_production_artifacts') {
+          value = await productionService.artifactsFor(organizationId, String(args.productionId));
+        } else if (name === 'cineflow_get_artifact_download') {
+          value = await productionService.artifact(organizationId, String(args.artifactId));
         } else if (name === 'cineflow_get_production') {
           value = await productionService.get(organizationId, String(args.productionId));
         } else if (name === 'cineflow_start_production') {
