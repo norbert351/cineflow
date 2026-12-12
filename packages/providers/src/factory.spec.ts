@@ -18,7 +18,8 @@ const FULL_ENV = {
   SEARXNG_BASE_URL: 'http://localhost:8080',
   ELEVENLABS_API_KEY: 'e-key',
   GOOGLE_TTS_API_KEY: 'gt-key',
-  ZAPSPLAT_API_KEY: 'z-key',
+  FREESOUND_API_KEY: 'fs-key',
+  FREESOUND_API_NONCOMMERCIAL_USE: 'true',
   R2_ACCOUNT_ID: 'acct',
   R2_ACCESS_KEY_ID: 'r2-id',
   R2_SECRET_ACCESS_KEY: 'r2-secret',
@@ -47,7 +48,7 @@ describe('buildRegistry', () => {
       'google-tts',
       'openai-tts',
       'elevenlabs',
-      'zapsplat',
+      'freesound',
       'ffmpeg',
       'remotion',
       'hyperframes',
@@ -64,9 +65,15 @@ describe('buildRegistry', () => {
     expect(registry.has('openai')).toBe(false);
     expect(registry.has('deepseek')).toBe(false);
     expect(registry.has('byteplus')).toBe(false);
+    expect(registry.has('freesound')).toBe(false);
     expect(registry.has('pexels')).toBe(false);
     expect(registry.has('local')).toBe(true);
     expect(registry.has('ffmpeg')).toBe(true);
+  });
+
+  it('does not enable Freesound API in production without commercial API approval', () => {
+    const registry = buildRegistry({ NODE_ENV: 'production', DATABASE_URL: 'x', FREESOUND_API_KEY: 'fs-key', FREESOUND_API_NONCOMMERCIAL_USE: 'true' } as never);
+    expect(registry.has('freesound')).toBe(false);
   });
 
   it('exposes render and storage capabilities', () => {
