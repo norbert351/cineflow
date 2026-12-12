@@ -77,6 +77,33 @@ describe('FreesoundProvider', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it('downloads only verified CC0 MP3 previews', async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        id: 99, license: 'Creative Commons 0', duration: 3.2, username: 'creator',
+        previews: { 'preview-hq-mp3': 'https://cdn.freesound.org/previews/99.mp3' },
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), {
+        status: 200, headers: { 'content-type': 'audio/mpeg', 'content-length': '3' },
+      }));
+    const provider = new FreesoundProvider({ apiKey: 'k' }, { fetchImpl, maxAttempts: 1 });
+    const result = await provider.downloadCc0Preview('99');
+    expect([...result.bytes]).toEqual([1, 2, 3]);
+    expect(result.durationMs).toBe(3200);
+    expect(result.sourceUrl).toBe('https://freesound.org/s/99/');
+    expect(result.author).toBe('creator');
+    expect(new Headers(fetchImpl.mock.calls[0]?.[1]?.headers).get('authorization')).toBe('Token k');
+  });
+
+  it('refuses to import a non-CC0 sound', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id: 100, license: 'Attribution NonCommercial', previews: { 'preview-hq-mp3': 'https://cdn.freesound.org/previews/100.mp3' },
+    }), { status: 200 }));
+    const provider = new FreesoundProvider({ apiKey: 'k' }, { fetchImpl, maxAttempts: 1 });
+    await expect(provider.downloadCc0Preview('100')).rejects.toThrow('Only Creative Commons 0');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it('normalizes authentication errors', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response('invalid token', { status: 401 }));
     const provider = new FreesoundProvider({ apiKey: 'k' }, { fetchImpl, maxAttempts: 1 });
