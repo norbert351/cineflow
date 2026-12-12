@@ -20,7 +20,7 @@ import { SearxngProvider } from './providers/searxng.js';
 import { StorageProvider } from './providers/storage.js';
 import { VoiceboxProvider } from './providers/voicebox.js';
 import { UnsplashProvider } from './providers/unsplash.js';
-import { ZapSplatProvider } from './providers/zapsplat.js';
+import { FreesoundProvider } from './providers/freesound.js';
 import { MemoryNarrationCache } from './narration-cache.js';
 import type { ProviderOptions } from './types.js';
 
@@ -116,9 +116,12 @@ export function buildRegistry(env: EnvConfig, options: ProviderOptions = {}): Pr
   if (env.ELEVENLABS_API_KEY) {
     registry.register(new ElevenLabsProvider({ apiKey: env.ELEVENLABS_API_KEY }, options));
   }
-  // Sound effects
-  if (env.ZAPSPLAT_API_KEY) {
-    registry.register(new ZapSplatProvider({ apiKey: env.ZAPSPLAT_API_KEY }, options));
+  // Freesound API use is gated because its free API terms are non-commercial.
+  // Commercial deployments must explicitly confirm a separate API agreement.
+  const freesoundApiAllowed = env.FREESOUND_API_COMMERCIAL_LICENSE_CONFIRMED === 'true'
+    || (env.NODE_ENV !== 'production' && env.FREESOUND_API_NONCOMMERCIAL_USE === 'true');
+  if (env.FREESOUND_API_KEY && freesoundApiAllowed) {
+    registry.register(new FreesoundProvider({ apiKey: env.FREESOUND_API_KEY }, options));
   }
   // Rendering
   registry.register(new FfmpegProvider(undefined, options));
