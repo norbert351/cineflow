@@ -95,6 +95,13 @@ export const agentScopeSchema = z.enum([
   'artifact:read',
   'quality:read',
   'channel:read',
+  'research:read',
+  'studio:read',
+  'studio:write',
+  'generation:image',
+  'generation:video',
+  'generation:read',
+  'generation:cancel',
 ]);
 
 export const agentKeySchema = z.object({
