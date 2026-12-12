@@ -72,6 +72,9 @@ Image generation uses BytePlus Seedream 5.0 Pro. Video generation uses MiniMax H
 - `cineflow_create_production`
 - `cineflow_list_productions`
 - `cineflow_get_production`
+- `cineflow_get_quality_status`
+- `cineflow_list_production_artifacts`
+- `cineflow_get_artifact_download`
 - `cineflow_start_production`
 - `cineflow_pause_production`
 - `cineflow_resume_production`
@@ -133,7 +136,8 @@ An external MCP client must be able to:
 7. Submit a text-to-video or image-to-video request and poll/cancel it.
 8. Create and control a production.
 9. Be denied operations outside its granted scopes.
-10. Be denied access to another organization's records.
+10. Retrieve production QA status and signed artifact download URLs.
+11. Be denied access to another organization's records.
 
 A timeline draft is not a render plan. Rendering must continue through:
 
