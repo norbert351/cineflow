@@ -168,7 +168,9 @@ function saveScene(event) {
   const form = new FormData(event.target);
   for (const key of ['title','description','shot','movement','transition','characterId','environmentId']) scene[key] = String(form.get(key) || '');
   scene.duration = Math.max(1, Number(form.get('duration') || 8));
-  persist(); renderScenes(); renderTimeline();\n  void api('/api/studio/documents/storyboard', { method: 'POST', body: JSON.stringify({ projectId: currentProjectId, content: scenes }) }).catch(() => {});\n  toast('Scene draft saved.');
+  persist(); renderScenes(); renderTimeline();
+  void api('/api/studio/documents/storyboard', { method: 'POST', body: JSON.stringify({ projectId: currentProjectId, content: scenes }) }).catch(() => {});
+  toast('Scene draft saved.');
 }
 function deleteScene() {
   if (!selectedSceneId) return;
