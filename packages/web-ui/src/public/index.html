@@ -57,9 +57,9 @@
               <label>Negative prompt<textarea name="negativePrompt" rows="2" placeholder="Unwanted elements, visual errors, text, watermark..."></textarea></label>
               <div class="field-grid"><label>Aspect ratio<select name="aspectRatio"><option value="landscape">Landscape 16:9</option><option value="portrait">Portrait 9:16</option><option value="square">Square 1:1</option></select></label><label>Resolution<select name="resolution"><option value="1k">1K draft</option><option value="1.5k">1.5K</option><option value="2k">2K final</option></select></label></div>
               <label>Reference image URLs <textarea name="referenceImageUrls" rows="2" placeholder="Paste public image URLs, one per line"></textarea><small>Use references to guide identity, wardrobe, style, or composition.</small></label>
-              <div class="cost-row"><span>Estimated cost</span><strong id="image-estimate">$0.054</strong></div>
+              <div class="cost-row"><span>Estimated cost</span><strong id="image-estimate">$0.045</strong></div>
               <button class="button button-primary button-wide" type="submit">Generate image</button>
-              <p class="form-note" id="image-message">Provider access requires a server-side Higgsfield API key.</p>
+              <p class="form-note" id="image-message">Provider access requires a server-side BytePlus API key and a deployed Seedream endpoint ID.</p>
             </form>
             <div class="panel preview-panel"><div class="panel-title"><div><h2>Latest output</h2><p class="muted">Generated images appear here when ready.</p></div><span class="tag tag-muted" id="image-status">IDLE</span></div><div class="image-preview" id="image-preview"><div class="preview-placeholder"><span>FRAME PREVIEW</span><p>Your generated image will appear here.</p></div></div><div id="image-job-details" class="job-details"></div></div>
           </div>
