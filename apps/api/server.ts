@@ -341,10 +341,15 @@ export function startServer(port = 8080) {
       const expected = process.env.CINEFLOW_MCP_TOKEN ?? env.CINEFLOW_MCP_TOKEN;
       const authorization = req.headers.authorization ?? '';
       const supplied = authorization.match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
-      if (!expected || supplied !== expected) {
-        res.writeHead(401, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'unauthorized' } }));
-        return;
+      const masterTokenAuthorized = Boolean(expected && supplied === expected);
+      let scopedAgentContext: Awaited<ReturnType<AgentApi['authenticate']>> | undefined;
+      if (!masterTokenAuthorized) {
+        try { scopedAgentContext = await agentApi.authenticate(supplied); }
+        catch {
+          res.writeHead(401, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'unauthorized' } }));
+          return;
+        }
       }
       let body = '';
       for await (const chunk of req) {
@@ -360,8 +365,8 @@ export function startServer(port = 8080) {
         res.writeHead(400, { 'content-type': 'application/json' }); res.end('{}'); return;
       }
       const id = rpc.id ?? null;
-      const organizationId = process.env.CINEFLOW_MCP_ORGANIZATION_ID ?? env.CINEFLOW_MCP_ORGANIZATION_ID ?? 'default';
-      const userId = process.env.CINEFLOW_MCP_USER_ID ?? env.CINEFLOW_MCP_USER_ID ?? 'mcp-agent';
+      const organizationId = scopedAgentContext?.organizationId ?? process.env.CINEFLOW_MCP_ORGANIZATION_ID ?? env.CINEFLOW_MCP_ORGANIZATION_ID ?? 'default';
+      const userId = scopedAgentContext ? 'agent:' + scopedAgentContext.key.keyId : process.env.CINEFLOW_MCP_USER_ID ?? env.CINEFLOW_MCP_USER_ID ?? 'mcp-agent';
       const objectSchema = (properties: Record<string, unknown>, required: string[] = []) => ({
         type: 'object', properties, required, additionalProperties: false,
       });
@@ -421,6 +426,19 @@ export function startServer(port = 8080) {
         const name = String(params.name ?? '');
         const args = (params.arguments ?? {}) as Record<string, unknown>;
         const pid = String(args.projectId ?? 'default');
+        const requiredScope = name === 'cineflow_research_topic' ? 'research:read'
+          : name === 'cineflow_generate_image' ? 'generation:image'
+          : name === 'cineflow_submit_video_generation' ? 'generation:video'
+          : name === 'cineflow_cancel_video_job' || name === 'cineflow_cancel_image_job' ? 'generation:cancel'
+          : name === 'cineflow_get_video_job' || name === 'cineflow_get_image_job' || name === 'cineflow_list_image_jobs' || name === 'cineflow_estimate_generation_cost' || name === 'cineflow_list_available_models' ? 'generation:read'
+          : name === 'cineflow_create_production' ? 'production:create'
+          : name === 'cineflow_get_production' || name === 'cineflow_list_productions' ? 'production:read'
+          : name === 'cineflow_start_production' || name === 'cineflow_pause_production' || name === 'cineflow_resume_production' || name === 'cineflow_cancel_production' || name === 'cineflow_retry_production' ? 'production:control'
+          : name === 'cineflow_get_document' || name === 'cineflow_get_storyboard' || name === 'cineflow_get_timeline' || name === 'cineflow_list_characters' || name === 'cineflow_list_environments' ? 'studio:read'
+          : name.startsWith('cineflow_') ? 'studio:write' : undefined;
+        if (scopedAgentContext && requiredScope && !scopedAgentContext.key.scopes.includes(requiredScope as never)) {
+          throw new Error(`agent key lacks scope ${requiredScope}`);
+        }
         let value: unknown;
         if (name === 'cineflow_research_topic') {
           const sources = await researchService.research(String(args.query ?? ''));
