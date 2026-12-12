@@ -38,12 +38,11 @@ export class BytePlusProvider extends ProviderBase implements ImageGenProvider {
     return this.run(async (signal) => {
       const body: Record<string, unknown> = {
         model: this.model,
-        prompt: request.prompt,
+        prompt: request.negativePrompt?.trim() ? `${request.prompt}\nAvoid these elements: ${request.negativePrompt.trim()}` : request.prompt,
         size: (request.resolution ?? '2K').toUpperCase(),
         response_format: 'url',
         output_format: 'png',
         watermark: false,
-        sequential_image_generation: 'disabled',
       };
       if (request.referenceImageUrls?.length) body.image = request.referenceImageUrls;
       const response = await this.fetchImpl(`${this.baseUrl}/images/generations`, {
