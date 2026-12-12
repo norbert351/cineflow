@@ -19,7 +19,6 @@ export * from './providers/voicebox.js';
 export * from './hash.js';
 export * from './narration-cache.js';
 export * from './providers/pixabay-music.js';
-export * from './providers/freesound.js';
 export * from './providers/ffmpeg.js';
 export * from './providers/remotion.js';
 export * from './providers/hyperframes.js';

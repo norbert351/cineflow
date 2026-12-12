@@ -28,7 +28,6 @@ export const PROVIDER_IDS = [
   'elevenlabs',
   // music and sound effects
   'pixabay-music',
-  'freesound',
   // rendering
   'remotion',
   'ffmpeg',
