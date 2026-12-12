@@ -5,7 +5,8 @@ describe('image generation jobs', () => {
   it('creates idempotent jobs and enqueues only once', async () => {
     const store = new InMemoryImageGenerationStore();
     const queue = { enqueue: vi.fn() };
-    const policy = { estimate: () => 0.054, authorize: vi.fn() };
+    const authorize = vi.fn();
+    const policy = { estimate: () => 0.054, authorize };
     const service = new ImageGenerationService(store, queue, policy);
     const input = {
       organizationId: 'org-a', projectId: 'project-a', createdBy: 'user-a',
@@ -19,6 +20,7 @@ describe('image generation jobs', () => {
     expect(first.job.jobId).toBe(replay.job.jobId);
     expect(replay.replayed).toBe(true);
     expect(queue.enqueue).toHaveBeenCalledTimes(1);
+    expect(authorize).toHaveBeenCalledOnce();
   });
 
   it('rejects requests over their cost limit before creating a job', async () => {
