@@ -21,6 +21,7 @@ MCP is a transport adapter. It must not implement provider logic, access databas
 - Transport: stateless Streamable HTTP JSON-RPC.
 - Authentication: `Authorization: Bearer <token>`.
 - A deployment master token may be configured with `CINEFLOW_MCP_TOKEN`.
+- Master-token-only tools create, list and revoke scoped agent keys. The raw key is returned once at creation. Key hashes are never returned.
 - Scoped agent API keys are also accepted. They are hashed and authenticated by the existing AgentApi key store.
 - Static master-token deployments are bound to `CINEFLOW_MCP_ORGANIZATION_ID` and `CINEFLOW_MCP_USER_ID`.
 - Scoped agent keys use the organization and key identity stored with the key.
@@ -28,6 +29,13 @@ MCP is a transport adapter. It must not implement provider logic, access databas
 The master token is a privileged integration credential. For multiple agents, issue separate scoped keys and give each agent only the permissions it needs.
 
 ## 3. Exposed tool groups
+
+### Agent key administration
+- `cineflow_create_agent_key` (master token only)
+- `cineflow_list_agent_keys` (master token only, hashes omitted)
+- `cineflow_revoke_agent_key` (master token only)
+
+Use these tools to issue a separate least-privilege key for each connected agent. Store the returned raw key securely because it cannot be retrieved again.
 
 ### Research and creative planning
 - `cineflow_research_topic`
