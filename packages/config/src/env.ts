@@ -62,6 +62,7 @@ const envSchema = z
     ELEVENLABS_API_KEY: z.string().optional(),
     GOOGLE_TTS_API_KEY: z.string().optional(),
     CINEFLOW_SFX_LIBRARY_DIR: z.string().min(1).default('assets/sfx-library'),
+    CINEFLOW_SFX_LIBRARY_ORGANIZATION_ID: z.string().min(1).default('default'),
     CINEFLOW_SFX_DIR: z.string().min(1).default('assets/sfx'),
   })
   .passthrough()

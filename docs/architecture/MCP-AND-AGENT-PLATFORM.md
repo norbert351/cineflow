@@ -164,3 +164,20 @@ A timeline draft is not a render plan. Rendering must continue through:
 `TimelinePlan -> EditPlan -> RenderPlan -> FFmpeg -> QA`
 
 No MCP tool may introduce a second renderer.
+
+## 8. Local sound library setup
+
+CINEFLOW no longer depends on Freesound or a sound-effects search API. Install a library that you have personally downloaded and are licensed to use.
+
+For the free Sonniss GDC bundle:
+
+1. Download the bundle from https://gdc.sonniss.com/ and read https://sonniss.com/gdc-bundle-license/.
+2. Extract the audio files into `assets/sfx-library`.
+3. Run `pnpm sfx:setup -- --directory assets/sfx-library --accept-sonniss-license` after accepting the licence.
+4. Set `CINEFLOW_SFX_LIBRARY_ORGANIZATION_ID` to the organization that holds the licence.
+5. Restart the API and worker so both can access the same local folders.
+6. Give the MCP agent `audio:search` and `audio:import` scopes.
+
+The setup command writes a local licence manifest. The indexer scans WAV, MP3, OGG, FLAC, M4A, AIFF and AAC files. Optional adjacent `.json` metadata files can provide `title`, `category`, `tags` and `durationMs`. Search uses filenames, folder names and metadata. Import copies the selected sound into the render asset folder and returns a timeline cue. FFprobe reads duration when metadata does not provide it.
+
+Important licence boundaries: the Sonniss GDC bundle licence allows royalty-free commercial use synchronized in the licensee's own projects, but prohibits standalone redistribution and AI training. Do not commit the bundle to Git, expose source files through a public download route, or share one licensee's library with another customer. The current implementation restricts the local library to one configured organization. This is suitable for a self-hosted installation or private single-organization environment. A multi-tenant hosted deployment needs separate licensed libraries and storage paths per organization before this feature can be enabled for multiple customers.

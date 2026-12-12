@@ -216,6 +216,7 @@ const firecrawl = firecrawlKey || firecrawlBaseUrl ? new FirecrawlProvider({ api
 const searxngBaseUrl = process.env.SEARXNG_BASE_URL ?? env.SEARXNG_BASE_URL;
 const searxng = searxngBaseUrl ? new SearxngProvider({ baseUrl: searxngBaseUrl }) : undefined;
 const sfxLibraryDirectory = process.env.CINEFLOW_SFX_LIBRARY_DIR ?? env.CINEFLOW_SFX_LIBRARY_DIR ?? 'assets/sfx-library';
+const sfxLibraryOrganizationId = process.env.CINEFLOW_SFX_LIBRARY_ORGANIZATION_ID ?? env.CINEFLOW_SFX_LIBRARY_ORGANIZATION_ID ?? process.env.CINEFLOW_MCP_ORGANIZATION_ID ?? env.CINEFLOW_MCP_ORGANIZATION_ID ?? 'default';
 const sfxDirectory = process.env.CINEFLOW_SFX_DIR ?? env.CINEFLOW_SFX_DIR ?? 'assets/sfx';
 const researchService = {
   research: async (query: string) => {
@@ -506,6 +507,7 @@ export function startServer(port = 8080) {
             value = { keyId: String(args.keyId), status: 'REVOKED' };
           }
         } else if (name === 'cineflow_search_sound_effects') {
+          if (organizationId !== sfxLibraryOrganizationId) throw new Error('The installed sound library is licensed to a different organization. Configure a separate licensed library for this organization.');
           const items = await searchLocalSoundEffects({
             libraryDirectory: sfxLibraryDirectory,
             query: String(args.query ?? ''),
@@ -517,6 +519,7 @@ export function startServer(port = 8080) {
             note: 'Search results come only from the locally installed library. Sonniss bundle sounds are for synchronized project use and must never be redistributed as standalone files or used for AI training.',
           };
         } else if (name === 'cineflow_import_sound_effect') {
+          if (organizationId !== sfxLibraryOrganizationId) throw new Error('The installed sound library is licensed to a different organization. Configure a separate licensed library for this organization.');
           value = await importLocalSoundEffect({
             libraryDirectory: sfxLibraryDirectory,
             assetDirectory: sfxDirectory,

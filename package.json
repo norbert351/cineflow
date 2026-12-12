@@ -12,7 +12,8 @@
     "dev": "turbo run dev",
     "voicebox:probe": "node scripts/voicebox-probe.mjs",
     "voicebox:pipeline": "node scripts/voicebox-real-pipeline.mjs",
-    "studio:dev": "node apps/api/server.ts"
+    "studio:dev": "node apps/api/server.ts",
+    "sfx:setup": "node scripts/setup-sfx-library.mjs"
   },
   "devDependencies": {
     "eslint": "^9.0.0",
