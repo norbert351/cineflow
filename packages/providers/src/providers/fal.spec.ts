@@ -74,6 +74,21 @@ describe('FalProvider', () => {
     const body = JSON.parse((init?.body as string) ?? '{}');
     expect(body.image_url).toBe('https://example.com/scene.png');
     expect(body.prompt).toBe('A slow cinematic camera push');
+    expect(body.prompt_expansion_mode).toBe('disabled');
+    expect(body.resolution).toBe('768P');
+    expect(body.aspect_ratio).toBeUndefined();
+  });
+
+  it('supports H3 Max Turbo text-to-video with documented prompt expansion settings', async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ request_id: 'text-req' }), { status: 200 }));
+    const provider = new FalProvider({ apiKey: 'k' }, { fetchImpl });
+    const job = await provider.submit({ mode: 'text-to-video', prompt: 'A cinematic skyline', durationSeconds: 5, aspectRatio: 'landscape' });
+    expect(job.model).toBe('minimax/h3-max-turbo/text-to-video');
+    const [, init] = fetchImpl.mock.calls[0] ?? [];
+    const body = JSON.parse((init?.body as string) ?? '{}');
+    expect(body.prompt_expansion_mode).toBe('disabled');
+    expect(body.resolution).toBe('768P');
+    expect(body.aspect_ratio).toBe('16:9');
   });
 
   it('rejects video generation without an image reference', async () => {
