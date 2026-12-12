@@ -530,6 +530,12 @@ export function startServer(port = 8080) {
           const targetPath = join(sfxDirectory, `${safeAssetName}.mp3`);
           await mkdir(sfxDirectory, { recursive: true });
           await writeFile(targetPath, downloaded.bytes);
+          await writeFile(join(sfxDirectory, `${safeAssetName}.json`), JSON.stringify({
+            assetRef, soundId, provider: 'freesound', sourceUrl: downloaded.sourceUrl,
+            author: downloaded.author, licenseName: 'Creative Commons 0',
+            licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+            attributionRequired: false, importedAt: new Date().toISOString(),
+          }, null, 2));
           const startMs = Number(args.startMs);
           const endMs = startMs + Math.max(1, downloaded.durationMs);
           const sceneId = args.sceneId === undefined ? undefined : String(args.sceneId);
