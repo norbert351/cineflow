@@ -519,6 +519,7 @@ export function startServer(port = 8080) {
               provider: 'byteplus', model: String(seedreamEndpoint),
               request: {
                 prompt: String(args.prompt ?? ''),
+                aspectRatio: args.aspectRatio as 'landscape'|'portrait'|'square'|undefined,
                 resolution: String(args.resolution ?? '2k'),
                 referenceImageUrls: Array.isArray(args.referenceImageUrls) ? args.referenceImageUrls.map(String) : [],
               },
