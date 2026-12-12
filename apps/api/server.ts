@@ -141,6 +141,7 @@ const falVideo = (process.env.FAL_KEY ?? env.FAL_KEY)
     })
   : undefined;
 const videoJobs = new Map<string, { organizationId: string; job: import('@cineflow/providers').VideoGenerationJob }>();
+const videoIdempotency = new Map<string, string>();
 const bytePlusKey = process.env.BYTEPLUS_API_KEY ?? env.BYTEPLUS_API_KEY;
 const seedreamEndpoint = process.env.BYTEPLUS_SEEDREAM_MODEL ?? env.BYTEPLUS_SEEDREAM_MODEL;
 const byteplus = bytePlusKey && seedreamEndpoint
@@ -399,7 +400,7 @@ export function startServer(port = 8080) {
         { name: 'cineflow_list_image_jobs', description: 'List image generation jobs for a project.', inputSchema: objectSchema({ projectId: project }) },
         { name: 'cineflow_get_image_job', description: 'Get an image generation job and its output.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
         { name: 'cineflow_cancel_image_job', description: 'Cancel an image generation job.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
-        { name: 'cineflow_submit_video_generation', description: 'Submit an asynchronous MiniMax H3 Max Turbo text-to-video or image-to-video job through fal.ai.', inputSchema: objectSchema({ mode: { type: 'string', enum: ['text-to-video','image-to-video'] }, prompt: stringField, imageUrl: stringField, durationSeconds: { type: 'number', minimum: 2, maximum: 30 }, resolution: { type: 'string', enum: ['480P','768P','1080P'] }, projectId: project }, ['mode','prompt','durationSeconds']) },
+        { name: 'cineflow_submit_video_generation', description: 'Submit an asynchronous MiniMax H3 Max Turbo text-to-video or image-to-video job through fal.ai.', inputSchema: objectSchema({ mode: { type: 'string', enum: ['text-to-video','image-to-video'] }, prompt: stringField, imageUrl: stringField, durationSeconds: { type: 'number', minimum: 2, maximum: 30 }, resolution: { type: 'string', enum: ['480P','768P','1080P'] }, projectId: project, maxCostUsd: { type: 'number', minimum: 0 }, idempotencyKey: idempotency }, ['mode','prompt','durationSeconds','idempotencyKey']) },
         { name: 'cineflow_get_video_job', description: 'Poll a fal video job and return the output URL when ready.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
         { name: 'cineflow_cancel_video_job', description: 'Cancel a queued fal video generation job when the provider permits it.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
         { name: 'cineflow_create_character', description: 'Create a versioned character profile for visual continuity.', inputSchema: objectSchema({ projectId: project, name: stringField, description: stringField, canonicalTraits: { type: 'object' }, referenceAssetIds: { type: 'array', items: stringField } }, ['name']) },
@@ -511,18 +512,20 @@ export function startServer(port = 8080) {
           }
         } else if (name === 'cineflow_generate_image') {
           if (!byteplus) throw new Error('BytePlus Seedream is not configured on the CINEFLOW server');
-          const created = await imageGeneration.create({
-            organizationId, projectId: pid, createdBy: userId,
-            idempotencyKey: String(args.idempotencyKey),
-            provider: 'byteplus', model: String(seedreamEndpoint),
-            request: {
-              prompt: String(args.prompt ?? ''),
+          const created = await studioBackend.handle({
+            organizationId, userId, action: 'images',
+            payload: {
+              projectId: pid, idempotencyKey: String(args.idempotencyKey),
+              provider: 'byteplus', model: String(seedreamEndpoint),
+              request: {
+                prompt: String(args.prompt ?? ''),
                 resolution: String(args.resolution ?? '2k'),
-              referenceImageUrls: Array.isArray(args.referenceImageUrls) ? args.referenceImageUrls.map(String) : [],
+                referenceImageUrls: Array.isArray(args.referenceImageUrls) ? args.referenceImageUrls.map(String) : [],
+              },
+              maxCostUsd: Number(args.maxCostUsd ?? 0.1),
             },
-            maxCostUsd: Number(args.maxCostUsd ?? 0.1),
           });
-          value = created.job;
+          value = created;
         } else if (name === 'cineflow_list_image_jobs') {
           value = await imageGeneration.list(organizationId, pid);
         } else if (name === 'cineflow_get_image_job' || name === 'cineflow_cancel_image_job') {
@@ -531,14 +534,39 @@ export function startServer(port = 8080) {
         } else if (name === 'cineflow_submit_video_generation') {
           if (!falVideo) throw new Error('FAL_KEY is not configured on the CINEFLOW server');
           const mode = String(args.mode) as 'text-to-video'|'image-to-video';
+          const durationSeconds = Number(args.durationSeconds);
+          if (!Number.isFinite(durationSeconds) || durationSeconds < 2 || durationSeconds > 30) throw new Error('durationSeconds must be between 2 and 30');
+          const idempotencyKey = String(args.idempotencyKey);
+          const idem = organizationId + ':' + idempotencyKey;
+          const existingJobId = videoIdempotency.get(idem);
+          if (existingJobId) {
+            const existing = videoJobs.get(existingJobId);
+            if (existing) { value = existing.job; break; }
+          }
+          const estimatedCostUsd = durationSeconds * 0.015;
+          const maxCostUsd = Number(args.maxCostUsd ?? 0.1);
+          if (!Number.isFinite(maxCostUsd) || maxCostUsd < estimatedCostUsd) throw new Error(`estimated video cost $${estimatedCostUsd.toFixed(3)} exceeds maxCostUsd`);
+          await repo.usage.enforce(organizationId, 'AI_CALLS', 1);
           const imageUrl = String(args.imageUrl ?? '');
           const job = await falVideo.submit({
-            mode, prompt: String(args.prompt ?? ''), durationSeconds: Number(args.durationSeconds),
+            mode, prompt: String(args.prompt ?? ''), durationSeconds,
             resolution: String(args.resolution ?? '768P'),
-            aspectRatio: args.aspectRatio as 'landscape'|'portrait'|'square'|undefined,
             ...(mode === 'image-to-video' ? { referenceImageUrls: [imageUrl] } : {}),
           });
           videoJobs.set(job.providerJobId, { organizationId, job });
+          videoIdempotency.set(idem, job.providerJobId);
+          await repo.usage.record({
+            schemaVersion: '1.0.0',
+            eventId: 'video_' + job.providerJobId,
+            organizationId,
+            provider: 'fal',
+            operation: 'AI_GENERATION',
+            units: durationSeconds,
+            costKind: 'ESTIMATED',
+            estimatedCostUsd: job.estimatedCostUsd,
+            timestamp: new Date().toISOString(),
+            metadata: { jobId: job.providerJobId, model: job.model, mode },
+          });
           value = job;
         } else if (name === 'cineflow_get_video_job' || name === 'cineflow_cancel_video_job') {
           if (!falVideo) throw new Error('FAL_KEY is not configured on the CINEFLOW server');
@@ -547,7 +575,9 @@ export function startServer(port = 8080) {
           if (!record || record.organizationId !== organizationId) throw new Error('video job not found');
           if (name === 'cineflow_cancel_video_job') {
             await falVideo.cancel?.(record.job);
-            value = { ...record.job, status: 'cancelled' };
+            const cancelled = { ...record.job, status: 'cancelled' as const };
+            videoJobs.set(jobId, { organizationId, job: cancelled });
+            value = cancelled;
           } else {
             const job = await falVideo.getJob(record.job);
             videoJobs.set(job.providerJobId, { organizationId, job });
