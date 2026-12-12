@@ -399,7 +399,7 @@ export function startServer(port = 8080) {
         { name: 'cineflow_list_image_jobs', description: 'List image generation jobs for a project.', inputSchema: objectSchema({ projectId: project }) },
         { name: 'cineflow_get_image_job', description: 'Get an image generation job and its output.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
         { name: 'cineflow_cancel_image_job', description: 'Cancel an image generation job.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
-        { name: 'cineflow_submit_video_generation', description: 'Submit an asynchronous MiniMax H3 Max Turbo text-to-video or image-to-video job through fal.ai.', inputSchema: objectSchema({ mode: { type: 'string', enum: ['text-to-video','image-to-video'] }, prompt: stringField, imageUrl: stringField, durationSeconds: { type: 'number', minimum: 2, maximum: 30 }, resolution: { type: 'string', enum: ['480P','768P','1080P'] }, aspectRatio: { type: 'string', enum: ['landscape','portrait','square'] }, projectId: project }, ['mode','prompt','durationSeconds']) },
+        { name: 'cineflow_submit_video_generation', description: 'Submit an asynchronous MiniMax H3 Max Turbo text-to-video or image-to-video job through fal.ai.', inputSchema: objectSchema({ mode: { type: 'string', enum: ['text-to-video','image-to-video'] }, prompt: stringField, imageUrl: stringField, durationSeconds: { type: 'number', minimum: 2, maximum: 30 }, resolution: { type: 'string', enum: ['480P','768P','1080P'] }, projectId: project }, ['mode','prompt','durationSeconds']) },
         { name: 'cineflow_get_video_job', description: 'Poll a fal video job and return the output URL when ready.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
         { name: 'cineflow_cancel_video_job', description: 'Cancel a queued fal video generation job when the provider permits it.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
         { name: 'cineflow_create_character', description: 'Create a versioned character profile for visual continuity.', inputSchema: objectSchema({ projectId: project, name: stringField, description: stringField, canonicalTraits: { type: 'object' }, referenceAssetIds: { type: 'array', items: stringField } }, ['name']) },
@@ -506,9 +506,8 @@ export function startServer(port = 8080) {
             if (!byteplus || model !== seedreamEndpoint) throw new Error('requested image model is not configured');
             value = { provider: 'byteplus', model, estimatedCostUsd: Number(process.env.BYTEPLUS_SEEDREAM_ESTIMATED_COST_USD ?? env.BYTEPLUS_SEEDREAM_ESTIMATED_COST_USD ?? 0.045) };
           } else {
-            if (!falVideo || !model.startsWith('minimax/h3-max')) throw new Error('requested video model is not configured');
-            const rate = model.includes('turbo') ? 0.015 : model.includes('reference') ? 0.05 : 0.03;
-            value = { provider: 'fal', model, estimatedCostUsd: Number(args.durationSeconds ?? 5) * rate, billingUnit: 'second' };
+            if (!falVideo || !['minimax/h3-max-turbo/image-to-video','minimax/h3-max-turbo/text-to-video'].includes(model)) throw new Error('requested video model is not configured');
+            value = { provider: 'fal', model, estimatedCostUsd: Number(args.durationSeconds ?? 5) * 0.015, billingUnit: 'second' };
           }
         } else if (name === 'cineflow_generate_image') {
           if (!byteplus) throw new Error('BytePlus Seedream is not configured on the CINEFLOW server');
@@ -518,8 +517,7 @@ export function startServer(port = 8080) {
             provider: 'byteplus', model: String(seedreamEndpoint),
             request: {
               prompt: String(args.prompt ?? ''),
-              aspectRatio: args.aspectRatio as 'landscape'|'portrait'|'square'|undefined,
-              resolution: String(args.resolution ?? '2k'),
+                resolution: String(args.resolution ?? '2k'),
               referenceImageUrls: Array.isArray(args.referenceImageUrls) ? args.referenceImageUrls.map(String) : [],
             },
             maxCostUsd: Number(args.maxCostUsd ?? 0.1),
