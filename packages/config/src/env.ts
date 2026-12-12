@@ -46,6 +46,7 @@ const envSchema = z
     BYTEPLUS_API_KEY: z.string().optional(),
     BYTEPLUS_BASE_URL: z.string().url().optional(),
     BYTEPLUS_SEEDREAM_MODEL: z.string().optional(),
+    BYTEPLUS_SEEDREAM_ESTIMATED_COST_USD: z.coerce.number().nonnegative().optional(),
     CINEFLOW_MCP_TOKEN: z.string().optional(),
     CINEFLOW_MCP_ORGANIZATION_ID: z.string().optional(),
     CINEFLOW_MCP_USER_ID: z.string().optional(),
