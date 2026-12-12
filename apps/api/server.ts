@@ -382,6 +382,9 @@ export function startServer(port = 8080) {
       const project = { type: 'string', description: 'CINEFLOW project ID' };
       const idempotency = { type: 'string', minLength: 8 };
       const tools = [
+        { name: 'cineflow_create_agent_key', description: 'Create a new scoped agent API key. Master MCP token only. The raw key is returned once and must be stored securely by the caller.', inputSchema: objectSchema({ keyId: stringField, label: stringField, scopes: { type: 'array', items: { type: 'string', enum: ['production:create','production:read','production:control','artifact:read','quality:read','channel:read','research:read','studio:read','studio:write','generation:image','generation:video','generation:read','generation:cancel'] }, minItems: 1, uniqueItems: true } }, ['keyId','label','scopes']) },
+        { name: 'cineflow_list_agent_keys', description: 'List agent keys for this organization without exposing key hashes or raw secrets. Master MCP token only.', inputSchema: objectSchema({}) },
+        { name: 'cineflow_revoke_agent_key', description: 'Revoke an agent API key. Master MCP token only.', inputSchema: objectSchema({ keyId: stringField }, ['keyId']) },
         { name: 'cineflow_list_available_models', description: 'List configured image, video and language models available to this CINEFLOW deployment.', inputSchema: objectSchema({}) },
         { name: 'cineflow_research_topic', description: 'Search the web and collect source material for a production topic. Requires configured Firecrawl or SearXNG.', inputSchema: objectSchema({ projectId: project, query: stringField }, ['query']) },
         { name: 'cineflow_create_story_brief', description: 'Create a sourced story brief with DeepSeek from a topic and optional research.', inputSchema: objectSchema({ projectId: project, topic: stringField, audience: stringField, duration: stringField, sources: { type: 'array', items: { type: 'object' } } }, ['topic']) },
@@ -453,7 +456,20 @@ export function startServer(port = 8080) {
           throw new Error(`agent key lacks scope ${requiredScope}`);
         }
         let value: unknown;
-        if (name === 'cineflow_research_topic') {
+        if (name === 'cineflow_create_agent_key' || name === 'cineflow_list_agent_keys' || name === 'cineflow_revoke_agent_key') {
+          if (!masterTokenAuthorized) throw new Error('agent key administration requires the CINEFLOW master MCP token');
+          if (name === 'cineflow_create_agent_key') {
+            value = await agentApi.createAgentKey(organizationId, {
+              keyId: String(args.keyId), label: String(args.label), scopes: (Array.isArray(args.scopes) ? args.scopes.map(String) : []) as never,
+            });
+          } else if (name === 'cineflow_list_agent_keys') {
+            const keys = await agentKeys.list(organizationId);
+            value = keys.map(({ keyHash: _keyHash, ...key }) => key);
+          } else {
+            await agentKeys.revoke(organizationId, String(args.keyId));
+            value = { keyId: String(args.keyId), status: 'REVOKED' };
+          }
+        } else if (name === 'cineflow_research_topic') {
           const sources = await researchService.research(String(args.query ?? ''));
           value = { sources };
           await studioBackend.handle({ organizationId, userId, action: 'documents/research', payload: { projectId: pid, content: value } });
