@@ -8,7 +8,7 @@ import { z } from 'zod';
 
 // ------------------------------------------------------------------ LLM
 
-export const llmProviderIdSchema = z.enum(['OPENAI', 'ANTHROPIC']);
+export const llmProviderIdSchema = z.enum(['OPENAI', 'ANTHROPIC', 'DEEPSEEK']);
 
 export const llmProviderConfigSchema = z.object({
   schemaVersion: z.literal('1.0.0'),
