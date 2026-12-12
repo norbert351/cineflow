@@ -61,7 +61,9 @@ const envSchema = z
     VOICEBOX_DEFAULT_LANGUAGE: z.string().optional(),
     ELEVENLABS_API_KEY: z.string().optional(),
     GOOGLE_TTS_API_KEY: z.string().optional(),
-    ZAPSPLAT_API_KEY: z.string().optional(),
+    FREESOUND_API_KEY: z.string().optional(),
+    FREESOUND_API_COMMERCIAL_LICENSE_CONFIRMED: z.enum(['true', 'false']).default('false'),
+    FREESOUND_API_NONCOMMERCIAL_USE: z.enum(['true', 'false']).default('false'),
   })
   .passthrough()
   .superRefine((value, ctx) => {
