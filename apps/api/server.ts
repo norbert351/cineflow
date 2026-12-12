@@ -437,7 +437,7 @@ export function startServer(port = 8080) {
         { name: 'cineflow_update_storyboard', description: 'Save the project storyboard document.', inputSchema: objectSchema({ projectId: project, content: {} }, ['content']) },
         { name: 'cineflow_get_timeline', description: 'Read the project timeline draft.', inputSchema: objectSchema({ projectId: project }) },
         { name: 'cineflow_update_timeline', description: 'Save the project timeline draft. This does not bypass the canonical RenderPlan pipeline.', inputSchema: objectSchema({ projectId: project, content: {} }, ['content']) },
-        { name: 'cineflow_create_production', description: 'Create a production using an existing organization channel and project.', inputSchema: objectSchema({ channelId: stringField, projectId: project, topic: stringField, idempotencyKey: stringField }, ['channelId','topic']) },
+        { name: 'cineflow_create_production', description: 'Create a production using an existing organization channel and project.', inputSchema: objectSchema({ channelId: stringField, projectId: project, topic: stringField, llmProvider: { type: 'string', enum: ['OPENAI','ANTHROPIC','DEEPSEEK'] }, idempotencyKey: stringField }, ['channelId','topic']) },
         { name: 'cineflow_list_productions', description: 'List productions visible to the authenticated CINEFLOW organization.', inputSchema: objectSchema({ channelId: stringField, projectId: project }) },
         { name: 'cineflow_get_production', description: 'Get production status and metadata.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
         { name: 'cineflow_get_quality_status', description: 'Read quality status and stage results for a production.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
@@ -597,7 +597,9 @@ export function startServer(port = 8080) {
         } else if (name === 'cineflow_create_production') {
           value = await productionService.create({
             organizationId, userId, channelId: String(args.channelId), projectId: pid,
-            topic: String(args.topic), idempotencyKey: args.idempotencyKey ? String(args.idempotencyKey) : undefined,
+            topic: String(args.topic),
+            workflow: args.llmProvider === 'ANTHROPIC' ? 'claude' : args.llmProvider === 'DEEPSEEK' ? 'deepseek' : args.llmProvider === 'OPENAI' ? 'openai' : 'standard',
+            idempotencyKey: args.idempotencyKey ? String(args.idempotencyKey) : undefined,
           });
         } else if (name === 'cineflow_list_productions') {
           value = await productionService.list(organizationId, args.channelId ? String(args.channelId) : undefined, args.projectId ? String(args.projectId) : undefined);
