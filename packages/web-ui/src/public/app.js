@@ -30,7 +30,8 @@ function show(view) {
   if (view === 'environments') renderProfiles('environment');
   if (view === 'storyboard') renderScenes();
   if (view === 'timeline') renderTimeline();
-  if (view === 'jobs') { renderJobs(); void loadJobs(); }\n  if (view === 'assets') renderAssets();
+  if (view === 'jobs') { renderJobs(); void loadJobs(); }
+  if (view === 'assets') renderAssets();
 }
 async function api(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
