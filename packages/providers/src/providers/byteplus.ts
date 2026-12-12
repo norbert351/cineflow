@@ -38,7 +38,7 @@ export class BytePlusProvider extends ProviderBase implements ImageGenProvider {
     return this.run(async (signal) => {
       const body: Record<string, unknown> = {
         model: this.model,
-        prompt: request.negativePrompt?.trim() ? `${request.prompt}\nAvoid these elements: ${request.negativePrompt.trim()}` : request.prompt,
+        prompt: [request.prompt, request.aspectRatio ? `Compose in a ${request.aspectRatio} aspect ratio.` : '', request.negativePrompt?.trim() ? `Avoid these elements: ${request.negativePrompt.trim()}` : ''].filter(Boolean).join('\n'),
         size: (request.resolution ?? '2K').toUpperCase(),
         response_format: 'url',
         output_format: 'png',
