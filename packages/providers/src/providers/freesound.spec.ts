@@ -83,12 +83,12 @@ describe('FreesoundProvider', () => {
         id: 99, license: 'Creative Commons 0', duration: 3.2, username: 'creator',
         previews: { 'preview-hq-mp3': 'https://cdn.freesound.org/previews/99.mp3' },
       }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), {
+      .mockResolvedValueOnce(new Response('abc', {
         status: 200, headers: { 'content-type': 'audio/mpeg', 'content-length': '3' },
       }));
     const provider = new FreesoundProvider({ apiKey: 'k' }, { fetchImpl, maxAttempts: 1 });
     const result = await provider.downloadCc0Preview('99');
-    expect([...result.bytes]).toEqual([1, 2, 3]);
+    expect(new TextDecoder().decode(result.bytes)).toBe('abc');
     expect(result.durationMs).toBe(3200);
     expect(result.sourceUrl).toBe('https://freesound.org/s/99/');
     expect(result.author).toBe('creator');
