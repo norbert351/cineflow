@@ -66,6 +66,6 @@ pnpm build
 pnpm studio:dev
 ```
 
-Open `http://localhost:8080`. Configure `HIGGSFIELD_API_KEY` in the server environment to enable Seedream image generation. Keep the key server-side.
+Open `http://localhost:8080`. Configure `BYTEPLUS_API_KEY` and your deployed `BYTEPLUS_SEEDREAM_MODEL` endpoint ID to enable Seedream 5.0 Pro image generation. Configure `FAL_KEY` for MiniMax H3 Max Turbo video generation. Keep all provider keys server-side.
 
 The current Studio image-job, character, environment, storyboard and timeline draft stores are in-memory development adapters. They reset when the API process restarts. PostgreSQL persistence and production worker activation are deliberately deferred until VPS integration. The existing production renderer remains the canonical render path.
