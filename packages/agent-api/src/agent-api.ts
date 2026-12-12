@@ -164,7 +164,7 @@ export class AgentApi {
     this.requireScope(ctx, 'production:create');
     const created = await this.deps.backend.createProduction({
       productionId: input.productionId, organizationId: ctx.organizationId, channelId: input.channelId,
-      projectId: input.projectId, topic: input.topic, workflow: input.llmProvider === 'ANTHROPIC' ? 'claude' : input.llmProvider === 'DEEPSEEK' ? 'deepseek' : 'default',
+      projectId: input.projectId, topic: input.topic, workflow: input.llmProvider === 'ANTHROPIC' ? 'claude' : input.llmProvider === 'DEEPSEEK' ? 'deepseek' : input.llmProvider === 'OPENAI' ? 'openai' : 'standard',
     });
     return { productionId: created.productionId, status: created.status };
   }
