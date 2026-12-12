@@ -459,9 +459,11 @@ export function startServer(port = 8080) {
         if (name === 'cineflow_create_agent_key' || name === 'cineflow_list_agent_keys' || name === 'cineflow_revoke_agent_key') {
           if (!masterTokenAuthorized) throw new Error('agent key administration requires the CINEFLOW master MCP token');
           if (name === 'cineflow_create_agent_key') {
-            value = await agentApi.createAgentKey(organizationId, {
+            const created = await agentApi.createAgentKey(organizationId, {
               keyId: String(args.keyId), label: String(args.label), scopes: (Array.isArray(args.scopes) ? args.scopes.map(String) : []) as never,
             });
+            const { keyHash: _keyHash, ...publicKey } = created.key;
+            value = { rawKey: created.rawKey, key: publicKey };
           } else if (name === 'cineflow_list_agent_keys') {
             const keys = await agentKeys.list(organizationId);
             value = keys.map(({ keyHash: _keyHash, ...key }) => key);
