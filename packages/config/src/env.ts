@@ -64,6 +64,7 @@ const envSchema = z
     FREESOUND_API_KEY: z.string().optional(),
     FREESOUND_API_COMMERCIAL_LICENSE_CONFIRMED: z.enum(['true', 'false']).default('false'),
     FREESOUND_API_NONCOMMERCIAL_USE: z.enum(['true', 'false']).default('false'),
+    CINEFLOW_SFX_DIR: z.string().min(1).default('assets/sfx'),
   })
   .passthrough()
   .superRefine((value, ctx) => {
