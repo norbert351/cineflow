@@ -218,6 +218,7 @@ const searxng = searxngBaseUrl ? new SearxngProvider({ baseUrl: searxngBaseUrl }
 const sfxLibraryDirectory = process.env.CINEFLOW_SFX_LIBRARY_DIR ?? env.CINEFLOW_SFX_LIBRARY_DIR ?? 'assets/sfx-library';
 const sfxLibraryOrganizationId = process.env.CINEFLOW_SFX_LIBRARY_ORGANIZATION_ID ?? env.CINEFLOW_SFX_LIBRARY_ORGANIZATION_ID ?? process.env.CINEFLOW_MCP_ORGANIZATION_ID ?? env.CINEFLOW_MCP_ORGANIZATION_ID ?? 'default';
 const sfxDirectory = process.env.CINEFLOW_SFX_DIR ?? env.CINEFLOW_SFX_DIR ?? 'assets/sfx';
+process.env.CINEFLOW_SFX_DIR ??= sfxDirectory;
 const researchService = {
   research: async (query: string) => {
     if (!firecrawl && !searxng) throw new Error('Configure FIRECRAWL_API_KEY/FIRECRAWL_BASE_URL or SEARXNG_BASE_URL to enable web research');
