@@ -49,6 +49,11 @@ Use these tools to issue a separate least-privilege key for each connected agent
 
 Research uses the configured Firecrawl or SearXNG service. Creative documents use the configured DeepSeek service. Research source URLs are retained in the returned source records and passed into creative generation when supplied.
 
+### Audio and sound design
+- `cineflow_search_sound_effects`
+
+The sound-effects search returns Freesound CC0-only results with preview URLs, creator and licence metadata. The `audio:search` scope is separate from production and generation permissions. Preview URLs are temporary discovery results, selected sounds must be ingested into durable asset storage before rendering. Freesound's free API terms are non-commercial. Production deployments must have a separate commercial API agreement confirmed before the adapter is enabled.
+
 ### Models and generation
 - `cineflow_list_available_models`
 - `cineflow_estimate_generation_cost`
@@ -102,6 +107,7 @@ Scoped MCP keys support:
 - `generation:video`
 - `generation:read`
 - `generation:cancel`
+- `audio:search`
 - `production:create`
 - `production:read`
 - `production:control`
@@ -148,6 +154,7 @@ An external MCP client must be able to:
 9. Be denied operations outside its granted scopes.
 10. Retrieve production QA status and signed artifact download URLs.
 11. Be denied access to another organization's records.
+12. Search for sound effects and receive only CC0 results with source and licence metadata.
 
 A timeline draft is not a render plan. Rendering must continue through:
 
