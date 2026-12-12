@@ -191,12 +191,18 @@ const searxngBaseUrl = process.env.SEARXNG_BASE_URL ?? env.SEARXNG_BASE_URL;
 const searxng = searxngBaseUrl ? new SearxngProvider({ baseUrl: searxngBaseUrl }) : undefined;
 const researchService = {
   research: async (query: string) => {
-    const provider = firecrawl ?? searxng;
-    if (!provider) throw new Error('Configure FIRECRAWL_API_KEY/FIRECRAWL_BASE_URL or SEARXNG_BASE_URL to enable web research');
-    const results = await provider.search({ query, limit: 6 });
-    if (provider === firecrawl) {
+    if (!firecrawl && !searxng) throw new Error('Configure FIRECRAWL_API_KEY/FIRECRAWL_BASE_URL or SEARXNG_BASE_URL to enable web research');
+    let results;
+    let provider: 'firecrawl' | 'searxng' = firecrawl ? 'firecrawl' : 'searxng';
+    try { results = await (firecrawl ?? searxng!).search({ query, limit: 6 }); }
+    catch (error) {
+      if (!searxng || !firecrawl) throw error;
+      provider = 'searxng';
+      results = await searxng.search({ query, limit: 6 });
+    }
+    if (provider === 'firecrawl' && firecrawl) {
       return await Promise.all(results.slice(0, 5).map(async (source) => {
-        try { return await firecrawl!.scrape({ url: source.url, maxLength: 12000 }); }
+        try { return await firecrawl.scrape({ url: source.url, maxLength: 12000 }); }
         catch { return source; }
       }));
     }
@@ -206,7 +212,9 @@ const researchService = {
 const creativeService = {
   generate: async (kind: string, input: Record<string, unknown>) => {
     if (!deepseek) throw new Error('DEEPSEEK_API_KEY is not configured on the CINEFLOW server');
-    const sources = Array.isArray(input.sources) ? input.sources : [];
+    const storedResearch = studioDocuments.get(String(input.organizationId ?? '') + ':' + String(input.projectId ?? 'default') + ':research');
+    const savedSources = (storedResearch?.content as { sources?: unknown[] } | undefined)?.sources ?? [];
+    const sources = Array.isArray(input.sources) ? input.sources : savedSources;
     const sourceContext = sources.map((source, index) => {
       const item = source as { title?: string; url?: string; markdown?: string };
       return `SOURCE ${index + 1}: ${item.title ?? 'Untitled'}\nURL: ${item.url ?? ''}\n${(item.markdown ?? '').slice(0, 10000)}`;
@@ -237,12 +245,12 @@ const studioBackend = {
     const input = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
     const projectId = String(input.projectId ?? 'default');
     if (action === 'images' && input.idempotencyKey) {
-      if (!higgsfield) throw new Error('Higgsfield is not configured. Add HIGGSFIELD_API_KEY to the server environment.');
+      if (!byteplus) throw new Error('BytePlus Seedream is not configured. Set BYTEPLUS_API_KEY and BYTEPLUS_SEEDREAM_MODEL on the server.');
       const result = await imageGeneration.create({
         organizationId, projectId, createdBy: userId,
         idempotencyKey: String(input.idempotencyKey),
-        provider: String(input.provider ?? 'higgsfield'),
-        model: String(input.model ?? 'bytedance/seedream/v5.0/pro/text-to-image'),
+        provider: String(input.provider ?? 'byteplus'),
+        model: String(input.model ?? seedreamEndpoint),
         request: input.request as { prompt: string; aspectRatio?: 'landscape' | 'portrait' | 'square'; resolution?: string; negativePrompt?: string; referenceImageUrls?: string[] },
         maxCostUsd: Number(input.maxCostUsd ?? 0.1),
       });
@@ -251,7 +259,7 @@ const studioBackend = {
           schemaVersion: '1.0.0',
           eventId: 'usage_' + result.job.jobId,
           organizationId,
-          provider: 'higgsfield',
+          provider: 'byteplus',
           operation: 'AI_GENERATION',
           units: 1,
           costKind: 'ESTIMATED',
