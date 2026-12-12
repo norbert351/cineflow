@@ -13,10 +13,11 @@ describe('video generation jobs', () => {
       cancel: vi.fn(),
     };
     const record = vi.fn();
+    const authorize = vi.fn();
     const service = new VideoGenerationService(
       new InMemoryVideoGenerationStore(),
       { get: () => provider },
-      { estimate: (_p, _m, req) => req.durationSeconds * 0.015, authorize: vi.fn(), record },
+      { estimate: (_p, _m, req) => req.durationSeconds * 0.015, authorize, record },
     );
     const input = {
       organizationId: 'org-a', projectId: 'project-a', createdBy: 'agent-a',
@@ -32,6 +33,7 @@ describe('video generation jobs', () => {
     expect(replay.replayed).toBe(true);
     expect(provider.submit).toHaveBeenCalledOnce();
     expect(record).toHaveBeenCalledOnce();
+    expect(authorize).toHaveBeenCalledOnce();
   });
 
   it('blocks a video request above its cost ceiling before provider submission', async () => {
