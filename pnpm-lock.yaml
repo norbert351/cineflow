@@ -1026,6 +1026,9 @@ importers:
 
   packages/media-generation:
     dependencies:
+      '@cineflow/providers':
+        specifier: workspace:*
+        version: link:../providers
       '@cineflow/shared':
         specifier: workspace:*
         version: link:../shared
