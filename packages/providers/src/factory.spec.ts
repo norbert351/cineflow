@@ -5,6 +5,10 @@ const FULL_ENV = {
   NODE_ENV: 'test',
   DATABASE_URL: 'postgres://localhost:5432/cineflow',
   OPENAI_API_KEY: 'o-key',
+  DEEPSEEK_API_KEY: 'ds-key',
+  DEEPSEEK_MODEL: 'deepseek-chat',
+  BYTEPLUS_API_KEY: 'bp-key',
+  BYTEPLUS_SEEDREAM_MODEL: 'seedream-endpoint-id',
   ANTHROPIC_API_KEY: 'a-key',
   PEXELS_API_KEY: 'p-key',
   PIXABAY_API_KEY: 'pi-key',
@@ -30,12 +34,14 @@ describe('buildRegistry', () => {
     const ids = registry.ids();
     for (const expected of [
       'openai',
+      'deepseek',
       'claude',
       'pexels',
       'pixabay',
       'pixabay-music',
       'unsplash',
       'fal',
+      'byteplus',
       'firecrawl',
       'searxng',
       'google-tts',
@@ -56,6 +62,8 @@ describe('buildRegistry', () => {
   it('skips providers without credentials', () => {
     const registry = buildRegistry({ NODE_ENV: 'test', DATABASE_URL: 'x' } as never);
     expect(registry.has('openai')).toBe(false);
+    expect(registry.has('deepseek')).toBe(false);
+    expect(registry.has('byteplus')).toBe(false);
     expect(registry.has('pexels')).toBe(false);
     expect(registry.has('local')).toBe(true);
     expect(registry.has('ffmpeg')).toBe(true);
