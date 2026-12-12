@@ -67,7 +67,7 @@ export class WebApi {
       channelId: 'default',
       projectId: 'default',
       topic: parsed.topic,
-      workflow: parsed.llmProvider === 'ANTHROPIC' ? 'claude' : 'default',
+      workflow: parsed.llmProvider === 'ANTHROPIC' ? 'claude' : parsed.llmProvider === 'DEEPSEEK' ? 'deepseek' : 'default',
     });
     return { productionId: created.productionId, status: created.status };
   }
