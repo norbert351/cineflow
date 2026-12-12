@@ -108,7 +108,6 @@ export interface VideoGenerationJob {
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   statusUrl?: string;
   cancelUrl?: string;
-  cancelUrl?: string;
   outputUrl?: string;
   thumbnailUrl?: string;
   durationMs?: number;
