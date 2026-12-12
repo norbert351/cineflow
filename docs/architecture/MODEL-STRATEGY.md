@@ -22,7 +22,7 @@ CINEFLOW calls the ModelArk image-generation API directly:
 - Model: the endpoint ID created in the user's ModelArk account, supplied as `BYTEPLUS_SEEDREAM_MODEL`.
 - Supported reference input: up to 10 image URLs.
 - Resolution values: 1K, 1.5K and 2K.
-- Output: image URL, downloaded and ingested into CINEFLOW asset storage by the media layer.
+- Output: provider image URL. The current development worker retains the URL. Downloading and ingesting it into CINEFLOW-owned asset storage is a VPS integration gate because the artifact metadata repository is PostgreSQL-backed.
 
 Do not hardcode a model name as the deployed endpoint ID. BytePlus ModelArk requires the endpoint identifier associated with the user's deployed model.
 
