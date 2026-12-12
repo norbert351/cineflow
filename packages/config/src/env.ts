@@ -42,6 +42,7 @@ const envSchema = z
     UNSPLASH_ACCESS_KEY: z.string().optional(),
     FAL_KEY: z.string().optional(),
     FAL_VIDEO_MODEL: z.string().optional(),
+    FAL_TEXT_VIDEO_MODEL: z.string().optional(),
     BYTEPLUS_API_KEY: z.string().optional(),
     BYTEPLUS_BASE_URL: z.string().url().optional(),
     BYTEPLUS_SEEDREAM_MODEL: z.string().optional(),
