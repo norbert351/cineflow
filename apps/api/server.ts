@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { FalProvider, BytePlusProvider } from '@cineflow/providers';
+import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider } from '@cineflow/providers';
 import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore } from '@cineflow/media-generation';
 import { ContinuityProfileService, InMemoryProfileStore } from '@cineflow/continuity';
 import { LocalStorageDriver } from '@cineflow/storage';
@@ -176,6 +176,61 @@ const imageGeneration = new ImageGenerationService(imageJobStore, imageQueue, {
     await repo.usage.enforce(organizationId, 'AI_CALLS', 1);
   },
 });
+const deepseekKey = process.env.DEEPSEEK_API_KEY ?? env.DEEPSEEK_API_KEY;
+const deepseek = deepseekKey ? new DeepSeekProvider({
+  apiKey: deepseekKey,
+  baseUrl: process.env.DEEPSEEK_BASE_URL ?? env.DEEPSEEK_BASE_URL,
+  defaultModel: process.env.DEEPSEEK_MODEL ?? env.DEEPSEEK_MODEL ?? 'deepseek-chat',
+  inputCostPerMillionUsd: Number(process.env.DEEPSEEK_INPUT_COST_PER_MILLION_USD ?? env.DEEPSEEK_INPUT_COST_PER_MILLION_USD ?? 0),
+  outputCostPerMillionUsd: Number(process.env.DEEPSEEK_OUTPUT_COST_PER_MILLION_USD ?? env.DEEPSEEK_OUTPUT_COST_PER_MILLION_USD ?? 0),
+}) : undefined;
+const firecrawlKey = process.env.FIRECRAWL_API_KEY ?? env.FIRECRAWL_API_KEY;
+const firecrawlBaseUrl = process.env.FIRECRAWL_BASE_URL ?? env.FIRECRAWL_BASE_URL;
+const firecrawl = firecrawlKey || firecrawlBaseUrl ? new FirecrawlProvider({ apiKey: firecrawlKey, baseUrl: firecrawlBaseUrl }) : undefined;
+const searxngBaseUrl = process.env.SEARXNG_BASE_URL ?? env.SEARXNG_BASE_URL;
+const searxng = searxngBaseUrl ? new SearxngProvider({ baseUrl: searxngBaseUrl }) : undefined;
+const researchService = {
+  research: async (query: string) => {
+    const provider = firecrawl ?? searxng;
+    if (!provider) throw new Error('Configure FIRECRAWL_API_KEY/FIRECRAWL_BASE_URL or SEARXNG_BASE_URL to enable web research');
+    const results = await provider.search({ query, limit: 6 });
+    if (provider === firecrawl) {
+      return await Promise.all(results.slice(0, 5).map(async (source) => {
+        try { return await firecrawl!.scrape({ url: source.url, maxLength: 12000 }); }
+        catch { return source; }
+      }));
+    }
+    return results;
+  },
+};
+const creativeService = {
+  generate: async (kind: string, input: Record<string, unknown>) => {
+    if (!deepseek) throw new Error('DEEPSEEK_API_KEY is not configured on the CINEFLOW server');
+    const sources = Array.isArray(input.sources) ? input.sources : [];
+    const sourceContext = sources.map((source, index) => {
+      const item = source as { title?: string; url?: string; markdown?: string };
+      return `SOURCE ${index + 1}: ${item.title ?? 'Untitled'}\nURL: ${item.url ?? ''}\n${(item.markdown ?? '').slice(0, 10000)}`;
+    }).join('\n\n');
+    const instructions: Record<string, string> = {
+      story_brief: 'Create a production-ready story brief with premise, audience, angle, key questions, narrative arc, evidence needs and risks.',
+      script: 'Write a complete documentary/video script with narration, scene headings, on-screen text and visual direction. Keep factual claims tied to the supplied source material and mark claims needing verification.',
+      creative_blueprint: 'Create a creative blueprint with visual language, tone, pacing, shot grammar, sound direction, continuity rules and channel adaptation.',
+      scene_plan: 'Create a scene-by-scene plan with scene ID, purpose, narration, visual description, shot size, camera movement, location, duration and continuity references. Return valid JSON.',
+      storyboard: 'Turn the supplied scene plan into a storyboard of ordered shots. Return valid JSON with sceneId, title, shot, durationSeconds, narration, visualDescription, cameraMovement and referenceNeeds.',
+    };
+    const completion = await deepseek.complete({
+      model: process.env.DEEPSEEK_MODEL ?? env.DEEPSEEK_MODEL ?? 'deepseek-chat',
+      messages: [
+        { role: 'system', content: 'You are the CINEFLOW creative production engine. Follow the requested output format, avoid invented facts, preserve source URLs and distinguish verified information from assumptions.' },
+        { role: 'user', content: `TASK: ${instructions[kind] ?? 'Create the requested production document.'}\n\nINPUT:\n${JSON.stringify(input)}\n\nRESEARCH SOURCES:\n${sourceContext}\n\nReturn the requested document only. Include source URLs where factual claims rely on research.` },
+      ],
+      temperature: 0.4,
+      maxTokens: 8000,
+      ...(kind === 'scene_plan' || kind === 'storyboard' ? { jsonSchema: { type: 'object', properties: { scenes: { type: 'array', items: { type: 'object' } } }, required: ['scenes'] } } : {}),
+    });
+    return { content: completion.structured ?? completion.text, model: completion.model, usage: completion.usage };
+  },
+};
 const studioDocuments = new Map<string, { documentType: string; content: unknown; version: number; updatedAt: string }>();
 const studioBackend = {
   handle: async ({ organizationId, userId, action, payload }: { organizationId: string; userId: string; action: string; payload: unknown }) => {
