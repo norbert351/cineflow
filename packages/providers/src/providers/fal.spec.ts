@@ -95,7 +95,7 @@ describe('FalProvider', () => {
     const provider = new FalProvider({ apiKey: 'k' }, { fetchImpl: makeFetch({}) });
     await expect(provider.submit({
       mode: 'image-to-video', prompt: 'animate', durationSeconds: 5,
-    })).rejects.toThrow('requires image-to-video mode and one reference image URL');
+    })).rejects.toThrow('image-to-video requires at least one reference image URL');
   });
 
 });
