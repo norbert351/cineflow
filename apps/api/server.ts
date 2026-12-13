@@ -10,7 +10,7 @@
  * Run:  node apps/api/server.mjs   (or via the platform build below)
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
-import { Queue, Worker } from 'bullmq';
+import { Queue } from 'bullmq';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -71,6 +71,9 @@ function redisConnectionFromUrl(value: string) {
   };
 }
 const productionQueueConnection = redisUrl ? redisConnectionFromUrl(redisUrl) : undefined;
+if (process.env.NODE_ENV === 'production' && !productionQueueConnection) {
+  throw new Error('REDIS_URL is required in production. API processes must enqueue work for the dedicated worker.');
+}
 const productionQueue = productionQueueConnection
   ? new Queue('cineflow-production', { connection: productionQueueConnection })
   : undefined;
@@ -87,26 +90,7 @@ async function executeProductionPipeline(organizationId: string, productionId: s
   };
   await runCineFlowPipeline({ db, repositories: repo, artifacts, organizationId, productionId });
 }
-const productionWorker = productionQueueConnection
-  ? new Worker('cineflow-production', async (job) => {
-      const data = job.data as { organizationId: string; productionId: string };
-      if (!data.organizationId || !data.productionId) throw new Error('production queue payload is missing tenant or production ID');
-      await executeProductionPipeline(data.organizationId, data.productionId);
-    }, {
-      connection: productionQueueConnection,
-      concurrency: Math.max(1, Math.min(4, Number(process.env.CINEFLOW_PRODUCTION_CONCURRENCY ?? 1))),
-      lockDuration: 60 * 60 * 1000,
-      stalledInterval: 30_000,
-    })
-  : undefined;
-productionWorker?.on('error', (error) => console.error('CINEFLOW production worker error', error));
-productionWorker?.on('failed', (job, error) => {
-  if (!job || job.attemptsMade < Number(job.opts.attempts ?? 1)) return;
-  const data = job.data as { organizationId?: string; productionId?: string };
-  if (data.organizationId && data.productionId) {
-    void repo.runs.markFailed(data.organizationId, data.productionId, error.message);
-  }
-});
+// Queue consumption runs in apps/workers/production-worker.ts, never in the API process.
 
 
 const permission = new PermissionModel();
