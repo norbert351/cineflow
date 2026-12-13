@@ -11,7 +11,8 @@
     "format": "prettier --write .",
     "dev": "turbo run dev",
     "voicebox:probe": "node scripts/voicebox-probe.mjs",
-    "voicebox:pipeline": "node scripts/voicebox-real-pipeline.mjs"
+    "voicebox:pipeline": "node scripts/voicebox-real-pipeline.mjs",
+    "studio:dev": "node apps/api/server.ts"
   },
   "devDependencies": {
     "eslint": "^9.0.0",

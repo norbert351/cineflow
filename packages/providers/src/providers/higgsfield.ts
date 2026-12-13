@@ -137,7 +137,9 @@ export class HiggsfieldProvider extends ProviderBase implements ImageGenProvider
     const hasReferences = Boolean(request.referenceImageUrls?.length);
     const model = hasReferences ? this.imageEditModel : this.imageModel;
     const input: JsonRecord = {
-      prompt: request.prompt,
+      prompt: request.negativePrompt?.trim()
+        ? `${request.prompt}\\nAvoid these elements: ${request.negativePrompt.trim()}`
+        : request.prompt,
       resolution: request.resolution ?? this.imageResolution,
       aspect_ratio: ratio(request.aspectRatio),
     };
