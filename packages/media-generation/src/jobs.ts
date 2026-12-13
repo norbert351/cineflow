@@ -30,6 +30,7 @@ export interface ImageGenerationStore {
   claim(organizationId: string, jobId: string): Promise<boolean>;
   complete(organizationId: string, jobId: string, output: NonNullable<ImageGenerationJob['output']>, actualCostUsd?: number): Promise<ImageGenerationJob>;
   fail(organizationId: string, jobId: string, error: NonNullable<ImageGenerationJob['error']>): Promise<ImageGenerationJob>;
+  retry(organizationId: string, jobId: string, error: NonNullable<ImageGenerationJob['error']>): Promise<ImageGenerationJob>;
   cancel(organizationId: string, jobId: string): Promise<ImageGenerationJob>;
 }
 
@@ -100,6 +101,14 @@ export class InMemoryImageGenerationStore implements ImageGenerationStore {
     const job = await this.require(organizationId, jobId);
     if (job.status !== 'running') return job;
     const updated = { ...job, status: 'failed' as const, error, completedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    this.jobs.set(jobId, updated);
+    return structuredClone(updated);
+  }
+
+  async retry(organizationId: string, jobId: string, error: NonNullable<ImageGenerationJob['error']>) {
+    const job = await this.require(organizationId, jobId);
+    if (job.status !== 'running') return job;
+    const updated = { ...job, status: 'queued' as const, error, updatedAt: new Date().toISOString() };
     this.jobs.set(jobId, updated);
     return structuredClone(updated);
   }
@@ -183,7 +192,7 @@ export class ImageGenerationService {
 export class ImageGenerationWorker {
   constructor(private readonly store: ImageGenerationStore, private readonly providers: { get(id: string): ImageGenProvider }) {}
 
-  async process(organizationId: string, jobId: string) {
+  async process(organizationId: string, jobId: string, retryAllowed = false) {
     const job = await this.store.get(organizationId, jobId);
     if (!job || !(await this.store.claim(organizationId, jobId))) return job;
     try {
@@ -197,11 +206,17 @@ export class ImageGenerationWorker {
         height: result.height,
       });
     } catch (error) {
-      return this.store.fail(organizationId, jobId, {
+      const retryable = Boolean(error && typeof error === 'object' && 'retryable' in error && (error as { retryable?: unknown }).retryable === true);
+      const failure = {
         code: 'IMAGE_GENERATION_FAILED',
         message: error instanceof Error ? error.message : 'image generation failed',
-        retryable: true,
-      });
+        retryable,
+      };
+      if (retryable && retryAllowed) {
+        await this.store.retry(organizationId, jobId, failure);
+        throw error;
+      }
+      return this.store.fail(organizationId, jobId, failure);
     }
   }
 }
