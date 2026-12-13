@@ -175,16 +175,17 @@ describe('publishing integration', () => {
   }, 60000);
 
   it('schedules a future publication', async () => {
+    const scheduledFor = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     const pkg = buildPublishingPackage({
       packageId: 'pkg-scheduled', productionId: 'prod-2', channel: channel('AUTO_PUBLISH'), platform: 'youtube',
       videoPath, videoDurationMs: 2000, qualityReport: report('PASS'), qualityReportRef: '/reports/r1.json',
       title: 'Scheduled Deep Sea', description: 'Scheduled description.', timeline, script, research,
-      publishTime: '2026-12-01T09:00:00+02:00', visibility: 'unlisted',
+      publishTime: scheduledFor, visibility: 'unlisted',
     });
     const orchestrator = makeOrchestrator(channel('AUTO_PUBLISH'));
     const result = await orchestrator.publish({ pkg, videoPath, expectedDurationMs: 2000, qualityReport: report('PASS'), scheduleMode: 'scheduled' });
     expect(result.artifact?.state).toBe('SCHEDULED');
-    expect(result.artifact?.scheduledFor).toBe('2026-12-01T09:00:00+02:00');
+    expect(result.artifact?.scheduledFor).toBe(scheduledFor);
   }, 60000);
 
   it('blocks an unapproved video at the gate', async () => {
