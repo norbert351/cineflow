@@ -840,7 +840,20 @@ export function startServer(port = 8080) {
         { name: 'cineflow_start_channel_research', description: 'Start an explicit new-channel niche research run or deliberate niche review. Requires a configured channel.', inputSchema: objectSchema({ channelId: stringField, mode: { type: 'string', enum: ['new_channel','niche_review'] } }, ['channelId','mode']) },
         { name: 'cineflow_collect_channel_evidence', description: 'Collect public YouTube search results, video statistics and channel metadata through the official YouTube Data API. Private competitor analytics are unavailable.', inputSchema: objectSchema({ researchRunId: stringField, queries: { type: 'array', items: stringField, minItems: 1, maxItems: 5 } }, ['researchRunId','queries']) },
         { name: 'cineflow_get_channel_research', description: 'Read a channel-level research run and its evidence-backed niche candidates.', inputSchema: objectSchema({ researchRunId: stringField }, ['researchRunId']) },
-        { name: 'cineflow_submit_niche_candidates', description: 'Save evidence-backed niche candidates for human review. Scores must be supported by supplied source evidence.', inputSchema: objectSchema({ researchRunId: stringField, candidates: { type: 'array', items: { type: 'object' }, minItems: 1, maxItems: 20 } }, ['researchRunId','candidates']) },
+        { name: 'cineflow_submit_niche_candidates', description: 'Save evidence-backed niche candidates for human review. Scores must be supported by supplied source evidence.', inputSchema: objectSchema({ researchRunId: stringField, candidates: { type: 'array', minItems: 1, maxItems: 20, items: {
+            type: 'object', additionalProperties: false,
+            required: ['id','niche','subNiche','audience','rationale','signals','evidence','risks','contentAngles'],
+            properties: {
+              id: stringField, niche: stringField, subNiche: stringField, audience: stringField, rationale: stringField,
+              signals: { type: 'object', additionalProperties: false, required: ['audienceDemand','competitorGap','momentum','engagement','monetizationFit','productionFeasibility'], properties: {
+                audienceDemand: { type: 'number' }, competitorGap: { type: 'number' }, momentum: { type: 'number' }, engagement: { type: 'number' }, monetizationFit: { type: 'number' }, productionFeasibility: { type: 'number' },
+              } },
+              evidence: { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, required: ['id','sourceType','sourceUrl','observedAt','claim'], properties: {
+                id: stringField, sourceType: { type: 'string', enum: ['youtube_video','youtube_channel','youtube_search','trend','community','web'] }, sourceUrl: { type: 'string' }, observedAt: { type: 'string' }, claim: stringField, metricName: stringField, metricValue: { type: 'number' },
+              } } },
+              risks: { type: 'array', items: stringField }, contentAngles: { type: 'array', items: stringField },
+            },
+          } } }, ['researchRunId','candidates']) },
         { name: 'cineflow_approve_niche_selection', description: 'Explicitly approve one candidate and create a new versioned active channel strategy. Master token only.', inputSchema: objectSchema({ researchRunId: stringField, candidateId: stringField }, ['researchRunId','candidateId']) },
         { name: 'cineflow_get_channel_strategies', description: 'Read the current active channel strategy and its version history.', inputSchema: objectSchema({ channelId: stringField }, ['channelId']) },
         { name: 'cineflow_get_youtube_quota', description: 'Read the YouTube Data API quota budget and remaining units for this server process.', inputSchema: objectSchema({}) },
@@ -1066,7 +1079,7 @@ export function startServer(port = 8080) {
           const synthesis = await deepseek.complete({
             model: process.env.DEEPSEEK_MODEL ?? env.DEEPSEEK_MODEL ?? 'deepseek-chat',
             messages: [
-              { role: 'system', content: 'You are CINEFLOW channel research analyst. Recommend distinct, commercially viable YouTube niches using only supplied public evidence. Never invent metrics, sources, URLs or private analytics. Scores must be conservative and evidence-backed. Use evidenceSourceIds exactly as supplied. Human approval is required before changing a channel strategy.' },
+              { role: 'system', content: 'You are CINEFLOW channel research analyst. Return only a valid JSON object with a top-level candidates array matching the requested schema. Recommend distinct, commercially viable YouTube niches using only supplied public evidence. Never invent metrics, sources, URLs or private analytics. Scores must be conservative and evidence-backed. Use evidenceSourceIds exactly as supplied. Human approval is required before changing a channel strategy.' },
               { role: 'user', content: `Research mode: ${run.mode}. Search queries: ${queries.join(' | ')}. Produce up to five genuinely distinct niche candidates. Assess demand, competitor gaps, momentum, engagement, monetization fit and production feasibility. Cite at least three source IDs per candidate where possible, spanning YouTube and independent web domains. Reflect weak evidence in scores and risks.\n\nSOURCES:\n${JSON.stringify(uniqueSources)}\n\nYOUTUBE SNAPSHOTS:\n${JSON.stringify({ searches, videos, channels })}` },
             ],
             temperature: 0.2, maxTokens: 7000, jsonSchema: schema,

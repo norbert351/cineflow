@@ -64,6 +64,11 @@ describe('YouTube channel intelligence', () => {
     expect(hasMinimumNicheEvidence(repeatedDomain)).toBe(false);
   });
 
+  it('recalculates candidate scores and readiness instead of trusting submitted values', () => {
+    const ranked = rankNicheCandidates([{ ...candidate, score: 0, evidenceReady: false }]);
+    expect(ranked[0]?.score).toBe(76);
+    expect(ranked[0]?.evidenceReady).toBe(true);
+  });
   it('ranks candidates by score and marks evidence readiness separately', () => {
     const ranked = rankNicheCandidates([
       { ...candidate, id: 'weak', signals: { ...candidate.signals, audienceDemand: 10 } },
