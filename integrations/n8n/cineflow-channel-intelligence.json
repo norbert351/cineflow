@@ -20,7 +20,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const body = $json.body ?? $json;\\nif (!body.channelId || !['new_channel','niche_review'].includes(body.mode)) throw new Error('channelId and mode=new_channel|niche_review are required');\\nif (!Array.isArray(body.queries) || body.queries.length < 1 || body.queries.length > 5 || body.queries.some(q => typeof q !== 'string' || q.trim().length < 2)) throw new Error('Provide 1 to 5 YouTube search queries');\\nreturn [{ json: { channelId: String(body.channelId), mode: body.mode, queries: body.queries.slice(0,5).map(q => q.trim()) } }];"
+        "jsCode": "const body = $json.body ?? $json;\nif (!body.channelId || !['new_channel','niche_review'].includes(body.mode)) throw new Error('channelId and mode=new_channel|niche_review are required');\nif (!Array.isArray(body.queries) || body.queries.length < 1 || body.queries.length > 5 || body.queries.some(q => typeof q !== 'string' || q.trim().length < 2)) throw new Error('Provide 1 to 5 YouTube search queries');\nif (body.researchRunId !== undefined && (typeof body.researchRunId !== 'string' || body.researchRunId.trim().length < 8)) throw new Error('researchRunId must be a valid CINEFLOW research run ID');\nreturn [{ json: { channelId: String(body.channelId), mode: body.mode, queries: body.queries.slice(0,5).map(q => q.trim()), ...(body.researchRunId ? { researchRunId: body.researchRunId.trim() } : {}) } }];"
       },
       "id": "8c2f3a9e-1a4d-4ef3-98a1-3f3b1c10a002",
       "name": "Validate Request",
@@ -66,7 +66,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const result = $json.body?.result ?? $json.result ?? $json;\\nconst run = result.structuredContent ?? result.content?.[0]?.text;\\nconst parsed = typeof run === 'string' ? JSON.parse(run) : run;\\nif (!parsed?.id) throw new Error('CINEFLOW did not return a research run ID');\\nconst request = $('Validate Request').first().json;\\nreturn [{ json: { ...request, researchRunId: parsed.id } }];"
+        "jsCode": "const request = $('Validate Request').first().json;\nif (request.researchRunId) return [{ json: { ...request, researchRunId: request.researchRunId } }];\nconst result = $json.body?.result ?? $json.result ?? $json;\nconst run = result.structuredContent ?? result.content?.[0]?.text;\nconst parsed = typeof run === 'string' ? JSON.parse(run) : run;\nif (!parsed?.id) throw new Error('CINEFLOW did not return a research run ID');\nreturn [{ json: { ...request, researchRunId: parsed.id } }];"
       },
       "id": "8c2f3a9e-1a4d-4ef3-98a1-3f3b1c10a004",
       "name": "Prepare Collection",
@@ -126,6 +126,40 @@
         1340,
         300
       ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6a9e2d1c-1f1a-4e66-a001-000000000001",
+              "leftValue": "={{ !!$json.researchRunId }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8c2f3a9e-1a4d-4ef3-98a1-3f3b1c10a008",
+      "name": "Use Existing Research Run?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        570,
+        300
+      ]
     }
   ],
   "connections": {
@@ -144,7 +178,7 @@
       "main": [
         [
           {
-            "node": "Start Research Run",
+            "node": "Use Existing Research Run?",
             "type": "main",
             "index": 0
           }
@@ -178,6 +212,24 @@
         [
           {
             "node": "Return Evidence for Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Existing Research Run?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Collection",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Start Research Run",
             "type": "main",
             "index": 0
           }

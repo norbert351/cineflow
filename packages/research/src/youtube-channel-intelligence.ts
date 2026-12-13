@@ -47,8 +47,6 @@ export const nicheCandidateSchema = z.object({
   evidence: z.array(nicheEvidenceSchema).min(1),
   risks: z.array(z.string()),
   contentAngles: z.array(z.string()),
-  score: z.number().min(0).max(100).optional(),
-  evidenceReady: z.boolean().optional(),
 }).strict();
 export type NicheCandidate = z.infer<typeof nicheCandidateSchema>;
 
