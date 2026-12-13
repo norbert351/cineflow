@@ -24,9 +24,6 @@ interface FalResponse {
   response_url?: string;
   images?: FalImage[];
   video?: { url?: string; content_type?: string; file_name?: string; file_size?: number };
-  status?: string;
-  status_url?: string;
-  response_url?: string;
 }
 
 const SIZES = {
