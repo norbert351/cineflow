@@ -20,7 +20,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/cineflow
+ReadWritePaths=/var/lib/cineflow /opt/cineflow/assets/sfx
 
 [Install]
 WantedBy=multi-user.target
