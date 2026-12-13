@@ -588,6 +588,55 @@ export function startServer(port = 8080) {
         { name: 'cineflow_cancel_production', description: 'Cancel a production.', inputSchema: objectSchema({ productionId: stringField, reason: stringField }, ['productionId']) },
         { name: 'cineflow_retry_production', description: 'Retry a failed production.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
       ];
+      const validateToolArguments = (toolName: string, input: Record<string, unknown>) => {
+        const definition = tools.find((tool) => tool.name === toolName);
+        if (!definition) throw new Error('unknown CINEFLOW MCP tool: ' + toolName);
+        const schema = definition.inputSchema as {
+          properties?: Record<string, { type?: string; enum?: unknown[]; minLength?: number; maxLength?: number; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; uniqueItems?: boolean; items?: { type?: string } }>;
+          required?: string[];
+          additionalProperties?: boolean;
+        };
+        const properties = schema.properties ?? {};
+        for (const key of schema.required ?? []) {
+          if (!(key in input)) throw new Error(`MCP tool ${toolName} requires argument ${key}`);
+        }
+        for (const [key, value] of Object.entries(input)) {
+          const rule = properties[key];
+          if (!rule) {
+            if (schema.additionalProperties === false) throw new Error(`MCP tool ${toolName} does not accept argument ${key}`);
+            continue;
+          }
+          if (value === null || value === undefined) throw new Error(`MCP argument ${key} cannot be null`);
+          const validType = rule.type === undefined
+            || (rule.type === 'string' && typeof value === 'string')
+            || (rule.type === 'number' && typeof value === 'number' && Number.isFinite(value))
+            || (rule.type === 'integer' && typeof value === 'number' && Number.isInteger(value))
+            || (rule.type === 'boolean' && typeof value === 'boolean')
+            || (rule.type === 'object' && typeof value === 'object' && !Array.isArray(value))
+            || (rule.type === 'array' && Array.isArray(value));
+          if (!validType) throw new Error(`MCP argument ${key} must be ${rule.type ?? 'a valid value'}`);
+          if (rule.enum && !rule.enum.includes(value)) throw new Error(`MCP argument ${key} has an unsupported value`);
+          if (typeof value === 'string') {
+            if (rule.minLength !== undefined && value.length < rule.minLength) throw new Error(`MCP argument ${key} is too short`);
+            if (rule.maxLength !== undefined && value.length > rule.maxLength) throw new Error(`MCP argument ${key} is too long`);
+          }
+          if (typeof value === 'number') {
+            if (rule.minimum !== undefined && value < rule.minimum) throw new Error(`MCP argument ${key} is below its minimum`);
+            if (rule.maximum !== undefined && value > rule.maximum) throw new Error(`MCP argument ${key} exceeds its maximum`);
+          }
+          if (Array.isArray(value)) {
+            if (rule.minItems !== undefined && value.length < rule.minItems) throw new Error(`MCP argument ${key} has too few items`);
+            if (rule.maxItems !== undefined && value.length > rule.maxItems) throw new Error(`MCP argument ${key} has too many items`);
+            if (rule.uniqueItems && new Set(value.map((item) => JSON.stringify(item))).size !== value.length) throw new Error(`MCP argument ${key} must contain unique items`);
+            if (rule.items?.type) {
+              const itemType = rule.items.type;
+              if (value.some((item) => itemType === 'string' ? typeof item !== 'string' : itemType === 'object' ? typeof item !== 'object' || item === null || Array.isArray(item) : false)) {
+                throw new Error(`MCP argument ${key} contains an invalid item`);
+              }
+            }
+          }
+        }
+      };
       const result = async (): Promise<unknown> => {
         if (rpc.method === 'initialize') return {
           protocolVersion: '2025-06-18',
@@ -601,6 +650,8 @@ export function startServer(port = 8080) {
         const params = rpc.params ?? {};
         const name = String(params.name ?? '');
         const args = (params.arguments ?? {}) as Record<string, unknown>;
+        if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('MCP tool arguments must be an object');
+        validateToolArguments(name, args);
         const pid = String(args.projectId ?? 'default');
         const requiredScope = name === 'cineflow_import_sound_effect' ? 'audio:import'
           : name === 'cineflow_search_sound_effects' ? 'audio:search'
