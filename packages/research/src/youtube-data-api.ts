@@ -61,9 +61,9 @@ export class YouTubeDataApi {
   constructor(private readonly options: { apiKey: string; dailyBudget?: number; cacheTtlMs?: number; fetcher?: typeof fetch; now?: () => Date }) {
     if (!options.apiKey.trim()) throw new Error('YOUTUBE_DATA_API_KEY is required.');
     this.budget = options.dailyBudget ?? 10_000;
-    this.quotaDate = this.now().toISOString().slice(0, 10);
     this.fetcher = options.fetcher ?? fetch;
     this.now = options.now ?? (() => new Date());
+    this.quotaDate = this.now().toISOString().slice(0, 10);
   }
 
   quota(): YouTubeQuotaSnapshot {
