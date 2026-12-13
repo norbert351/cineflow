@@ -7,6 +7,9 @@
  */
 import { readFileSync } from 'node:fs';
 import { Worker } from 'bullmq';
+import { BytePlusProvider } from '@cineflow/providers';
+import { ImageGenerationWorker, type ImageGenerationStore } from '@cineflow/media-generation';
+import { PostgresImageGenerationStore } from './generation-stores.mjs';
 import { LocalStorageDriver } from '@cineflow/storage';
 import { Database, PostgresRepositories, ArtifactStore, generateSigningSecret } from '@cineflow/platform';
 
@@ -97,6 +100,40 @@ const worker = new Worker('cineflow-production', async (job) => {
   stalledInterval: 30_000,
 });
 
+const imageApiKey = process.env.BYTEPLUS_API_KEY;
+const imageModel = process.env.BYTEPLUS_SEEDREAM_MODEL;
+const imageProvider = imageApiKey && imageModel
+  ? new BytePlusProvider({
+      apiKey: imageApiKey,
+      model: imageModel,
+      baseUrl: process.env.BYTEPLUS_BASE_URL,
+    })
+  : undefined;
+const imageStore = new PostgresImageGenerationStore(db) as ImageGenerationStore;
+const imageGenerationWorker = new ImageGenerationWorker(imageStore, {
+  get: (providerId: string) => {
+    if (providerId !== 'byteplus' || !imageProvider) {
+      throw new Error('BytePlus Seedream is not configured on the CINEFLOW worker');
+    }
+    return imageProvider;
+  },
+});
+const imageQueueWorker = new Worker('cineflow-image-generation', async (job) => {
+  const data = job.data as { organizationId?: string; jobId?: string };
+  if (!data.organizationId || !data.jobId) {
+    throw new Error('image generation queue payload is missing organizationId or jobId');
+  }
+  await imageGenerationWorker.process(data.organizationId, data.jobId);
+}, {
+  connection: redisConnectionFromUrl(redisUrl),
+  concurrency: Math.max(1, Math.min(2, Number(process.env.CINEFLOW_IMAGE_CONCURRENCY ?? 1))),
+  lockDuration: 10 * 60 * 1000,
+  stalledInterval: 30_000,
+});
+
+imageQueueWorker.on('ready', () => console.info('CINEFLOW image generation worker ready'));
+imageQueueWorker.on('error', (error) => console.error('CINEFLOW image generation worker error', error));
+
 worker.on('ready', () => console.info('CINEFLOW production worker ready'));
 worker.on('error', (error) => console.error('CINEFLOW production worker error', error));
 worker.on('failed', (job, error) => {
@@ -115,7 +152,7 @@ async function shutdown(signal: string): Promise<void> {
   closing = true;
   console.info(`CINEFLOW production worker received ${signal}, draining jobs`);
   try {
-    await worker.close();
+    await Promise.all([worker.close(), imageQueueWorker.close()]);
     await db.end();
     process.exitCode = 0;
   } catch (error) {
