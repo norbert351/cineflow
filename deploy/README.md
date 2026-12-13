@@ -45,7 +45,7 @@ The API and worker must receive the same database, Redis and storage settings. P
 
 ## Apply migrations
 
-Use a privileged migration connection for schema changes and a separate non-superuser runtime role for the API and worker. The runtime role must not have SUPERUSER or BYPASSRLS. After the first migration, create/grant it as the database owner:
+Use a privileged migration connection for schema changes and a separate non-superuser runtime role for the API and worker. The runtime role must not have SUPERUSER or BYPASSRLS. First apply all migrations using the privileged connection. Then create/grant the runtime role as the database owner:
 
 ```sql
 CREATE ROLE cineflow_app LOGIN PASSWORD 'replace-with-a-long-random-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
@@ -60,7 +60,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENC
 ALTER DEFAULT PRIVILEGES IN SCHEMA saas GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO cineflow_app;
 ```
 
-Set `DATABASE_URL` to the `cineflow_app` runtime role and `MIGRATIONS_DATABASE_URL` to the privileged owner connection. Keep both secrets protected. Run the tracked migration runner before starting services:
+Set `MIGRATIONS_DATABASE_URL` to the privileged owner connection before running migrations. After creating the runtime role, set `DATABASE_URL` to the `cineflow_app` connection. Keep both secrets protected. Run the tracked migration runner before starting services:
 
 ```bash
 sudo -u cineflow env $(grep -v '^#' /etc/cineflow/cineflow.env | xargs) pnpm db:migrate
