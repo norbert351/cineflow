@@ -35,7 +35,7 @@ CREATE POLICY project_assets_tenant_isolation ON saas.project_assets
 DO $grant$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cineflow_app') THEN
-    GRANT SELECT, INSERT, UPDATE, DELETE ON saas.project_assets TO cineflow_app;
+    EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON saas.project_assets TO cineflow_app';
   END IF;
 END;
 $grant$;
