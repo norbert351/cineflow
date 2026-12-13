@@ -26,8 +26,9 @@ import { ControlPlane, InMemoryStatusStream, TokenBucketRateLimiter } from '@cin
 import { AgentApi, createAgentRoutes } from '@cineflow/agent-api';
 import { WebApi, createCineflowServer } from '@cineflow/web-api';
 import {
-  Database, PostgresRepositories, ArtifactStore, ProjectAssetStore, ProductionService, PostgresAgentKeyStore, generateSigningSecret,
+  Database, PostgresRepositories, ArtifactStore, ProjectAssetStore, ProductionService, PostgresAgentKeyStore, PostgresChannelIntelligenceRepository, generateSigningSecret,
 } from '@cineflow/platform';
+import { YouTubeDataApi } from '@cineflow/research';
 
 // --- load env ---
 const env: Record<string, string> = {};
@@ -67,6 +68,9 @@ const db = new Database({
 });
 
 const repo = new PostgresRepositories(db);
+const channelIntelligence = new PostgresChannelIntelligenceRepository(db);
+const youtubeApiKey = process.env.YOUTUBE_DATA_API_KEY ?? env.YOUTUBE_DATA_API_KEY ?? '';
+const youtubeData = youtubeApiKey ? new YouTubeDataApi({ apiKey: youtubeApiKey, dailyBudget: Number(process.env.YOUTUBE_DATA_API_DAILY_QUOTA_BUDGET ?? env.YOUTUBE_DATA_API_DAILY_QUOTA_BUDGET ?? 10_000) }) : undefined;
 const agentKeys = new PostgresAgentKeyStore(db);
 const storage = new LocalStorageDriver(process.env.CINEFLOW_STORAGE_DIR ?? env.CINEFLOW_STORAGE_DIR ?? './var/artifacts');
 const projectAssets = new ProjectAssetStore(db, storage, { allowedHosts: (process.env.CINEFLOW_ASSET_SOURCE_HOSTS ?? env.CINEFLOW_ASSET_SOURCE_HOSTS ?? 'fal.media,volces.com,bytepluses.com').split(',').map((host) => host.trim()).filter(Boolean) });
@@ -775,6 +779,13 @@ export function startServer(port = 8080) {
         { name: 'cineflow_list_agent_keys', description: 'List agent keys for this organization without exposing key hashes or raw secrets. Master MCP token only.', inputSchema: objectSchema({}) },
         { name: 'cineflow_revoke_agent_key', description: 'Revoke an agent API key. Master MCP token only.', inputSchema: objectSchema({ keyId: stringField }, ['keyId']) },
         { name: 'cineflow_list_available_models', description: 'List configured image, video and language models available to this CINEFLOW deployment.', inputSchema: objectSchema({}) },
+        { name: 'cineflow_start_channel_research', description: 'Start an explicit new-channel niche research run or deliberate niche review. Requires a configured channel.', inputSchema: objectSchema({ channelId: stringField, mode: { type: 'string', enum: ['new_channel','niche_review'] } }, ['channelId','mode']) },
+        { name: 'cineflow_collect_channel_evidence', description: 'Collect public YouTube search results, video statistics and channel metadata through the official YouTube Data API. Private competitor analytics are unavailable.', inputSchema: objectSchema({ researchRunId: stringField, queries: { type: 'array', items: stringField, minItems: 1, maxItems: 5 } }, ['researchRunId','queries']) },
+        { name: 'cineflow_get_channel_research', description: 'Read a channel-level research run and its evidence-backed niche candidates.', inputSchema: objectSchema({ researchRunId: stringField }, ['researchRunId']) },
+        { name: 'cineflow_submit_niche_candidates', description: 'Save evidence-backed niche candidates for human review. Scores must be supported by supplied source evidence.', inputSchema: objectSchema({ researchRunId: stringField, candidates: { type: 'array', items: { type: 'object' }, minItems: 1, maxItems: 20 } }, ['researchRunId','candidates']) },
+        { name: 'cineflow_approve_niche_selection', description: 'Explicitly approve one candidate and create a new versioned active channel strategy. Master token only.', inputSchema: objectSchema({ researchRunId: stringField, candidateId: stringField }, ['researchRunId','candidateId']) },
+        { name: 'cineflow_get_channel_strategies', description: 'Read the current active channel strategy and its version history.', inputSchema: objectSchema({ channelId: stringField }, ['channelId']) },
+        { name: 'cineflow_get_youtube_quota', description: 'Read the YouTube Data API quota budget and remaining units for this server process.', inputSchema: objectSchema({}) },
         { name: 'cineflow_research_topic', description: 'Search the web and collect source material for a production topic. Requires configured Firecrawl or SearXNG.', inputSchema: objectSchema({ projectId: project, query: stringField }, ['query']) },
         { name: 'cineflow_search_sound_effects', description: 'Search the locally installed, license-accepted sound-effects library by filename, folder and metadata. No external API key or recurring provider fee is required.', inputSchema: objectSchema({ projectId: project, query: stringField, limit: { type: 'integer', minimum: 1, maximum: 50 } }, ['query']) },
         { name: 'cineflow_import_sound_effect', description: 'Select a sound from the local licensed library, copy it into the renderer working audio directory and return a timeline synchronization cue. Sound files remain local and are only used synchronized in the user’s video projects.', inputSchema: objectSchema({ projectId: project, soundId: stringField, startMs: { type: 'integer', minimum: 0 }, sceneId: stringField }, ['soundId','startMs']) },
@@ -890,7 +901,9 @@ export function startServer(port = 8080) {
         const pid = String(args.projectId ?? 'default');
         const requiredScope = name === 'cineflow_import_sound_effect' ? 'audio:import'
           : name === 'cineflow_search_sound_effects' ? 'audio:search'
-          : name === 'cineflow_research_topic' ? 'research:read'
+          : ['cineflow_research_topic','cineflow_start_channel_research','cineflow_collect_channel_evidence','cineflow_get_channel_research','cineflow_get_channel_strategies','cineflow_get_youtube_quota'].includes(name) ? 'research:read'
+          : name === 'cineflow_submit_niche_candidates' ? 'studio:write'
+          : name === 'cineflow_approve_niche_selection' ? undefined
           : name === 'cineflow_generate_image' ? 'generation:image'
           : name === 'cineflow_submit_video_generation' ? 'generation:video'
           : name === 'cineflow_cancel_video_job' || name === 'cineflow_cancel_image_job' ? 'generation:cancel'
@@ -945,6 +958,31 @@ export function startServer(port = 8080) {
             startMs: Number(args.startMs),
             sceneId: args.sceneId === undefined ? undefined : String(args.sceneId),
           });
+        } else if (name === 'cineflow_start_channel_research') {
+          value = await channelIntelligence.start({ organizationId, userId, channelId: String(args.channelId), mode: String(args.mode) as 'new_channel'|'niche_review' });
+        } else if (name === 'cineflow_collect_channel_evidence') {
+          if (!youtubeData) throw new Error('YOUTUBE_DATA_API_KEY is not configured on the CINEFLOW server');
+          const run = await channelIntelligence.getRun(organizationId, userId, String(args.researchRunId));
+          if (!run) throw new Error('research run not found');
+          const queries = (args.queries as string[]).slice(0, 5);
+          const searches = await Promise.all(queries.map(query => youtubeData.searchVideos(query, { maxResults: 25, order: 'relevance' })));
+          const videoIds = [...new Set(searches.flatMap(result => result.videoIds))];
+          const videos = await youtubeData.getVideos(videoIds);
+          const channelIds = [...new Set([...searches.flatMap(result => result.channelIds), ...videos.map(video => video.channelId)])];
+          const channels = await youtubeData.getChannels(channelIds);
+          value = { researchRunId: run.id, searches, videos, channels, quota: youtubeData.quota(), limitations: ['Competitor retention, impressions, revenue and traffic sources are private YouTube Analytics data and are not available here.'] };
+        } else if (name === 'cineflow_get_channel_research') {
+          value = await channelIntelligence.getRun(organizationId, userId, String(args.researchRunId));
+        } else if (name === 'cineflow_submit_niche_candidates') {
+          value = await channelIntelligence.saveCandidates({ organizationId, userId, runId: String(args.researchRunId), candidates: args.candidates as never[] });
+        } else if (name === 'cineflow_approve_niche_selection') {
+          if (!masterTokenAuthorized) throw new Error('niche approval requires the CINEFLOW master MCP token');
+          value = await channelIntelligence.approve({ organizationId, userId, runId: String(args.researchRunId), candidateId: String(args.candidateId) });
+        } else if (name === 'cineflow_get_channel_strategies') {
+          value = await channelIntelligence.listStrategies(organizationId, userId, String(args.channelId));
+        } else if (name === 'cineflow_get_youtube_quota') {
+          if (!youtubeData) throw new Error('YOUTUBE_DATA_API_KEY is not configured on the CINEFLOW server');
+          value = youtubeData.quota();
         } else if (name === 'cineflow_research_topic') {
           const sources = await researchService.research(String(args.query ?? ''));
           value = { sources };

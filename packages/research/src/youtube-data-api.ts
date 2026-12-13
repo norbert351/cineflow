@@ -52,7 +52,7 @@ type CacheEntry<T> = { expiresAt: number; value: T };
 /** Official YouTube Data API v3 client. No HTML scraping and no private competitor metrics. */
 export class YouTubeDataApi {
   private readonly cache = new Map<string, CacheEntry<unknown>>();
-  private quotaDate: string;
+  private readonly quotaDate = new Date().toISOString().slice(0, 10);
   private quotaUsed = 0;
   private readonly budget: number;
   private readonly fetcher: typeof fetch;
@@ -61,15 +61,13 @@ export class YouTubeDataApi {
   constructor(private readonly options: { apiKey: string; dailyBudget?: number; cacheTtlMs?: number; fetcher?: typeof fetch; now?: () => Date }) {
     if (!options.apiKey.trim()) throw new Error('YOUTUBE_DATA_API_KEY is required.');
     this.budget = options.dailyBudget ?? 10_000;
-    this.quotaDate = this.now().toISOString().slice(0, 10);
     this.fetcher = options.fetcher ?? fetch;
     this.now = options.now ?? (() => new Date());
   }
 
   quota(): YouTubeQuotaSnapshot {
     const date = this.now().toISOString().slice(0, 10);
-    if (date !== this.quotaDate) { this.quotaDate = date; this.quotaUsed = 0; }
-    return { date, unitsUsed: this.quotaUsed, dailyBudget: this.budget, remaining: Math.max(0, this.budget - this.quotaUsed) };
+    return { date, unitsUsed: date === this.quotaDate ? this.quotaUsed : 0, dailyBudget: this.budget, remaining: Math.max(0, this.budget - (date === this.quotaDate ? this.quotaUsed : 0)) };
   }
 
   private async request<T>(resource: string, params: Record<string, string>, cost: number, schema: z.ZodType<T>, ttlMs = this.options.cacheTtlMs ?? 15 * 60_000): Promise<T> {

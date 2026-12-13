@@ -1316,9 +1316,6 @@ importers:
       '@cineflow/shared':
         specifier: workspace:*
         version: link:../shared
-      '@cineflow/research':
-        specifier: workspace:*
-        version: link:../research
       '@cineflow/storage':
         specifier: workspace:*
         version: link:../storage
