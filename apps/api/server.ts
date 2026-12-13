@@ -9,15 +9,16 @@
  *
  * Run:  node apps/api/server.mjs   (or via the platform build below)
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
-import { Queue, Worker } from 'bullmq';
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { Queue } from 'bullmq';
+import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+
 import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider, ProviderRegistry, type VideoGenProvider } from '@cineflow/providers';
 import { searchLocalSoundEffects, importLocalSoundEffect } from './sound-library.mjs';
-import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore, VideoGenerationService, InMemoryVideoGenerationStore } from '@cineflow/media-generation';
+import { ImageGenerationService, ImageGenerationWorker, VideoGenerationService, type ImageGenerationStore, type VideoGenerationStore } from '@cineflow/media-generation';
+import { PostgresImageGenerationStore, PostgresVideoGenerationStore } from '../workers/generation-stores.mjs';
 import { ContinuityProfileService, type ContinuityProfile, type ProfileKind, type ProfileStore } from '@cineflow/continuity';
 import { LocalStorageDriver } from '@cineflow/storage';
 import { PermissionModel } from '@cineflow/organizations';
@@ -25,7 +26,7 @@ import { ControlPlane, InMemoryStatusStream, TokenBucketRateLimiter } from '@cin
 import { AgentApi, createAgentRoutes } from '@cineflow/agent-api';
 import { WebApi, createCineflowServer } from '@cineflow/web-api';
 import {
-  Database, PostgresRepositories, ArtifactStore, ProductionService, PostgresAgentKeyStore, generateSigningSecret,
+  Database, PostgresRepositories, ArtifactStore, ProjectAssetStore, ProductionService, PostgresAgentKeyStore, generateSigningSecret,
 } from '@cineflow/platform';
 
 // --- load env ---
@@ -38,21 +39,41 @@ try {
   }
 } catch { /* optional */ }
 
+const productionMode = process.env.NODE_ENV === 'production';
+function requiredProductionEnv(name: string): string {
+  const value = process.env[name] ?? env[name];
+  if (productionMode && !value) throw new Error(`${name} must be configured in production`);
+  return value ?? '';
+}
+
+const databaseUrlValue = process.env.DATABASE_URL ?? env.DATABASE_URL;
+const databaseUrl = databaseUrlValue ? new URL(databaseUrlValue) : undefined;
+if (databaseUrl && !['postgres:', 'postgresql:'].includes(databaseUrl.protocol)) {
+  throw new Error('DATABASE_URL must use postgres:// or postgresql://');
+}
+function pgSetting(name: string, fromUrl: string | undefined, fallback: string): string {
+  const value = process.env[name] ?? env[name] ?? fromUrl ?? (productionMode ? requiredProductionEnv(name) : fallback);
+  return value;
+}
+const pgSslMode = process.env.CINEFLOW_PG_SSL ?? env.CINEFLOW_PG_SSL ?? databaseUrl?.searchParams.get('sslmode');
 const db = new Database({
-  host: process.env.CINEFLOW_PG_HOST ?? '127.0.0.1',
-  port: Number(process.env.CINEFLOW_PG_PORT ?? 5434),
-  database: process.env.CINEFLOW_PG_DATABASE ?? 'cineflow',
-  user: process.env.CINEFLOW_PG_USER ?? 'cineflow_app',
-  password: process.env.CINEFLOW_PG_PASSWORD ?? 'cineflow_app_2026',
+  host: pgSetting('CINEFLOW_PG_HOST', databaseUrl?.hostname, '127.0.0.1'),
+  port: Number(pgSetting('CINEFLOW_PG_PORT', databaseUrl?.port || undefined, '5432')),
+  database: pgSetting('CINEFLOW_PG_DATABASE', databaseUrl?.pathname.slice(1) ? decodeURIComponent(databaseUrl.pathname.slice(1)) : undefined, 'cineflow'),
+  user: pgSetting('CINEFLOW_PG_USER', databaseUrl?.username ? decodeURIComponent(databaseUrl.username) : undefined, 'cineflow'),
+  password: pgSetting('CINEFLOW_PG_PASSWORD', databaseUrl?.password ? decodeURIComponent(databaseUrl.password) : undefined, productionMode ? requiredProductionEnv('CINEFLOW_PG_PASSWORD') : 'cineflow'),
+  max: Math.max(1, Math.min(4, Number(process.env.CINEFLOW_PG_POOL_MAX ?? env.CINEFLOW_PG_POOL_MAX ?? 2))),
+  ssl: pgSslMode === 'true' || ['require', 'verify-ca', 'verify-full'].includes(pgSslMode ?? '') ? 'require' : undefined,
 });
 
 const repo = new PostgresRepositories(db);
 const agentKeys = new PostgresAgentKeyStore(db);
-const storage = new LocalStorageDriver(process.env.CINEFLOW_STORAGE_DIR ?? '/tmp/cineflow-artifacts');
+const storage = new LocalStorageDriver(process.env.CINEFLOW_STORAGE_DIR ?? env.CINEFLOW_STORAGE_DIR ?? './var/artifacts');
+const projectAssets = new ProjectAssetStore(db, storage, { allowedHosts: (process.env.CINEFLOW_ASSET_SOURCE_HOSTS ?? env.CINEFLOW_ASSET_SOURCE_HOSTS ?? 'fal.media,volces.com,bytepluses.com').split(',').map((host) => host.trim()).filter(Boolean) });
 const artifacts = new ArtifactStore(db, storage, {
   bucket: 'private',
-  signingSecret: process.env.CINEFLOW_SIGNING_SECRET ?? generateSigningSecret(),
-  baseUrl: process.env.CINEFLOW_PUBLIC_URL ?? 'http://127.0.0.1:8080',
+  signingSecret: productionMode ? requiredProductionEnv('CINEFLOW_SIGNING_SECRET') : process.env.CINEFLOW_SIGNING_SECRET ?? env.CINEFLOW_SIGNING_SECRET ?? generateSigningSecret(),
+  baseUrl: process.env.CINEFLOW_PUBLIC_URL ?? env.CINEFLOW_PUBLIC_URL ?? 'http://127.0.0.1:8080',
 });
 const redisUrl = process.env.REDIS_URL ?? env.REDIS_URL;
 function redisConnectionFromUrl(value: string) {
@@ -71,8 +92,14 @@ function redisConnectionFromUrl(value: string) {
   };
 }
 const productionQueueConnection = redisUrl ? redisConnectionFromUrl(redisUrl) : undefined;
+if (process.env.NODE_ENV === 'production' && !productionQueueConnection) {
+  throw new Error('REDIS_URL is required in production. API processes must enqueue work for the dedicated worker.');
+}
 const productionQueue = productionQueueConnection
   ? new Queue('cineflow-production', { connection: productionQueueConnection })
+  : undefined;
+const imageQueueTransport = productionQueueConnection
+  ? new Queue('cineflow-image-generation', { connection: productionQueueConnection })
   : undefined;
 async function executeProductionPipeline(organizationId: string, productionId: string) {
   const engineModPath = '../workers/engine.mjs';
@@ -87,26 +114,7 @@ async function executeProductionPipeline(organizationId: string, productionId: s
   };
   await runCineFlowPipeline({ db, repositories: repo, artifacts, organizationId, productionId });
 }
-const productionWorker = productionQueueConnection
-  ? new Worker('cineflow-production', async (job) => {
-      const data = job.data as { organizationId: string; productionId: string };
-      if (!data.organizationId || !data.productionId) throw new Error('production queue payload is missing tenant or production ID');
-      await executeProductionPipeline(data.organizationId, data.productionId);
-    }, {
-      connection: productionQueueConnection,
-      concurrency: Math.max(1, Math.min(4, Number(process.env.CINEFLOW_PRODUCTION_CONCURRENCY ?? 1))),
-      lockDuration: 60 * 60 * 1000,
-      stalledInterval: 30_000,
-    })
-  : undefined;
-productionWorker?.on('error', (error) => console.error('CINEFLOW production worker error', error));
-productionWorker?.on('failed', (job, error) => {
-  if (!job || job.attemptsMade < Number(job.opts.attempts ?? 1)) return;
-  const data = job.data as { organizationId?: string; productionId?: string };
-  if (data.organizationId && data.productionId) {
-    void repo.runs.markFailed(data.organizationId, data.productionId, error.message);
-  }
-});
+// Queue consumption runs in apps/workers/production-worker.ts, never in the API process.
 
 
 const permission = new PermissionModel();
@@ -238,67 +246,166 @@ const artifactStorageAdapter = {
     return record;
   },
 };
-// --- Creative Studio services (local in-memory draft stores; PostgreSQL activation is deferred to VPS deployment) ---
-const studioDataRoot = resolve(process.env.CINEFLOW_STUDIO_DATA_DIR ?? '.cineflow/studio-data');
-class FileProfileStore implements ProfileStore {
-  private directory(organizationId: string) {
-    const organizationKey = createHash('sha256').update(organizationId).digest('hex');
-    return join(studioDataRoot, organizationKey, 'profiles-by-id');
-  }
-  private path(organizationId: string, id: string) {
-    const organizationKey = createHash('sha256').update(organizationId).digest('hex');
-    const profileKey = createHash('sha256').update(id).digest('hex');
-    return join(studioDataRoot, organizationKey, 'profiles-by-id', profileKey + '.json');
-  }
-  private save(profile: ContinuityProfile) {
-    const path = this.path(profile.organizationId, profile.id);
-    mkdirSync(dirname(path), { recursive: true });
-    const temporary = path + '.' + randomUUID() + '.tmp';
-    writeFileSync(temporary, JSON.stringify(profile), { encoding: 'utf8', mode: 0o600 });
-    renameSync(temporary, path);
-  }
+// --- Creative Studio continuity profiles use tenant-scoped PostgreSQL storage. ---
+interface ProfileRow {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  kind: ProfileKind;
+  name: string;
+  description: string;
+  canonical_traits: ContinuityProfile['canonicalTraits'];
+  reference_asset_ids: string[];
+  version: number;
+  created_at: Date | string;
+  updated_at: Date | string;
+  archived_at: Date | string | null;
+}
+
+function profileFromRow(row: ProfileRow): ContinuityProfile {
+  return {
+    id: row.id,
+    organizationId: row.organization_id,
+    projectId: row.project_id,
+    kind: row.kind,
+    name: row.name,
+    description: row.description,
+    canonicalTraits: row.canonical_traits ?? {},
+    referenceAssetIds: row.reference_asset_ids ?? [],
+    version: row.version,
+    createdAt: new Date(row.created_at).toISOString(),
+    updatedAt: new Date(row.updated_at).toISOString(),
+    ...(row.archived_at ? { archivedAt: new Date(row.archived_at).toISOString() } : {}),
+  };
+}
+
+class PostgresProfileStore implements ProfileStore {
   async create(profile: ContinuityProfile) {
-    const path = this.path(profile.organizationId, profile.id);
-    if (existsSync(path)) throw new Error('profile already exists');
-    this.save(profile);
-    return structuredClone(profile);
+    const result = await db.tx({ organizationId: profile.organizationId }, async (q) => {
+      if (profile.kind === 'character') {
+        return q<ProfileRow[]>`
+          INSERT INTO saas.character_profiles
+            (character_id, organization_id, project_id, name, description, canonical_traits, reference_asset_ids, version, created_at, updated_at)
+          VALUES
+            (${profile.id}, ${profile.organizationId}, ${profile.projectId}, ${profile.name}, ${profile.description},
+             ${JSON.stringify(profile.canonicalTraits)}::jsonb, ${JSON.stringify(profile.referenceAssetIds)}::jsonb,
+             ${profile.version}, ${profile.createdAt}, ${profile.updatedAt})
+          RETURNING character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
+            canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+        `;
+      }
+      return q<ProfileRow[]>`
+        INSERT INTO saas.environment_profiles
+          (environment_id, organization_id, project_id, name, description, canonical_traits, reference_asset_ids, version, created_at, updated_at)
+        VALUES
+          (${profile.id}, ${profile.organizationId}, ${profile.projectId}, ${profile.name}, ${profile.description},
+           ${JSON.stringify(profile.canonicalTraits)}::jsonb, ${JSON.stringify(profile.referenceAssetIds)}::jsonb,
+           ${profile.version}, ${profile.createdAt}, ${profile.updatedAt})
+        RETURNING environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
+          canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+      `;
+    });
+    return profileFromRow(result[0]!);
   }
+
   async get(organizationId: string, id: string) {
-    const path = this.path(organizationId, id);
-    if (!existsSync(path)) return undefined;
-    return JSON.parse(readFileSync(path, 'utf8')) as ContinuityProfile;
+    const rows = await db.tx({ organizationId }, (q) => q<ProfileRow[]>`
+      SELECT character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
+        canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+      FROM saas.character_profiles WHERE organization_id = ${organizationId} AND character_id = ${id}
+      UNION ALL
+      SELECT environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
+        canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+      FROM saas.environment_profiles WHERE organization_id = ${organizationId} AND environment_id = ${id}
+      LIMIT 1
+    `);
+    return rows[0] ? profileFromRow(rows[0]) : undefined;
   }
+
   async list(organizationId: string, projectId: string, kind?: ProfileKind) {
-    const directory = this.directory(organizationId);
-    if (!existsSync(directory)) return [];
-    return readdirSync(directory).filter((name) => name.endsWith('.json')).flatMap((name) => {
-      try {
-        const profile = JSON.parse(readFileSync(join(directory, name), 'utf8')) as ContinuityProfile;
-        return profile.organizationId === organizationId && profile.projectId === projectId
-          && (!kind || profile.kind === kind) && !profile.archivedAt ? [profile] : [];
-      } catch { return []; }
-    }).sort((left, right) => left.name.localeCompare(right.name)).map((profile) => structuredClone(profile));
+    const rows = await db.tx({ organizationId }, (q) => q<ProfileRow[]>`
+      SELECT * FROM (
+        SELECT character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
+          canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+        FROM saas.character_profiles
+        UNION ALL
+        SELECT environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
+          canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+        FROM saas.environment_profiles
+      ) profiles
+      WHERE organization_id = ${organizationId} AND project_id = ${projectId}
+        AND archived_at IS NULL AND (${kind ?? null}::text IS NULL OR kind = ${kind ?? null})
+      ORDER BY name
+    `);
+    return rows.map(profileFromRow);
   }
+
   async update(organizationId: string, id: string, expectedVersion: number, patch: Parameters<ProfileStore['update']>[3]) {
     const current = await this.get(organizationId, id);
     if (!current) throw new Error('profile not found');
     if (current.version !== expectedVersion) throw new Error('profile version conflict');
     if (current.archivedAt) throw new Error('archived profile cannot be changed');
-    const next: ContinuityProfile = { ...current, ...structuredClone(patch), version: current.version + 1, updatedAt: new Date().toISOString() };
-    this.save(next);
-    return structuredClone(next);
+
+    const rows = await db.tx({ organizationId }, async (q) => {
+      const values = [
+        patch.name ?? null,
+        patch.description ?? null,
+        patch.canonicalTraits ? JSON.stringify(patch.canonicalTraits) : null,
+        patch.referenceAssetIds ? JSON.stringify(patch.referenceAssetIds) : null,
+      ];
+      if (current.kind === 'character') {
+        return q<ProfileRow[]>`
+          UPDATE saas.character_profiles SET
+            name = COALESCE(${values[0]}, name),
+            description = COALESCE(${values[1]}, description),
+            canonical_traits = COALESCE(${values[2]}::jsonb, canonical_traits),
+            reference_asset_ids = COALESCE(${values[3]}::jsonb, reference_asset_ids),
+            version = version + 1, updated_at = now()
+          WHERE organization_id = ${organizationId} AND character_id = ${id}
+            AND version = ${expectedVersion} AND archived_at IS NULL
+          RETURNING character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
+            canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+        `;
+      }
+      return q<ProfileRow[]>`
+        UPDATE saas.environment_profiles SET
+          name = COALESCE(${values[0]}, name),
+          description = COALESCE(${values[1]}, description),
+          canonical_traits = COALESCE(${values[2]}::jsonb, canonical_traits),
+          reference_asset_ids = COALESCE(${values[3]}::jsonb, reference_asset_ids),
+          version = version + 1, updated_at = now()
+        WHERE organization_id = ${organizationId} AND environment_id = ${id}
+          AND version = ${expectedVersion} AND archived_at IS NULL
+        RETURNING environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
+          canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+      `;
+    });
+    if (!rows[0]) throw new Error('profile version conflict');
+    return profileFromRow(rows[0]);
   }
+
   async archive(organizationId: string, id: string) {
     const current = await this.get(organizationId, id);
     if (!current) throw new Error('profile not found');
-    const now = new Date().toISOString();
-    const next = { ...current, archivedAt: now, updatedAt: now };
-    this.save(next);
-    return structuredClone(next);
+    const rows = await db.tx({ organizationId }, (q) => current.kind === 'character'
+      ? q<ProfileRow[]>`
+          UPDATE saas.character_profiles SET archived_at = now(), updated_at = now()
+          WHERE organization_id = ${organizationId} AND character_id = ${id}
+          RETURNING character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
+            canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+        `
+      : q<ProfileRow[]>`
+          UPDATE saas.environment_profiles SET archived_at = now(), updated_at = now()
+          WHERE organization_id = ${organizationId} AND environment_id = ${id}
+          RETURNING environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
+            canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+        `);
+    if (!rows[0]) throw new Error('profile not found');
+    return profileFromRow(rows[0]);
   }
 }
-const imageJobStore = new InMemoryImageGenerationStore();
-const profileService = new ContinuityProfileService(new FileProfileStore());
+const profileService = new ContinuityProfileService(new PostgresProfileStore());
+const imageJobStore = new PostgresImageGenerationStore(db) as ImageGenerationStore;
 const falVideo = (process.env.FAL_KEY ?? env.FAL_KEY)
   ? new FalProvider({
       apiKey: process.env.FAL_KEY ?? env.FAL_KEY,
@@ -308,7 +415,7 @@ const falVideo = (process.env.FAL_KEY ?? env.FAL_KEY)
   : undefined;
 const generationProviders = new ProviderRegistry();
 if (falVideo) generationProviders.register(falVideo);
-const videoGeneration = new VideoGenerationService(new InMemoryVideoGenerationStore(), {
+const videoGeneration = new VideoGenerationService(new PostgresVideoGenerationStore(db) as VideoGenerationStore, {
   get: (id: string): VideoGenProvider => {
     const provider = generationProviders.byCapability('video-generation').find((candidate) => candidate.id === id);
     if (!provider) throw new Error(`video generation provider ${id} is not registered or does not expose video-generation capability`);
@@ -341,21 +448,31 @@ const byteplus = bytePlusKey && seedreamEndpoint
       baseUrl: process.env.BYTEPLUS_BASE_URL ?? env.BYTEPLUS_BASE_URL,
     })
   : undefined;
-let imageWorker: ImageGenerationWorker;
-const imageQueue = {
-  enqueue: async (jobId: string, organizationId: string) => {
-    setTimeout(() => {
-      void imageWorker.process(organizationId, jobId).catch((error) => console.error('image worker failed', error));
-    }, 0);
-  },
-};
 const imageProviders = {
   get: (id: string) => {
     if (id !== 'byteplus' || !byteplus) throw new Error('BytePlus Seedream is not configured. Set BYTEPLUS_API_KEY and BYTEPLUS_SEEDREAM_MODEL on the server.');
     return byteplus;
   },
 };
-imageWorker = new ImageGenerationWorker(imageJobStore, imageProviders);
+const imageWorker = imageQueueTransport ? undefined : new ImageGenerationWorker(imageJobStore, imageProviders);
+const imageQueue = {
+  enqueue: async (jobId: string, organizationId: string) => {
+    if (imageQueueTransport) {
+      await imageQueueTransport.add('generate-image', { jobId, organizationId }, {
+        jobId,
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 2_000 },
+        removeOnComplete: { age: 3_600, count: 200 },
+        removeOnFail: { age: 7 * 86_400, count: 1_000 },
+      });
+      return;
+    }
+    if (!imageWorker) throw new Error('image generation worker is unavailable');
+    setTimeout(() => {
+      void imageWorker.process(organizationId, jobId).catch((error) => console.error('image worker failed', error));
+    }, 0);
+  },
+};
 const imageGeneration = new ImageGenerationService(imageJobStore, imageQueue, {
   estimate: (provider, model, request) => {
     if (provider !== 'byteplus' || model !== seedreamEndpoint) throw new Error('unsupported image provider or model');
@@ -407,11 +524,11 @@ const researchService = {
 const creativeService = {
   generate: async (kind: string, input: Record<string, unknown>) => {
     if (!deepseek) throw new Error('DEEPSEEK_API_KEY is not configured on the CINEFLOW server');
-    const storedResearch = studioDocuments.get(String(input.organizationId ?? '') + ':' + String(input.projectId ?? 'default') + ':research');
-    const savedSources = (storedResearch?.content as { sources?: unknown[] } | undefined)?.sources ?? [];
-    const sources = Array.isArray(input.sources) ? input.sources : savedSources;
     const organizationId = String(input.organizationId ?? '');
     const projectId = String(input.projectId ?? 'default');
+    const storedResearch = await studioDocuments.get(organizationId, projectId, 'research');
+    const savedSources = (storedResearch?.content as { sources?: unknown[] } | undefined)?.sources ?? [];
+    const sources = Array.isArray(input.sources) ? input.sources : savedSources;
     const [allCharacters, allEnvironments] = await Promise.all([
       profileService.listCharacters(organizationId, projectId),
       profileService.listEnvironments(organizationId, projectId),
@@ -453,13 +570,48 @@ const creativeService = {
     return { content: completion.structured ?? completion.text, model: completion.model, usage: completion.usage };
   },
 };
-const studioDocuments = new Map<string, { documentType: string; content: unknown; version: number; updatedAt: string }>();
-const studioDataRoot = resolve(process.env.CINEFLOW_STUDIO_DATA_DIR ?? '.cineflow/studio-data');
-function studioTimelinePath(organizationId: string, projectId: string) {
-  const organizationKey = createHash('sha256').update(organizationId).digest('hex');
-  const projectKey = createHash('sha256').update(projectId).digest('hex');
-  return join(studioDataRoot, organizationKey, projectKey, 'timeline.json');
+class PostgresStudioDocumentStore {
+  async get(organizationId: string, projectId: string, documentType: string) {
+    const rows = await db.tx({ organizationId }, (q) => q`
+      SELECT document_type, content, version, updated_at
+      FROM saas.studio_documents
+      WHERE organization_id = ${organizationId} AND project_id = ${projectId}
+        AND document_type = ${documentType}
+      ORDER BY version DESC LIMIT 1
+    `);
+    const row = rows[0];
+    return row ? {
+      documentType: row.document_type,
+      content: row.content,
+      version: Number(row.version),
+      updatedAt: new Date(row.updated_at).toISOString(),
+    } : undefined;
+  }
+
+  async save(organizationId: string, projectId: string, documentType: string, content: unknown, userId: string) {
+    return db.tx({ organizationId }, async (q) => {
+      const lockKey = [organizationId, projectId, documentType].join(':');
+      await q`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      const versions = await q`
+        SELECT COALESCE(MAX(version), 0) + 1 AS next_version
+        FROM saas.studio_documents
+        WHERE organization_id = ${organizationId} AND project_id = ${projectId}
+          AND document_type = ${documentType}
+      `;
+      const version = Number(versions[0]?.next_version ?? 1);
+      const updatedAt = new Date().toISOString();
+      await q`
+        INSERT INTO saas.studio_documents
+          (document_id, organization_id, project_id, document_type, version, content, created_by, created_at, updated_at)
+        VALUES
+          (${'doc_' + crypto.randomUUID().replaceAll('-', '')}, ${organizationId}, ${projectId},
+           ${documentType}, ${version}, ${JSON.stringify(content)}::jsonb, ${userId}, ${updatedAt}, ${updatedAt})
+      `;
+      return { documentType, content, version, updatedAt };
+    });
+  }
 }
+const studioDocuments = new PostgresStudioDocumentStore();
 const studioBackend = {
   handle: async ({ organizationId, userId, action, payload }: { organizationId: string; userId: string; action: string; payload: unknown }) => {
     const input = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
@@ -518,25 +670,11 @@ const studioBackend = {
     const documentMatch = action.match(/^documents\/(research|creative_brief|script|creative_blueprint|scene_plan|storyboard|timeline)$/);
     if (documentMatch) {
       const type = documentMatch[1]!;
-      const key = organizationId + ':' + projectId + ':' + type;
       if (input.content !== undefined) {
-        const previous = studioDocuments.get(key);
-        const record = { documentType: type, content: input.content, version: (previous?.version ?? 0) + 1, updatedAt: new Date().toISOString() };
-        studioDocuments.set(key, record);
-        if (type === 'timeline') {
-          const path = studioTimelinePath(organizationId, projectId);
-          mkdirSync(dirname(path), { recursive: true });
-          writeFileSync(path, JSON.stringify(record), { encoding: 'utf8', mode: 0o600 });
-        }
+        const record = await studioDocuments.save(organizationId, projectId, type, input.content, userId);
         return { document: record };
       }
-      let saved = studioDocuments.get(key);
-      if (!saved && type === 'timeline') {
-        try {
-          saved = JSON.parse(readFileSync(studioTimelinePath(organizationId, projectId), 'utf8')) as typeof saved;
-          if (saved) studioDocuments.set(key, saved);
-        } catch { /* no saved timeline yet */ }
-      }
+      const saved = await studioDocuments.get(organizationId, projectId, type);
       return { document: saved ?? { documentType: type, content: null, version: 0 } };
     }
     throw new Error('unknown Creative Studio action: ' + action);
@@ -549,7 +687,7 @@ const agentApi = new AgentApi({
   artifacts: artifactStorageAdapter as never,
 });
 
-export { db, repo, agentKeys, artifacts, controlPlane, productionService, agentApi, imageGeneration, studioBackend, falVideo };
+export { db, repo, agentKeys, artifacts, projectAssets, controlPlane, productionService, agentApi, imageGeneration, studioBackend, falVideo };
 
 // --- HTTP server ---
 export function startServer(port = 8080) {
@@ -576,6 +714,25 @@ export function startServer(port = 8080) {
   const server = createServer(async (req, res) => {
 
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
+    if (req.method === 'GET' && url.pathname === '/healthz') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok' }));
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/readyz') {
+      try {
+        await db.tx({}, (q) => q`SELECT 1`);
+        if (productionMode && (!productionQueue || !imageQueueTransport)) throw new Error('queue transport unavailable');
+        if (productionQueue) await productionQueue.getJobCounts('waiting', 'active');
+        if (imageQueueTransport) await imageQueueTransport.getJobCounts('waiting', 'active');
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ status: 'ready', database: 'ok', queues: productionQueueConnection ? 'ok' : 'development-inline' }));
+      } catch {
+        res.writeHead(503, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ status: 'not_ready' }));
+      }
+      return;
+    }
     // Stateless Streamable HTTP MCP endpoint. All tools call the same application services as REST and Studio.
     if (url.pathname === '/mcp' && req.method === 'POST') {
       const expected = process.env.CINEFLOW_MCP_TOKEN ?? env.CINEFLOW_MCP_TOKEN;
@@ -631,6 +788,7 @@ export function startServer(port = 8080) {
         { name: 'cineflow_estimate_generation_cost', description: 'Estimate image or video generation cost before submitting a paid job.', inputSchema: objectSchema({ kind: { type: 'string', enum: ['image','video'] }, model: stringField, durationSeconds: { type: 'number', minimum: 1 }, resolution: stringField }, ['kind','model']) },
         { name: 'cineflow_generate_image', description: 'Generate a Seedream image through BytePlus ModelArk. Returns an asynchronous CINEFLOW image job.', inputSchema: objectSchema({ prompt: stringField, projectId: project, aspectRatio: { type: 'string', enum: ['landscape','portrait','square'] }, resolution: { type: 'string', enum: ['1k','1.5k','2k'] }, referenceImageUrls: { type: 'array', items: stringField, maxItems: 10 }, maxCostUsd: { type: 'number', minimum: 0 }, idempotencyKey: idempotency }, ['prompt','idempotencyKey']) },
         { name: 'cineflow_list_image_jobs', description: 'List image generation jobs for a project.', inputSchema: objectSchema({ projectId: project }) },
+        { name: 'cineflow_list_project_assets', description: 'List generated media assets stored in the tenant-scoped project asset catalog.', inputSchema: objectSchema({ projectId: project }) },
         { name: 'cineflow_get_image_job', description: 'Get an image generation job and its output.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
         { name: 'cineflow_cancel_image_job', description: 'Cancel an image generation job.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
         { name: 'cineflow_submit_video_generation', description: 'Submit an asynchronous MiniMax H3 Max Turbo text-to-video or image-to-video job through fal.ai.', inputSchema: objectSchema({ mode: { type: 'string', enum: ['text-to-video','image-to-video'] }, prompt: stringField, imageUrl: stringField, durationSeconds: { type: 'number', minimum: 2, maximum: 30 }, resolution: { type: 'string', enum: ['480P','768P','1080P'] }, projectId: project, maxCostUsd: { type: 'number', minimum: 0 }, idempotencyKey: idempotency }, ['mode','prompt','durationSeconds','idempotencyKey']) },
@@ -744,7 +902,7 @@ export function startServer(port = 8080) {
           : name === 'cineflow_list_production_artifacts' || name === 'cineflow_get_artifact_download' ? 'artifact:read'
           : name === 'cineflow_get_production' || name === 'cineflow_list_productions' ? 'production:read'
           : name === 'cineflow_start_production' || name === 'cineflow_pause_production' || name === 'cineflow_resume_production' || name === 'cineflow_cancel_production' || name === 'cineflow_retry_production' ? 'production:control'
-          : name === 'cineflow_get_document' || name === 'cineflow_get_storyboard' || name === 'cineflow_get_timeline' || name === 'cineflow_list_characters' || name === 'cineflow_list_environments' ? 'studio:read'
+          : name === 'cineflow_list_project_assets' || name === 'cineflow_get_document' || name === 'cineflow_get_storyboard' || name === 'cineflow_get_timeline' || name === 'cineflow_list_characters' || name === 'cineflow_list_environments' ? 'studio:read'
           : name === 'cineflow_create_story_brief' || name === 'cineflow_generate_script' || name === 'cineflow_create_creative_blueprint' || name === 'cineflow_create_scene_plan' || name === 'cineflow_generate_storyboard' || name === 'cineflow_update_document' || name === 'cineflow_create_character' || name === 'cineflow_update_character' || name === 'cineflow_archive_character' || name === 'cineflow_create_environment' || name === 'cineflow_update_environment' || name === 'cineflow_archive_environment' || name === 'cineflow_update_storyboard' || name === 'cineflow_update_timeline' ? 'studio:write' : undefined;
         if (scopedAgentContext && !requiredScope) throw new Error(`MCP tool ${name} has no configured agent scope and is denied by default`);
         if (scopedAgentContext && !scopedAgentContext.key.scopes.includes(requiredScope as never)) {
@@ -844,6 +1002,8 @@ export function startServer(port = 8080) {
           value = created;
         } else if (name === 'cineflow_list_image_jobs') {
           value = await imageGeneration.list(organizationId, pid);
+        } else if (name === 'cineflow_list_project_assets') {
+          value = await projectAssets.list(organizationId, pid);
         } else if (name === 'cineflow_get_image_job' || name === 'cineflow_cancel_image_job') {
           const jobId = String(args.jobId);
           value = name === 'cineflow_get_image_job' ? await imageGeneration.get(organizationId, jobId) : await imageGeneration.cancel(organizationId, jobId);
@@ -868,9 +1028,29 @@ export function startServer(port = 8080) {
           value = await videoGeneration.list(organizationId, pid);
         } else if (name === 'cineflow_get_video_job' || name === 'cineflow_cancel_video_job') {
           const jobId = String(args.jobId);
-          value = name === 'cineflow_cancel_video_job'
-            ? await videoGeneration.cancel(organizationId, jobId)
-            : await videoGeneration.get(organizationId, jobId);
+          if (name === 'cineflow_cancel_video_job') {
+            value = await videoGeneration.cancel(organizationId, jobId);
+          } else {
+            const job = await videoGeneration.get(organizationId, jobId);
+            if (job.status === 'succeeded' && job.providerJob?.outputUrl && !job.providerJob.assetId) {
+              const asset = await projectAssets.ingestRemote({
+                organizationId,
+                projectId: job.projectId,
+                createdBy: job.createdBy,
+                provider: job.provider,
+                providerAssetId: job.providerJob.providerJobId,
+                sourceUrl: job.providerJob.outputUrl,
+                assetType: 'video',
+                mimeType: job.providerJob.mimeType ?? 'video/mp4',
+                durationMs: job.providerJob.durationMs,
+                width: job.providerJob.width,
+                height: job.providerJob.height,
+              });
+              value = await videoGeneration.attachAsset(organizationId, jobId, asset.assetId);
+            } else {
+              value = job;
+            }
+          }
         } else if (name.startsWith('cineflow_create_character') || name.startsWith('cineflow_list_characters') || name.startsWith('cineflow_update_character') || name.startsWith('cineflow_archive_character')) {
           const action = name === 'cineflow_create_character' ? 'characters'
             : name === 'cineflow_list_characters' ? 'characters'
@@ -967,7 +1147,7 @@ export function startServer(port = 8080) {
     base(req, res);
   });
   server.on('close', () => {
-    void Promise.all([productionWorker?.close(), productionQueue?.close()]);
+    void Promise.all([productionQueue?.close(), imageQueueTransport?.close(), db.end()]);
   });
   server.listen(port, () => console.log(`CineFlow platform server listening on :${port}`));
   return server;

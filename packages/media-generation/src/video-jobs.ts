@@ -145,10 +145,21 @@ export class VideoGenerationService {
     try {
       providerJob = await this.providers.get(input.provider).submit({ ...input.request, model: input.model });
     } catch (error) {
+      // A timeout, connection reset, or provider 5xx can happen after the
+      // provider accepted the request but before its request_id reached us.
+      // Keep the durable job in "submitting" so an idempotent client retry
+      // cannot accidentally submit a second paid generation. Only a provider
+      // response explicitly classified as non-retryable is terminal.
+      const retryable = Boolean(error && typeof error === 'object'
+        && 'retryable' in error && (error as { retryable?: unknown }).retryable === true);
       const job = await this.store.update(input.organizationId, created.job.jobId, {
-        status: 'failed',
-        error: { code: 'VIDEO_SUBMISSION_FAILED', message: error instanceof Error ? error.message : 'video submission failed', retryable: true },
-        completedAt: new Date().toISOString(),
+        status: retryable ? 'submitting' : 'failed',
+        error: {
+          code: retryable ? 'VIDEO_SUBMISSION_UNCERTAIN' : 'VIDEO_SUBMISSION_REJECTED',
+          message: error instanceof Error ? error.message : 'video submission failed',
+          retryable,
+        },
+        ...(!retryable ? { completedAt: new Date().toISOString() } : {}),
       });
       return { job, replayed: false };
     }
@@ -177,6 +188,17 @@ export class VideoGenerationService {
       status: providerJob.status,
       ...(providerJob.status === 'succeeded' || providerJob.status === 'failed' || providerJob.status === 'cancelled'
         ? { completedAt: new Date().toISOString() } : {}),
+    });
+  }
+
+  async attachAsset(organizationId: string, jobId: string, assetId: string) {
+    const job = await this.store.get(organizationId, jobId);
+    if (!job) throw new Error('video generation job not found');
+    if (job.status !== 'succeeded' || !job.providerJob?.outputUrl) {
+      throw new Error('a completed provider video output is required before attaching an asset');
+    }
+    return this.store.update(organizationId, jobId, {
+      providerJob: { ...job.providerJob, assetId },
     });
   }
 

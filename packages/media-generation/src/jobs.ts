@@ -15,7 +15,7 @@ export interface ImageGenerationJob {
   status: ImageJobStatus;
   estimatedCostUsd: number;
   actualCostUsd?: number;
-  output?: { url: string; mimeType?: string; width?: number; height?: number; providerItemId: string };
+  output?: { url: string; mimeType?: string; width?: number; height?: number; providerItemId: string; assetId?: string };
   error?: { code: string; message: string; retryable: boolean };
   createdAt: string;
   updatedAt: string;
@@ -30,6 +30,7 @@ export interface ImageGenerationStore {
   claim(organizationId: string, jobId: string): Promise<boolean>;
   complete(organizationId: string, jobId: string, output: NonNullable<ImageGenerationJob['output']>, actualCostUsd?: number): Promise<ImageGenerationJob>;
   fail(organizationId: string, jobId: string, error: NonNullable<ImageGenerationJob['error']>): Promise<ImageGenerationJob>;
+  retry(organizationId: string, jobId: string, error: NonNullable<ImageGenerationJob['error']>): Promise<ImageGenerationJob>;
   cancel(organizationId: string, jobId: string): Promise<ImageGenerationJob>;
 }
 
@@ -104,6 +105,14 @@ export class InMemoryImageGenerationStore implements ImageGenerationStore {
     return structuredClone(updated);
   }
 
+  async retry(organizationId: string, jobId: string, error: NonNullable<ImageGenerationJob['error']>) {
+    const job = await this.require(organizationId, jobId);
+    if (job.status !== 'running') return job;
+    const updated = { ...job, status: 'queued' as const, error, updatedAt: new Date().toISOString() };
+    this.jobs.set(jobId, updated);
+    return structuredClone(updated);
+  }
+
   async cancel(organizationId: string, jobId: string) {
     const job = await this.require(organizationId, jobId);
     if (job.status === 'succeeded' || job.status === 'failed') return job;
@@ -141,7 +150,12 @@ export class ImageGenerationService {
       if (url.protocol !== 'https:') throw new Error('reference images must use HTTPS');
     }
     const existing = await this.store.findByIdempotency(input.organizationId, input.idempotencyKey);
-    if (existing) return { job: existing, replayed: true };
+    if (existing) {
+      // Repair the database-to-Redis enqueue gap on an idempotent retry.
+      // Queue IDs are deterministic, so a duplicate enqueue is safe.
+      if (existing.status === 'queued') await this.queue.enqueue(existing.jobId, input.organizationId);
+      return { job: existing, replayed: true };
+    }
     const estimate = this.policy.estimate(input.provider, input.model, input.request);
     if (!Number.isFinite(estimate) || estimate < 0) throw new Error('invalid image cost estimate');
     if (estimate > input.maxCostUsd) throw new Error('estimated image cost exceeds the request limit');
@@ -178,7 +192,7 @@ export class ImageGenerationService {
 export class ImageGenerationWorker {
   constructor(private readonly store: ImageGenerationStore, private readonly providers: { get(id: string): ImageGenProvider }) {}
 
-  async process(organizationId: string, jobId: string) {
+  async process(organizationId: string, jobId: string, retryAllowed = false) {
     const job = await this.store.get(organizationId, jobId);
     if (!job || !(await this.store.claim(organizationId, jobId))) return job;
     try {
@@ -192,11 +206,17 @@ export class ImageGenerationWorker {
         height: result.height,
       });
     } catch (error) {
-      return this.store.fail(organizationId, jobId, {
+      const retryable = Boolean(error && typeof error === 'object' && 'retryable' in error && (error as { retryable?: unknown }).retryable === true);
+      const failure = {
         code: 'IMAGE_GENERATION_FAILED',
         message: error instanceof Error ? error.message : 'image generation failed',
-        retryable: true,
-      });
+        retryable,
+      };
+      if (retryable && retryAllowed) {
+        await this.store.retry(organizationId, jobId, failure);
+        throw error;
+      }
+      return this.store.fail(organizationId, jobId, failure);
     }
   }
 }

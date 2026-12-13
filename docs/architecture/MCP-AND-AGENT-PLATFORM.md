@@ -53,7 +53,7 @@ Research uses the configured Firecrawl or SearXNG service. Creative documents us
 - `cineflow_search_sound_effects`
 - `cineflow_import_sound_effect`
 
-The sound-effects search returns Freesound CC0-only results with preview URLs, creator and licence metadata. `cineflow_import_sound_effect` rechecks the sound's licence, downloads its MP3 preview, and stores it under the configured `CINEFLOW_SFX_DIR`. The `audio:search` and `audio:import` scopes are separate from production and generation permissions. Imported sound IDs become timeline SFX references. The canonical renderer resolves those references to real audio files and fails clearly when an imported SFX is missing, rather than substituting generated noise. Freesound's free API terms are non-commercial. Production deployments must have a separate commercial API agreement confirmed before the adapter is enabled.
+Sound effects are sourced only from the locally installed, licence-accepted library. CINEFLOW does not call Freesound or depend on a commercial sound-search API. Search returns local file metadata. Import copies the selected file into the private render asset directory and returns a timeline SFX cue. The `audio:search` and `audio:import` scopes remain separate from production and generation permissions. The canonical renderer resolves cues to real audio files and fails clearly when an imported effect is missing.
 
 ### Models and generation
 - `cineflow_list_available_models`

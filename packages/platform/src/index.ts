@@ -10,3 +10,5 @@ export { PostgresRepositories } from './repositories.js';
 export { ArtifactStore, generateSigningSecret, type ArtifactRecord, type SignedUrl } from './artifacts.js';
 export { ProductionService, ProductionServiceError, type ProductionRequest } from './production-service.js';
 export { PostgresAgentKeyStore, generateAgentKey } from './agent-keys.js';
+
+export { ProjectAssetStore, validateAssetSourceUrl, type ProjectAssetInput, type ProjectAssetRecord } from './project-assets.js';

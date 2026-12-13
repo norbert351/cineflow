@@ -53,6 +53,51 @@ describe('video generation jobs', () => {
     expect(provider.submit).not.toHaveBeenCalled();
   });
 
+  it('keeps ambiguous provider acceptance in submitting state and never resubmits on idempotent replay', async () => {
+    const transient = Object.assign(new Error('provider request timed out'), { retryable: true });
+    const provider = { submit: vi.fn().mockRejectedValue(transient), getJob: vi.fn(), cancel: vi.fn() };
+    const service = new VideoGenerationService(
+      new InMemoryVideoGenerationStore(),
+      { get: () => provider },
+      { estimate: () => 0.075, authorize: vi.fn(), record: vi.fn() },
+    );
+    const input = {
+      organizationId: 'org-a', projectId: 'project-a', createdBy: 'agent-a',
+      idempotencyKey: 'video-ambiguous-0001', provider: 'fal',
+      model: 'minimax/h3-max-turbo/text-to-video',
+      request: { mode: 'text-to-video' as const, prompt: 'A scene', durationSeconds: 5 },
+      maxCostUsd: 0.1,
+    };
+    const first = await service.submit(input);
+    const replay = await service.submit(input);
+    expect(first.job.status).toBe('submitting');
+    expect(first.job.error?.code).toBe('VIDEO_SUBMISSION_UNCERTAIN');
+    expect(first.job.error?.retryable).toBe(true);
+    expect(replay.job.jobId).toBe(first.job.jobId);
+    expect(replay.job.status).toBe('submitting');
+    expect(provider.submit).toHaveBeenCalledOnce();
+  });
+
+  it('marks an explicitly rejected provider submission as terminal', async () => {
+    const rejected = Object.assign(new Error('invalid provider request'), { retryable: false });
+    const provider = { submit: vi.fn().mockRejectedValue(rejected), getJob: vi.fn(), cancel: vi.fn() };
+    const service = new VideoGenerationService(
+      new InMemoryVideoGenerationStore(),
+      { get: () => provider },
+      { estimate: () => 0.075, authorize: vi.fn(), record: vi.fn() },
+    );
+    const result = await service.submit({
+      organizationId: 'org-a', projectId: 'project-a', createdBy: 'agent-a',
+      idempotencyKey: 'video-rejected-0001', provider: 'fal',
+      model: 'minimax/h3-max-turbo/text-to-video',
+      request: { mode: 'text-to-video', prompt: 'A scene', durationSeconds: 5 },
+      maxCostUsd: 0.1,
+    });
+    expect(result.job.status).toBe('failed');
+    expect(result.job.error?.code).toBe('VIDEO_SUBMISSION_REJECTED');
+    expect(result.job.completedAt).toBeTruthy();
+  });
+
   it('polls provider state and supports cancellation', async () => {
     const provider = {
       submit: vi.fn().mockResolvedValue({ providerJobId: 'fal-job-2', provider: 'fal', model: 'minimax/h3-max-turbo/text-to-video', status: 'queued' }),

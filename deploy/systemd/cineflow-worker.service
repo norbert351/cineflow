@@ -1,0 +1,27 @@
+[Unit]
+Description=CINEFLOW production and image-generation worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cineflow
+Group=cineflow
+WorkingDirectory=/opt/cineflow
+EnvironmentFile=/etc/cineflow/cineflow.env
+Environment=NODE_ENV=production
+Environment=NODE_OPTIONS=--max-old-space-size=1536
+ExecStart=/usr/bin/node --experimental-strip-types apps/workers/production-worker.ts
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=3600
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/cineflow /opt/cineflow/assets/sfx
+CPUQuota=150%
+
+[Install]
+WantedBy=multi-user.target

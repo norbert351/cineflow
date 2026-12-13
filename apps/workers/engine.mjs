@@ -83,14 +83,16 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
   const contextFile = join(workRoot, 'context.json');
   writeFileSync(contextFile, JSON.stringify(context, null, 2));
   if (prodProjectId) {
-    const studioRoot = resolve(process.env.CINEFLOW_STUDIO_DATA_DIR || join(CINEFLOW_ROOT, '.cineflow', 'studio-data'));
-    const organizationKey = createHash('sha256').update(organizationId).digest('hex');
-    const projectKey = createHash('sha256').update(prodProjectId).digest('hex');
-    const timelinePath = join(studioRoot, organizationKey, projectKey, 'timeline.json');
-    if (existsSync(timelinePath)) {
-      const timelineDocument = JSON.parse(readFileSync(timelinePath, 'utf8'));
-      const timelineDraft = timelineDocument?.content ?? timelineDocument;
-      writeFileSync(join(workRoot, 'timeline-draft.json'), JSON.stringify(timelineDraft, null, 2));
+    const timelineRows = await db.tx({ organizationId }, (q) => q`
+      SELECT content
+      FROM saas.studio_documents
+      WHERE organization_id = ${organizationId} AND project_id = ${prodProjectId}
+        AND document_type = 'timeline'
+      ORDER BY version DESC
+      LIMIT 1
+    `);
+    if (timelineRows[0]) {
+      writeFileSync(join(workRoot, 'timeline-draft.json'), JSON.stringify(timelineRows[0].content, null, 2));
     }
   }
 
