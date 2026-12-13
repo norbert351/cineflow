@@ -41,19 +41,29 @@ try {
 
 const productionMode = process.env.NODE_ENV === 'production';
 function requiredProductionEnv(name: string): string {
-  const value = process.env[name];
+  const value = process.env[name] ?? env[name];
   if (productionMode && !value) throw new Error(`${name} must be configured in production`);
   return value ?? '';
 }
 
+const databaseUrlValue = process.env.DATABASE_URL ?? env.DATABASE_URL;
+const databaseUrl = databaseUrlValue ? new URL(databaseUrlValue) : undefined;
+if (databaseUrl && !['postgres:', 'postgresql:'].includes(databaseUrl.protocol)) {
+  throw new Error('DATABASE_URL must use postgres:// or postgresql://');
+}
+function pgSetting(name: string, fromUrl: string | undefined, fallback: string): string {
+  const value = process.env[name] ?? env[name] ?? fromUrl ?? (productionMode ? requiredProductionEnv(name) : fallback);
+  return value;
+}
+const pgSslMode = process.env.CINEFLOW_PG_SSL ?? env.CINEFLOW_PG_SSL ?? databaseUrl?.searchParams.get('sslmode');
 const db = new Database({
-  host: productionMode ? requiredProductionEnv('CINEFLOW_PG_HOST') : process.env.CINEFLOW_PG_HOST ?? '127.0.0.1',
-  port: Number(process.env.CINEFLOW_PG_PORT ?? 5434),
-  database: productionMode ? requiredProductionEnv('CINEFLOW_PG_DATABASE') : process.env.CINEFLOW_PG_DATABASE ?? 'cineflow',
-  user: productionMode ? requiredProductionEnv('CINEFLOW_PG_USER') : process.env.CINEFLOW_PG_USER ?? 'cineflow_app',
-  password: productionMode ? requiredProductionEnv('CINEFLOW_PG_PASSWORD') : process.env.CINEFLOW_PG_PASSWORD ?? 'cineflow_app_2026',
+  host: pgSetting('CINEFLOW_PG_HOST', databaseUrl?.hostname, '127.0.0.1'),
+  port: Number(pgSetting('CINEFLOW_PG_PORT', databaseUrl?.port || undefined, '5432')),
+  database: pgSetting('CINEFLOW_PG_DATABASE', databaseUrl?.pathname.slice(1) ? decodeURIComponent(databaseUrl.pathname.slice(1)) : undefined, 'cineflow'),
+  user: pgSetting('CINEFLOW_PG_USER', databaseUrl?.username ? decodeURIComponent(databaseUrl.username) : undefined, 'cineflow'),
+  password: pgSetting('CINEFLOW_PG_PASSWORD', databaseUrl?.password ? decodeURIComponent(databaseUrl.password) : undefined, productionMode ? requiredProductionEnv('CINEFLOW_PG_PASSWORD') : 'cineflow'),
   max: Math.max(1, Math.min(4, Number(process.env.CINEFLOW_PG_POOL_MAX ?? 2))),
-  ssl: process.env.CINEFLOW_PG_SSL === 'true' ? 'require' : undefined,
+  ssl: pgSslMode === 'true' || ['require', 'verify-ca', 'verify-full'].includes(pgSslMode ?? '') ? 'require' : undefined,
 });
 
 const repo = new PostgresRepositories(db);
@@ -1073,7 +1083,7 @@ export function startServer(port = 8080) {
     base(req, res);
   });
   server.on('close', () => {
-    void Promise.all([productionWorker?.close(), productionQueue?.close()]);
+    void Promise.all([productionQueue?.close(), imageQueueTransport?.close(), db.end()]);
   });
   server.listen(port, () => console.log(`CineFlow platform server listening on :${port}`));
   return server;
