@@ -241,10 +241,9 @@ const artifactStorageAdapter = {
 // --- Creative Studio services (local in-memory draft stores; PostgreSQL activation is deferred to VPS deployment) ---
 const studioDataRoot = resolve(process.env.CINEFLOW_STUDIO_DATA_DIR ?? '.cineflow/studio-data');
 class FileProfileStore implements ProfileStore {
-  private directory(organizationId: string, projectId: string) {
+  private directory(organizationId: string) {
     const organizationKey = createHash('sha256').update(organizationId).digest('hex');
-    const projectKey = createHash('sha256').update(projectId).digest('hex');
-    return join(studioDataRoot, organizationKey, projectKey, 'profiles');
+    return join(studioDataRoot, organizationKey, 'profiles-by-id');
   }
   private path(organizationId: string, id: string) {
     const organizationKey = createHash('sha256').update(organizationId).digest('hex');
@@ -270,7 +269,7 @@ class FileProfileStore implements ProfileStore {
     return JSON.parse(readFileSync(path, 'utf8')) as ContinuityProfile;
   }
   async list(organizationId: string, projectId: string, kind?: ProfileKind) {
-    const directory = this.directory(organizationId, projectId);
+    const directory = this.directory(organizationId);
     if (!existsSync(directory)) return [];
     return readdirSync(directory).filter((name) => name.endsWith('.json')).flatMap((name) => {
       try {
