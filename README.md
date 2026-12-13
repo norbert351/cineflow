@@ -68,4 +68,11 @@ pnpm studio:dev
 
 Open `http://localhost:8080`. Configure `BYTEPLUS_API_KEY` and your deployed `BYTEPLUS_SEEDREAM_MODEL` endpoint ID to enable Seedream 5.0 Pro image generation. Configure `FAL_KEY` for MiniMax H3 Max Turbo video generation. To enable local sound-effect search, download a licensed library such as the Sonniss GDC bundle, review its licence, extract it into `assets/sfx-library`, then run `pnpm sfx:setup -- --directory assets/sfx-library --accept-sonniss-license`. Set `CINEFLOW_SFX_LIBRARY_ORGANIZATION_ID` to the organization licensed to use that library. Sound files stay local and may only be used synchronized in your own projects. Do not redistribute the source files or use them for AI training. Keep all provider keys server-side.
 
-The current Studio image-job, character, environment, storyboard and timeline draft stores are in-memory development adapters. They reset when the API process restarts. PostgreSQL persistence and production worker activation are deliberately deferred until VPS integration. The existing production renderer remains the canonical render path.
+Continuity profiles and image/video generation job records are stored in PostgreSQL. Production rendering and image generation run in the dedicated BullMQ worker process. Start the API and worker separately:
+
+```bash
+pnpm studio:dev
+pnpm worker:production
+```
+
+The worker requires the same PostgreSQL and Redis settings as the API. Configure provider credentials on the worker host as well. Studio document drafts and timeline editing still have local/file-backed persistence, and generated provider media is not yet ingested into CINEFLOW-owned artifact storage. The existing TimelinePlan → EditPlan → RenderPlan → FFmpeg → QA path remains the only canonical renderer.
