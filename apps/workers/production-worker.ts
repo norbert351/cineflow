@@ -11,7 +11,7 @@ import { BytePlusProvider } from '@cineflow/providers';
 import { ImageGenerationWorker, type ImageGenerationStore } from '@cineflow/media-generation';
 import { PostgresImageGenerationStore } from './generation-stores.mjs';
 import { LocalStorageDriver } from '@cineflow/storage';
-import { Database, PostgresRepositories, ArtifactStore, generateSigningSecret } from '@cineflow/platform';
+import { Database, PostgresRepositories, ArtifactStore, ProjectAssetStore, generateSigningSecret } from '@cineflow/platform';
 
 function loadLocalEnv(): void {
   try {
@@ -74,6 +74,8 @@ const db = new Database({
 const repositories = new PostgresRepositories(db);
 const storage = new LocalStorageDriver(process.env.CINEFLOW_STORAGE_DIR ?? './var/artifacts');
 const signingSecret = production ? required('CINEFLOW_SIGNING_SECRET') : process.env.CINEFLOW_SIGNING_SECRET ?? generateSigningSecret();
+const assetSourceHosts = (process.env.CINEFLOW_ASSET_SOURCE_HOSTS ?? 'fal.media,volces.com,bytepluses.com').split(',').map((host) => host.trim()).filter(Boolean);
+const projectAssets = new ProjectAssetStore(db, storage, { allowedHosts: assetSourceHosts });
 const artifacts = new ArtifactStore(db, storage, {
   bucket: 'private',
   signingSecret,
@@ -135,7 +137,29 @@ const imageQueueWorker = new Worker('cineflow-image-generation', async (job) => 
   }
   const maxAttempts = Number(job.opts.attempts ?? 1);
   const retryAllowed = job.attemptsMade + 1 < maxAttempts;
-  await imageGenerationWorker.process(data.organizationId, data.jobId, retryAllowed);
+  const before = await imageStore.get(data.organizationId, data.jobId);
+  if (!before) throw new Error('image generation job not found');
+  if (before.status === 'queued') {
+    await imageGenerationWorker.process(data.organizationId, data.jobId, retryAllowed);
+  }
+  // Asset ingestion is a separate retryable step. If it fails after provider
+  // generation succeeded, BullMQ retries ingestion without generating again.
+  const completed = await imageStore.get(data.organizationId, data.jobId);
+  if (completed?.status === 'succeeded' && completed.output && !completed.output.assetId) {
+    const asset = await projectAssets.ingestRemote({
+      organizationId: data.organizationId,
+      projectId: completed.projectId,
+      createdBy: completed.createdBy,
+      provider: completed.provider,
+      providerAssetId: completed.output.providerItemId,
+      sourceUrl: completed.output.url,
+      assetType: 'image',
+      mimeType: completed.output.mimeType,
+      width: completed.output.width,
+      height: completed.output.height,
+    });
+    await imageStore.attachAsset(data.organizationId, data.jobId, asset.assetId);
+  }
 }, {
   connection: redisConnectionFromUrl(redisUrl),
   concurrency: Math.max(1, Math.min(2, Number(process.env.CINEFLOW_IMAGE_CONCURRENCY ?? 1))),
