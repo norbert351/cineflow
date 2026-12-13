@@ -818,6 +818,9 @@ export function startServer(port = 8080) {
     }
     base(req, res);
   });
+  server.on('close', () => {
+    void Promise.all([productionWorker?.close(), productionQueue?.close()]);
+  });
   server.listen(port, () => console.log(`CineFlow platform server listening on :${port}`));
   return server;
 }
