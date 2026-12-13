@@ -28,6 +28,7 @@ export class PostgresChannelIntelligenceRepository {
   }
 
   async saveCandidates(input: { organizationId: string; userId: string; runId: string; candidates: NicheCandidate[] }) {
+    if (input.candidates.length === 0) throw new Error('Research must produce at least one niche candidate.');
     return this.db.tx({ organizationId: input.organizationId, userId: input.userId }, async q => {
       const rows = await q<Array<{ research_run_id: string; organization_id: string; channel_id: string; research_mode: 'new_channel' | 'niche_review'; status: ChannelResearchRun['status']; started_at: Date; completed_at: Date | null; replaces_strategy_version: number | null }>>`
         SELECT research_run_id, organization_id, channel_id, research_mode, status, started_at, completed_at, replaces_strategy_version
@@ -72,8 +73,19 @@ export class PostgresChannelIntelligenceRepository {
         FROM saas.channel_research_runs WHERE organization_id = ${input.organizationId} AND research_run_id = ${input.runId} FOR UPDATE`;
       const row = rows[0];
       if (!row) throw new Error('Research run not found.');
-      const run = await this.getRun(input.organizationId, input.userId, input.runId);
-      if (!run) throw new Error('Research run not found.');
+      const candidateRows = await q<Array<{ candidate_id: string; niche: string; sub_niche: string; audience: string; rationale: string; signals: NicheCandidate['signals']; evidence: NicheCandidate['evidence']; risks: string[]; content_angles: string[] }>>`
+        SELECT candidate_id, niche, sub_niche, audience, rationale, signals, evidence, risks, content_angles
+        FROM saas.niche_candidates WHERE organization_id = ${input.organizationId} AND research_run_id = ${input.runId} ORDER BY score DESC`;
+      const run = channelResearchRunSchema.parse({
+        id: row.research_run_id, organizationId: row.organization_id, channelId: row.channel_id,
+        mode: row.research_mode, status: row.status, startedAt: row.started_at.toISOString(),
+        ...(row.completed_at ? { completedAt: row.completed_at.toISOString() } : {}),
+        ...(row.replaces_strategy_version ? { replacesStrategyVersion: row.replaces_strategy_version } : {}),
+        candidates: candidateRows.map(c => nicheCandidateSchema.parse({
+          id: c.candidate_id, niche: c.niche, subNiche: c.sub_niche, audience: c.audience,
+          rationale: c.rationale, signals: c.signals, evidence: c.evidence, risks: c.risks, contentAngles: c.content_angles,
+        })),
+      });
       const strategies = await q<Array<{ organization_id: string; channel_id: string; version: number; niche: string; sub_niche: string; audience: string; source_research_run_id: string; status: 'active' | 'superseded'; approved_at: Date }>>`
         SELECT organization_id, channel_id, version, niche, sub_niche, audience, source_research_run_id, status, approved_at
         FROM saas.channel_strategies WHERE organization_id = ${input.organizationId} AND channel_id = ${row.channel_id} AND status = 'active' FOR UPDATE`;
