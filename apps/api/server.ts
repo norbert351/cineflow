@@ -107,10 +107,63 @@ const agentBackend = {
   resumeProduction: (organizationId: string, productionId: string) => productionService.resume(organizationId, productionId, ''),
   cancelProduction: (organizationId: string, productionId: string) => productionService.cancel(organizationId, productionId, ''),
   retryProduction: (organizationId: string, productionId: string) => productionService.retry(organizationId, productionId, ''),
-  requestRevision: async () => ({ ok: true }),
-  listPendingApprovals: async () => [],
-  decideApproval: async () => ({ ok: true }),
-  usageSummary: async () => ({}),
+  requestRevision: async (organizationId: string, productionId: string, reason: string) => {
+    const before = await productionService.get(organizationId, productionId);
+    const run = await repo.runs.markRevisionRequired(organizationId, productionId, reason);
+    await repo.audit.record({
+      organizationId, userId: 'agent-api', action: 'production.revision_requested',
+      resource: 'production', resourceId: productionId,
+      previousState: { status: before.status },
+      newState: { status: run.status, reason },
+    });
+    return { productionId, status: run.status, currentStage: run.currentStage, reason };
+  },
+  listPendingApprovals: async (organizationId: string) => {
+    const approvals = await repo.approvals.listPending(organizationId);
+    return approvals.map((approval) => ({
+      approvalId: approval.approvalId,
+      productionId: approval.productionId,
+      action: approval.action,
+    }));
+  },
+  decideApproval: async (organizationId: string, approvalId: string, decision: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED') => {
+    const approvals = await repo.approvals.listPending(organizationId);
+    const approval = approvals.find((entry) => entry.approvalId === approvalId);
+    if (!approval) throw new Error(`pending approval ${approvalId} not found in this organization`);
+    const before = await productionService.get(organizationId, approval.productionId);
+    const nextStatus = decision === 'APPROVED' ? 'APPROVED' : 'REVISION_REQUIRED';
+    const decided = await repo.approvals.decide(
+      organizationId, approvalId, decision, 'agent-api', undefined,
+      approval.previousStatus ?? before.status, nextStatus,
+    );
+    const run = await repo.runs.decideApproval(organizationId, approval.productionId, decision, nextStatus);
+    await repo.audit.record({
+      organizationId, userId: 'agent-api',
+      action: decision === 'APPROVED' ? 'production.approved' : 'production.revision_required',
+      resource: 'production', resourceId: approval.productionId,
+      previousState: { status: before.status, approvalStatus: approval.status },
+      newState: { status: run.status, approvalId, decision },
+    });
+    return { approval: decided, run };
+  },
+  usageSummary: async (organizationId: string) => {
+    const events = await repo.usage.list(organizationId);
+    const [productions, aiCalls] = await Promise.all([
+      repo.usage.quota(organizationId, 'PRODUCTIONS'),
+      repo.usage.quota(organizationId, 'AI_CALLS'),
+    ]);
+    const estimatedCostUsd = events.reduce((sum, event) => sum + (event.estimatedCostUsd ?? 0), 0);
+    return {
+      organizationId,
+      totals: {
+        events: events.length,
+        units: events.reduce((sum, event) => sum + (event.units ?? 0), 0),
+        estimatedCostUsd,
+      },
+      quotas: { PRODUCTIONS: productions, AI_CALLS: aiCalls },
+      recentEvents: events.slice(0, 50),
+    };
+  },
   getChannel: (organizationId: string, channelId: string) => repo.channels.get(organizationId, channelId),
 };
 const artifactStorageAdapter = {
