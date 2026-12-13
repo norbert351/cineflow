@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      DATABASE_URL: postgres://cineflow:cineflow@localhost:5432/cineflow
-      MIGRATIONS_DATABASE_URL: postgres://cineflow:cineflow@localhost:5432/cineflow
+      DATABASE_URL: postgres://cineflow:cineflow@localhost:5434/cineflow
+      MIGRATIONS_DATABASE_URL: postgres://cineflow:cineflow@localhost:5434/cineflow
       REDIS_URL: redis://localhost:6379
     services:
       postgres:
@@ -28,7 +28,7 @@ jobs:
           POSTGRES_PASSWORD: cineflow
           POSTGRES_DB: cineflow
         ports:
-          - 5432:5432
+          - 5434:5432
         options: >-
           --health-cmd "pg_isready -U cineflow -d cineflow"
           --health-interval 5s
