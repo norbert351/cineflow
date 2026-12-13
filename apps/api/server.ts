@@ -267,7 +267,7 @@ class PostgresProfileStore implements ProfileStore {
   async create(profile: ContinuityProfile) {
     const result = await db.tx({ organizationId: profile.organizationId }, async (q) => {
       if (profile.kind === 'character') {
-        return q<ProfileRow[]>\`
+        return q<ProfileRow[]>`
           INSERT INTO saas.character_profiles
             (character_id, organization_id, project_id, name, description, canonical_traits, reference_asset_ids, version, created_at, updated_at)
           VALUES
@@ -276,9 +276,9 @@ class PostgresProfileStore implements ProfileStore {
              \${profile.version}, \${profile.createdAt}, \${profile.updatedAt})
           RETURNING character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
             canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
-        \`;
+        `;
       }
-      return q<ProfileRow[]>\`
+      return q<ProfileRow[]>`
         INSERT INTO saas.environment_profiles
           (environment_id, organization_id, project_id, name, description, canonical_traits, reference_asset_ids, version, created_at, updated_at)
         VALUES
@@ -287,13 +287,13 @@ class PostgresProfileStore implements ProfileStore {
            \${profile.version}, \${profile.createdAt}, \${profile.updatedAt})
         RETURNING environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
           canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
-      \`;
+      `;
     });
     return profileFromRow(result[0]!);
   }
 
   async get(organizationId: string, id: string) {
-    const rows = await db.tx({ organizationId }, (q) => q<ProfileRow[]>\`
+    const rows = await db.tx({ organizationId }, (q) => q<ProfileRow[]>`
       SELECT character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
         canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
       FROM saas.character_profiles WHERE organization_id = \${organizationId} AND character_id = \${id}
@@ -302,12 +302,12 @@ class PostgresProfileStore implements ProfileStore {
         canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
       FROM saas.environment_profiles WHERE organization_id = \${organizationId} AND environment_id = \${id}
       LIMIT 1
-    \`);
+    `);
     return rows[0] ? profileFromRow(rows[0]) : undefined;
   }
 
   async list(organizationId: string, projectId: string, kind?: ProfileKind) {
-    const rows = await db.tx({ organizationId }, (q) => q<ProfileRow[]>\`
+    const rows = await db.tx({ organizationId }, (q) => q<ProfileRow[]>`
       SELECT * FROM (
         SELECT character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
           canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
@@ -320,7 +320,7 @@ class PostgresProfileStore implements ProfileStore {
       WHERE organization_id = \${organizationId} AND project_id = \${projectId}
         AND archived_at IS NULL AND (\${kind ?? null}::text IS NULL OR kind = \${kind ?? null})
       ORDER BY name
-    \`);
+    `);
     return rows.map(profileFromRow);
   }
 
@@ -338,7 +338,7 @@ class PostgresProfileStore implements ProfileStore {
         patch.referenceAssetIds ? JSON.stringify(patch.referenceAssetIds) : null,
       ];
       if (current.kind === 'character') {
-        return q<ProfileRow[]>\`
+        return q<ProfileRow[]>`
           UPDATE saas.character_profiles SET
             name = COALESCE(\${values[0]}, name),
             description = COALESCE(\${values[1]}, description),
@@ -349,9 +349,9 @@ class PostgresProfileStore implements ProfileStore {
             AND version = \${expectedVersion} AND archived_at IS NULL
           RETURNING character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
             canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
-        \`;
+        `;
       }
-      return q<ProfileRow[]>\`
+      return q<ProfileRow[]>`
         UPDATE saas.environment_profiles SET
           name = COALESCE(\${values[0]}, name),
           description = COALESCE(\${values[1]}, description),
@@ -362,7 +362,7 @@ class PostgresProfileStore implements ProfileStore {
           AND version = \${expectedVersion} AND archived_at IS NULL
         RETURNING environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
           canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
-      \`;
+      `;
     });
     if (!rows[0]) throw new Error('profile version conflict');
     return profileFromRow(rows[0]);
@@ -372,18 +372,18 @@ class PostgresProfileStore implements ProfileStore {
     const current = await this.get(organizationId, id);
     if (!current) throw new Error('profile not found');
     const rows = await db.tx({ organizationId }, (q) => current.kind === 'character'
-      ? q<ProfileRow[]>\`
+      ? q<ProfileRow[]>`
           UPDATE saas.character_profiles SET archived_at = now(), updated_at = now()
           WHERE organization_id = \${organizationId} AND character_id = \${id}
           RETURNING character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
             canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
-        \`
-      : q<ProfileRow[]>\`
+        `
+      : q<ProfileRow[]>`
           UPDATE saas.environment_profiles SET archived_at = now(), updated_at = now()
           WHERE organization_id = \${organizationId} AND environment_id = \${id}
           RETURNING environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
             canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
-        \`);
+        `);
     if (!rows[0]) throw new Error('profile not found');
     return profileFromRow(rows[0]);
   }
