@@ -39,7 +39,7 @@ $$;
 -- Only the runtime app role may execute this lookup. Migrations can be
 -- applied before the role is provisioned, so grant conditionally here.
 REVOKE ALL ON FUNCTION agent_key_by_hash(TEXT) FROM PUBLIC;
-DO $
+DO $grant$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cineflow_app') THEN
     EXECUTE 'GRANT EXECUTE ON FUNCTION agent_key_by_hash(TEXT) TO cineflow_app';
@@ -47,4 +47,4 @@ BEGIN
     RAISE NOTICE 'cineflow_app role not present yet, grant EXECUTE after provisioning it';
   END IF;
 END;
-$;
+$grant$;
