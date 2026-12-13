@@ -14,7 +14,7 @@
     "voicebox:pipeline": "node scripts/voicebox-real-pipeline.mjs",
     "studio:dev": "node apps/api/server.ts",
     "sfx:setup": "node scripts/setup-sfx-library.mjs",
-    "worker:production": "node apps/workers/production-worker.ts"
+    "worker:production": "node --experimental-strip-types apps/workers/production-worker.ts"
   },
   "devDependencies": {
     "eslint": "^9.0.0",
