@@ -45,7 +45,22 @@ The API and worker must receive the same database, Redis and storage settings. P
 
 ## Apply migrations
 
-Run the tracked migration runner before starting services:
+Use a privileged migration connection for schema changes and a separate non-superuser runtime role for the API and worker. The runtime role must not have SUPERUSER or BYPASSRLS. After the first migration, create/grant it as the database owner:
+
+```sql
+CREATE ROLE cineflow_app LOGIN PASSWORD 'replace-with-a-long-random-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+GRANT CONNECT ON DATABASE cineflow TO cineflow_app;
+GRANT USAGE ON SCHEMA public, saas TO cineflow_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public, saas TO cineflow_app;
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public, saas TO cineflow_app;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public, saas TO cineflow_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO cineflow_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA saas GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO cineflow_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO cineflow_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA saas GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO cineflow_app;
+```
+
+Set `DATABASE_URL` to the `cineflow_app` runtime role and `MIGRATIONS_DATABASE_URL` to the privileged owner connection. Keep both secrets protected. Run the tracked migration runner before starting services:
 
 ```bash
 sudo -u cineflow env $(grep -v '^#' /etc/cineflow/cineflow.env | xargs) pnpm db:migrate
