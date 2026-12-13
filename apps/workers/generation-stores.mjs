@@ -170,6 +170,21 @@ export class PostgresImageGenerationStore {
     return current;
   }
 
+  async retry(organizationId, jobId, error) {
+    const rows = await this.db.tx({ organizationId }, (q) => q`
+      UPDATE saas.generation_jobs
+      SET status = 'queued', error = ${JSON.stringify(error)}::jsonb, updated_at = now(),
+          lease_owner = NULL, lease_expires_at = NULL
+      WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND mode = 'image'
+        AND status = 'running'
+      RETURNING *
+    `);
+    if (rows[0]) return imageFromRow(rows[0]);
+    const current = await this.get(organizationId, jobId);
+    if (!current) throw new Error('image generation job not found');
+    return current;
+  }
+
   async cancel(organizationId, jobId) {
     const rows = await this.db.tx({ organizationId }, async (q) => {
       const updated = await q`
