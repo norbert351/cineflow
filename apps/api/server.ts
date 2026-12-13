@@ -9,11 +9,12 @@
  *
  * Run:  node apps/api/server.mjs   (or via the platform build below)
  */
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Queue } from 'bullmq';
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { dirname, join, resolve } from 'node:path';
 import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider, ProviderRegistry, type VideoGenProvider } from '@cineflow/providers';
 import { searchLocalSoundEffects, importLocalSoundEffect } from './sound-library.mjs';
 import { ImageGenerationService, ImageGenerationWorker, VideoGenerationService, type ImageGenerationStore, type VideoGenerationStore } from '@cineflow/media-generation';
