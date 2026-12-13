@@ -9,11 +9,12 @@
  *
  * Run:  node apps/api/server.mjs   (or via the platform build below)
  */
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Queue, Worker } from 'bullmq';
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { dirname, join, resolve } from 'node:path';
 import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider, ProviderRegistry, type VideoGenProvider } from '@cineflow/providers';
 import { searchLocalSoundEffects, importLocalSoundEffect } from './sound-library.mjs';
 import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore, VideoGenerationService, InMemoryVideoGenerationStore } from '@cineflow/media-generation';
@@ -395,6 +396,12 @@ const creativeService = {
   },
 };
 const studioDocuments = new Map<string, { documentType: string; content: unknown; version: number; updatedAt: string }>();
+const studioDataRoot = resolve(process.env.CINEFLOW_STUDIO_DATA_DIR ?? '.cineflow/studio-data');
+function studioTimelinePath(organizationId: string, projectId: string) {
+  const organizationKey = createHash('sha256').update(organizationId).digest('hex');
+  const projectKey = createHash('sha256').update(projectId).digest('hex');
+  return join(studioDataRoot, organizationKey, projectKey, 'timeline.json');
+}
 const studioBackend = {
   handle: async ({ organizationId, userId, action, payload }: { organizationId: string; userId: string; action: string; payload: unknown }) => {
     const input = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
@@ -458,9 +465,21 @@ const studioBackend = {
         const previous = studioDocuments.get(key);
         const record = { documentType: type, content: input.content, version: (previous?.version ?? 0) + 1, updatedAt: new Date().toISOString() };
         studioDocuments.set(key, record);
+        if (type === 'timeline') {
+          const path = studioTimelinePath(organizationId, projectId);
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, JSON.stringify(record), { encoding: 'utf8', mode: 0o600 });
+        }
         return { document: record };
       }
-      return { document: studioDocuments.get(key) ?? { documentType: type, content: null, version: 0 } };
+      let saved = studioDocuments.get(key);
+      if (!saved && type === 'timeline') {
+        try {
+          saved = JSON.parse(readFileSync(studioTimelinePath(organizationId, projectId), 'utf8')) as typeof saved;
+          if (saved) studioDocuments.set(key, saved);
+        } catch { /* no saved timeline yet */ }
+      }
+      return { document: saved ?? { documentType: type, content: null, version: 0 } };
     }
     throw new Error('unknown Creative Studio action: ' + action);
   },
@@ -571,7 +590,7 @@ export function startServer(port = 8080) {
         { name: 'cineflow_get_storyboard', description: 'Read the project storyboard document.', inputSchema: objectSchema({ projectId: project }) },
         { name: 'cineflow_update_storyboard', description: 'Save the project storyboard document.', inputSchema: objectSchema({ projectId: project, content: {} }, ['content']) },
         { name: 'cineflow_get_timeline', description: 'Read the project timeline draft.', inputSchema: objectSchema({ projectId: project }) },
-        { name: 'cineflow_update_timeline', description: 'Save the project timeline draft. This does not bypass the canonical RenderPlan pipeline.', inputSchema: objectSchema({ projectId: project, content: {} }, ['content']) },
+        { name: 'cineflow_update_timeline', description: 'Save a canonical TimelinePlan draft. A valid saved plan is consumed by the authoritative EditPlan and RenderPlan render pipeline.', inputSchema: objectSchema({ projectId: project, content: {} }, ['content']) },
         { name: 'cineflow_request_revision', description: 'Mark a production as requiring revision and record the reason before an agent edits and retries it.', inputSchema: objectSchema({ productionId: stringField, reason: stringField }, ['productionId','reason']) },
         { name: 'cineflow_list_pending_approvals', description: 'List pending human approval decisions for this organization.', inputSchema: objectSchema({}) },
         { name: 'cineflow_decide_approval', description: 'Record an approval decision and update the related production state.', inputSchema: objectSchema({ approvalId: stringField, decision: { type: 'string', enum: ['APPROVED','REJECTED','REVISION_REQUESTED'] } }, ['approvalId','decision']) },
