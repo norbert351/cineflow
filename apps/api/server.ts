@@ -9,16 +9,16 @@
  *
  * Run:  node apps/api/server.mjs   (or via the platform build below)
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { Queue, Worker } from 'bullmq';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider, ProviderRegistry, type VideoGenProvider } from '@cineflow/providers';
 import { searchLocalSoundEffects, importLocalSoundEffect } from './sound-library.mjs';
 import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore, VideoGenerationService, InMemoryVideoGenerationStore } from '@cineflow/media-generation';
-import { ContinuityProfileService, InMemoryProfileStore } from '@cineflow/continuity';
+import { ContinuityProfileService, type ContinuityProfile, type ProfileKind, type ProfileStore } from '@cineflow/continuity';
 import { LocalStorageDriver } from '@cineflow/storage';
 import { PermissionModel } from '@cineflow/organizations';
 import { ControlPlane, InMemoryStatusStream, TokenBucketRateLimiter } from '@cineflow/control-plane';
@@ -239,8 +239,67 @@ const artifactStorageAdapter = {
   },
 };
 // --- Creative Studio services (local in-memory draft stores; PostgreSQL activation is deferred to VPS deployment) ---
+const studioDataRoot = resolve(process.env.CINEFLOW_STUDIO_DATA_DIR ?? '.cineflow/studio-data');
+class FileProfileStore implements ProfileStore {
+  private directory(organizationId: string, projectId: string) {
+    const organizationKey = createHash('sha256').update(organizationId).digest('hex');
+    const projectKey = createHash('sha256').update(projectId).digest('hex');
+    return join(studioDataRoot, organizationKey, projectKey, 'profiles');
+  }
+  private path(organizationId: string, id: string) {
+    const organizationKey = createHash('sha256').update(organizationId).digest('hex');
+    const profileKey = createHash('sha256').update(id).digest('hex');
+    return join(studioDataRoot, organizationKey, 'profiles-by-id', profileKey + '.json');
+  }
+  private save(profile: ContinuityProfile) {
+    const path = this.path(profile.organizationId, profile.id);
+    mkdirSync(dirname(path), { recursive: true });
+    const temporary = path + '.' + randomUUID() + '.tmp';
+    writeFileSync(temporary, JSON.stringify(profile), { encoding: 'utf8', mode: 0o600 });
+    renameSync(temporary, path);
+  }
+  async create(profile: ContinuityProfile) {
+    const path = this.path(profile.organizationId, profile.id);
+    if (existsSync(path)) throw new Error('profile already exists');
+    this.save(profile);
+    return structuredClone(profile);
+  }
+  async get(organizationId: string, id: string) {
+    const path = this.path(organizationId, id);
+    if (!existsSync(path)) return undefined;
+    return JSON.parse(readFileSync(path, 'utf8')) as ContinuityProfile;
+  }
+  async list(organizationId: string, projectId: string, kind?: ProfileKind) {
+    const directory = this.directory(organizationId, projectId);
+    if (!existsSync(directory)) return [];
+    return readdirSync(directory).filter((name) => name.endsWith('.json')).flatMap((name) => {
+      try {
+        const profile = JSON.parse(readFileSync(join(directory, name), 'utf8')) as ContinuityProfile;
+        return profile.organizationId === organizationId && profile.projectId === projectId
+          && (!kind || profile.kind === kind) && !profile.archivedAt ? [profile] : [];
+      } catch { return []; }
+    }).sort((left, right) => left.name.localeCompare(right.name)).map((profile) => structuredClone(profile));
+  }
+  async update(organizationId: string, id: string, expectedVersion: number, patch: Parameters<ProfileStore['update']>[3]) {
+    const current = await this.get(organizationId, id);
+    if (!current) throw new Error('profile not found');
+    if (current.version !== expectedVersion) throw new Error('profile version conflict');
+    if (current.archivedAt) throw new Error('archived profile cannot be changed');
+    const next: ContinuityProfile = { ...current, ...structuredClone(patch), version: current.version + 1, updatedAt: new Date().toISOString() };
+    this.save(next);
+    return structuredClone(next);
+  }
+  async archive(organizationId: string, id: string) {
+    const current = await this.get(organizationId, id);
+    if (!current) throw new Error('profile not found');
+    const now = new Date().toISOString();
+    const next = { ...current, archivedAt: now, updatedAt: now };
+    this.save(next);
+    return structuredClone(next);
+  }
+}
 const imageJobStore = new InMemoryImageGenerationStore();
-const profileService = new ContinuityProfileService(new InMemoryProfileStore());
+const profileService = new ContinuityProfileService(new FileProfileStore());
 const falVideo = (process.env.FAL_KEY ?? env.FAL_KEY)
   ? new FalProvider({
       apiKey: process.env.FAL_KEY ?? env.FAL_KEY,
