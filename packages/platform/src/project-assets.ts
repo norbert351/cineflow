@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { StorageDriver } from '@cineflow/storage';
 import type { Database } from './db.js';
 
@@ -71,7 +71,7 @@ export class ProjectAssetStore {
 
     const identity = digest([input.organizationId, input.provider, input.providerAssetId].join(':'));
     const assetId = 'ast_' + identity.slice(0, 32);
-    const storageKey = `generated/${digest(input.organizationId).slice(0, 20)}/${digest(input.projectId).slice(0, 20)}/${assetId}`;
+    const storageKey = `generated/${digest(input.organizationId).slice(0, 20)}/${digest(input.projectId).slice(0, 20)}/${assetId}-${randomUUID()}`;
     const existing = await this.db.tx({ organizationId: input.organizationId }, async (q) => {
       const rows = await q`
         SELECT organization_id, project_id, asset_id, asset_type, provider, provider_asset_id,
@@ -119,29 +119,32 @@ export class ProjectAssetStore {
 
     await this.storage.put(storageKey, bytes, { contentType: mimeType });
     try {
-      const inserted = await this.db.tx({ organizationId: input.organizationId }, async (q) => q`
-        INSERT INTO saas.project_assets
-          (organization_id, project_id, asset_id, asset_type, provider, provider_asset_id,
-           source_url, storage_key, mime_type, size_bytes, checksum, width, height, duration_ms, created_by)
-        VALUES
-          (${input.organizationId}, ${input.projectId}, ${assetId}, ${input.assetType}, ${input.provider},
-           ${input.providerAssetId}, ${source.toString()}, ${storageKey}, ${mimeType}, ${bytes.byteLength},
-           ${checksum}, ${input.width ?? null}, ${input.height ?? null}, ${input.durationMs ?? null}, ${input.createdBy})
-        ON CONFLICT (organization_id, provider, provider_asset_id) DO NOTHING
-        RETURNING organization_id, project_id, asset_id, asset_type, provider, provider_asset_id,
-                  storage_key, mime_type, size_bytes, checksum, width, height, duration_ms, created_at
-      `);
-      if (inserted[0]) return this.fromRow(inserted[0] as Record<string, unknown>);
-      const raced = await q`
-        SELECT organization_id, project_id, asset_id, asset_type, provider, provider_asset_id,
-               storage_key, mime_type, size_bytes, checksum, width, height, duration_ms, created_at
-        FROM saas.project_assets
-        WHERE organization_id = ${input.organizationId} AND provider = ${input.provider}
-          AND provider_asset_id = ${input.providerAssetId}
-      `;
-      if (!raced[0]) throw new Error('asset catalog insert conflicted but the existing asset could not be loaded');
-      return this.fromRow(raced[0] as Record<string, unknown>);
-    });
+      const result = await this.db.tx({ organizationId: input.organizationId }, async (q) => {
+        const inserted = await q`
+          INSERT INTO saas.project_assets
+            (organization_id, project_id, asset_id, asset_type, provider, provider_asset_id,
+             source_url, storage_key, mime_type, size_bytes, checksum, width, height, duration_ms, created_by)
+          VALUES
+            (${input.organizationId}, ${input.projectId}, ${assetId}, ${input.assetType}, ${input.provider},
+             ${input.providerAssetId}, ${source.origin + source.pathname}, ${storageKey}, ${mimeType}, ${bytes.byteLength},
+             ${checksum}, ${input.width ?? null}, ${input.height ?? null}, ${input.durationMs ?? null}, ${input.createdBy})
+          ON CONFLICT (organization_id, provider, provider_asset_id) DO NOTHING
+          RETURNING organization_id, project_id, asset_id, asset_type, provider, provider_asset_id,
+                    storage_key, mime_type, size_bytes, checksum, width, height, duration_ms, created_at
+        `;
+        if (inserted[0]) return { record: this.fromRow(inserted[0] as Record<string, unknown>), inserted: true };
+        const raced = await q`
+          SELECT organization_id, project_id, asset_id, asset_type, provider, provider_asset_id,
+                 storage_key, mime_type, size_bytes, checksum, width, height, duration_ms, created_at
+          FROM saas.project_assets
+          WHERE organization_id = ${input.organizationId} AND provider = ${input.provider}
+            AND provider_asset_id = ${input.providerAssetId}
+        `;
+        if (!raced[0]) throw new Error('asset catalog insert conflicted but the existing asset could not be loaded');
+        return { record: this.fromRow(raced[0] as Record<string, unknown>), inserted: false };
+      });
+      if (!result.inserted) await this.storage.delete(storageKey).catch(() => false);
+      return result.record;
     } catch (error) {
       await this.storage.delete(storageKey).catch(() => false);
       throw error;
