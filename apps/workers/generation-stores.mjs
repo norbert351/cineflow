@@ -185,6 +185,22 @@ export class PostgresImageGenerationStore {
     return current;
   }
 
+  async attachAsset(organizationId, jobId, assetId) {
+    const rows = await this.db.tx({ organizationId }, (q) => q`
+      UPDATE saas.generation_jobs
+      SET result = jsonb_set(COALESCE(result, '{}'::jsonb), '{output,assetId}', to_jsonb(${assetId}::text), true),
+          updated_at = now()
+      WHERE organization_id = ${organizationId} AND job_id = ${jobId}
+        AND mode = 'image' AND status = 'succeeded' AND result ? 'output'
+      RETURNING *
+    `);
+    if (rows[0]) return imageFromRow(rows[0]);
+    const current = await this.get(organizationId, jobId);
+    if (!current) throw new Error('image generation job not found');
+    if (current.status !== 'succeeded') throw new Error('asset can only be attached to a succeeded image job');
+    return current;
+  }
+
   async cancel(organizationId, jobId) {
     const rows = await this.db.tx({ organizationId }, async (q) => {
       const updated = await q`
