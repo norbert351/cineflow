@@ -347,7 +347,7 @@ const agentApi = new AgentApi({
   artifacts: artifactStorageAdapter as never,
 });
 
-export { db, repo, agentKeys, artifacts, controlPlane, productionService, agentApi, imageGeneration, studioBackend, falVideo, videoJobs };
+export { db, repo, agentKeys, artifacts, controlPlane, productionService, agentApi, imageGeneration, studioBackend, falVideo };
 
 // --- HTTP server ---
 export function startServer(port = 8080) {
