@@ -142,7 +142,7 @@ export class ProjectAssetStore {
                  storage_key, mime_type, size_bytes, checksum, width, height, duration_ms, created_at
           FROM saas.project_assets
           WHERE organization_id = ${input.organizationId} AND provider = ${input.provider}
-            AND provider_asset_id = ${input.providerAssetId}
+            AND provider_asset_id = ${safeProviderAssetId}
         `;
         if (!raced[0]) throw new Error('asset catalog insert conflicted but the existing asset could not be loaded');
         return { record: this.fromRow(raced[0] as Record<string, unknown>), inserted: false };
