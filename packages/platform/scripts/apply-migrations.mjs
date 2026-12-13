@@ -7,7 +7,7 @@ import { resolve, relative, sep, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
-const connectionString = process.env.DATABASE_URL ?? process.env.NEON_CINEFLOW_URL;
+const connectionString = process.env.MIGRATIONS_DATABASE_URL ?? process.env.DATABASE_URL ?? process.env.NEON_CINEFLOW_URL;
 if (!connectionString) throw new Error('DATABASE_URL or NEON_CINEFLOW_URL must be configured');
 
 const migrationDirs = process.argv[2]
@@ -17,12 +17,14 @@ const migrationDirs = process.argv[2]
       join(root, 'packages/control-plane/migrations'),
     ];
 
+const connectionUrl = new URL(connectionString);
+const sslMode = process.env.CINEFLOW_PG_SSL ?? connectionUrl.searchParams.get('sslmode');
 const sql = postgres(connectionString, {
   max: 1,
   idle_timeout: 20,
   connect_timeout: 10,
   application_name: 'cineflow-migrations',
-  ...(process.env.CINEFLOW_PG_SSL === 'true' ? { ssl: 'require' } : {}),
+  ...(sslMode === 'true' || ['require', 'verify-ca', 'verify-full'].includes(sslMode ?? '') ? { ssl: 'require' } : {}),
 });
 
 try {
