@@ -117,7 +117,7 @@ export class PostgresImageGenerationStore {
   async claim(organizationId, jobId) {
     const rows = await this.db.tx({ organizationId }, (q) => q`
       UPDATE saas.generation_jobs
-      SET status = 'running', attempt_count = attempt_count + 1, started_at = COALESCE(started_at, now()),
+      SET status = 'running', error = NULL, attempt_count = attempt_count + 1, started_at = COALESCE(started_at, now()),
           lease_owner = 'image-worker', lease_expires_at = now() + interval '10 minutes',
           last_heartbeat_at = now(), updated_at = now()
       WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND mode = 'image' AND status = 'queued'
