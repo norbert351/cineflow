@@ -11,6 +11,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { Queue, Worker } from 'bullmq';
+import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider, ProviderRegistry, type VideoGenProvider } from '@cineflow/providers';
@@ -350,6 +351,25 @@ const creativeService = {
     const storedResearch = studioDocuments.get(String(input.organizationId ?? '') + ':' + String(input.projectId ?? 'default') + ':research');
     const savedSources = (storedResearch?.content as { sources?: unknown[] } | undefined)?.sources ?? [];
     const sources = Array.isArray(input.sources) ? input.sources : savedSources;
+    const organizationId = String(input.organizationId ?? '');
+    const projectId = String(input.projectId ?? 'default');
+    const [allCharacters, allEnvironments] = await Promise.all([
+      profileService.listCharacters(organizationId, projectId),
+      profileService.listEnvironments(organizationId, projectId),
+    ]);
+    const characterIds = Array.isArray(input.characterIds) ? input.characterIds.map(String) : [];
+    const environmentIds = Array.isArray(input.environmentIds) ? input.environmentIds.map(String) : [];
+    const continuity = {
+      characters: allCharacters.filter((profile) => characterIds.length === 0 || characterIds.includes(profile.id)).map((profile) => ({
+        id: profile.id, name: profile.name, description: profile.description,
+        canonicalTraits: profile.canonicalTraits, referenceAssetIds: profile.referenceAssetIds,
+      })),
+      environments: allEnvironments.filter((profile) => environmentIds.length === 0 || environmentIds.includes(profile.id)).map((profile) => ({
+        id: profile.id, name: profile.name, description: profile.description,
+        canonicalTraits: profile.canonicalTraits, referenceAssetIds: profile.referenceAssetIds,
+      })),
+    };
+    const continuityContext = JSON.stringify(continuity);
     const sourceContext = sources.map((source, index) => {
       const item = source as { title?: string; url?: string; markdown?: string };
       return `SOURCE ${index + 1}: ${item.title ?? 'Untitled'}\nURL: ${item.url ?? ''}\n${(item.markdown ?? '').slice(0, 10000)}`;
@@ -365,7 +385,7 @@ const creativeService = {
       model: process.env.DEEPSEEK_MODEL ?? env.DEEPSEEK_MODEL ?? 'deepseek-chat',
       messages: [
         { role: 'system', content: 'You are the CINEFLOW creative production engine. Follow the requested output format, avoid invented facts, preserve source URLs and distinguish verified information from assumptions.' },
-        { role: 'user', content: `TASK: ${instructions[kind] ?? 'Create the requested production document.'}\n\nINPUT:\n${JSON.stringify(input)}\n\nRESEARCH SOURCES:\n${sourceContext}\n\nReturn the requested document only. Include source URLs where factual claims rely on research.` },
+        { role: 'user', content: `TASK: ${instructions[kind] ?? 'Create the requested production document.'}\n\nINPUT:\n${JSON.stringify(input)}\n\nRESEARCH SOURCES:\n${sourceContext}\n\nCONTINUITY BIBLE:\n${continuityContext}\nTreat supplied canonical character and environment traits as locked continuity requirements. Keep names, appearance, wardrobe, proportions, locations and defining details consistent across scenes. Preserve reference asset IDs in the output where relevant.\n\nReturn the requested document only. Include source URLs where factual claims rely on research.` },
       ],
       temperature: 0.4,
       maxTokens: 8000,
@@ -484,7 +504,7 @@ export function startServer(port = 8080) {
       const expected = process.env.CINEFLOW_MCP_TOKEN ?? env.CINEFLOW_MCP_TOKEN;
       const authorization = req.headers.authorization ?? '';
       const supplied = authorization.match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
-      const masterTokenAuthorized = Boolean(expected && supplied === expected);
+      const masterTokenAuthorized = Boolean(expected && supplied.length === expected.length && timingSafeEqual(Buffer.from(supplied, 'utf8'), Buffer.from(expected, 'utf8')));
       let scopedAgentContext: Awaited<ReturnType<AgentApi['authenticate']>> | undefined;
       if (!masterTokenAuthorized) {
         try { scopedAgentContext = await agentApi.authenticate(supplied); }
