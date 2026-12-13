@@ -102,11 +102,6 @@ export class PostgresChannelIntelligenceRepository {
     });
   }
 
-  async getActiveStrategy(organizationId: string, userId: string, channelId: string): Promise<ChannelStrategy | undefined> {
-    const strategies = await this.listStrategies(organizationId, userId, channelId);
-    return strategies.find(strategy => strategy.status === 'active');
-  }
-
   async listStrategies(organizationId: string, userId: string, channelId: string): Promise<ChannelStrategy[]> {
     return this.db.tx({ organizationId, userId }, async q => {
       const rows = await q<Array<{ organization_id: string; channel_id: string; version: number; niche: string; sub_niche: string; audience: string; source_research_run_id: string; status: 'active' | 'superseded'; approved_at: Date }>>`
