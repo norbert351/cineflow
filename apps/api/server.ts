@@ -38,20 +38,29 @@ try {
   }
 } catch { /* optional */ }
 
+const productionMode = process.env.NODE_ENV === 'production';
+function requiredProductionEnv(name: string): string {
+  const value = process.env[name];
+  if (productionMode && !value) throw new Error(`${name} must be configured in production`);
+  return value ?? '';
+}
+
 const db = new Database({
-  host: process.env.CINEFLOW_PG_HOST ?? '127.0.0.1',
+  host: productionMode ? requiredProductionEnv('CINEFLOW_PG_HOST') : process.env.CINEFLOW_PG_HOST ?? '127.0.0.1',
   port: Number(process.env.CINEFLOW_PG_PORT ?? 5434),
-  database: process.env.CINEFLOW_PG_DATABASE ?? 'cineflow',
-  user: process.env.CINEFLOW_PG_USER ?? 'cineflow_app',
-  password: process.env.CINEFLOW_PG_PASSWORD ?? 'cineflow_app_2026',
+  database: productionMode ? requiredProductionEnv('CINEFLOW_PG_DATABASE') : process.env.CINEFLOW_PG_DATABASE ?? 'cineflow',
+  user: productionMode ? requiredProductionEnv('CINEFLOW_PG_USER') : process.env.CINEFLOW_PG_USER ?? 'cineflow_app',
+  password: productionMode ? requiredProductionEnv('CINEFLOW_PG_PASSWORD') : process.env.CINEFLOW_PG_PASSWORD ?? 'cineflow_app_2026',
+  max: Math.max(1, Math.min(4, Number(process.env.CINEFLOW_PG_POOL_MAX ?? 2))),
+  ssl: process.env.CINEFLOW_PG_SSL === 'true' ? 'require' : undefined,
 });
 
 const repo = new PostgresRepositories(db);
 const agentKeys = new PostgresAgentKeyStore(db);
-const storage = new LocalStorageDriver(process.env.CINEFLOW_STORAGE_DIR ?? '/tmp/cineflow-artifacts');
+const storage = new LocalStorageDriver(process.env.CINEFLOW_STORAGE_DIR ?? './var/artifacts');
 const artifacts = new ArtifactStore(db, storage, {
   bucket: 'private',
-  signingSecret: process.env.CINEFLOW_SIGNING_SECRET ?? generateSigningSecret(),
+  signingSecret: productionMode ? requiredProductionEnv('CINEFLOW_SIGNING_SECRET') : process.env.CINEFLOW_SIGNING_SECRET ?? generateSigningSecret(),
   baseUrl: process.env.CINEFLOW_PUBLIC_URL ?? 'http://127.0.0.1:8080',
 });
 const redisUrl = process.env.REDIS_URL ?? env.REDIS_URL;
