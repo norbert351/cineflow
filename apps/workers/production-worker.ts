@@ -121,7 +121,7 @@ const imageProvider = imageApiKey && imageModel
       baseUrl: process.env.BYTEPLUS_BASE_URL,
     })
   : undefined;
-const imageStore = new PostgresImageGenerationStore(db) as ImageGenerationStore;
+const imageStore = new PostgresImageGenerationStore(db) as ImageGenerationStore & { attachAsset(organizationId: string, jobId: string, assetId: string): Promise<unknown> };
 const imageGenerationWorker = new ImageGenerationWorker(imageStore, {
   get: (providerId: string) => {
     if (providerId !== 'byteplus' || !imageProvider) {
