@@ -170,6 +170,12 @@ async function requireApprovedChannelStrategy(organizationId: string, userId: st
   return active;
 }
 
+async function requireApprovedProjectStrategy(organizationId: string, userId: string, projectId: string) {
+  const projectRecord = await repo.projects.get(organizationId, projectId);
+  if (!projectRecord) throw new Error('Project not found in this organization.');
+  return requireApprovedChannelStrategy(organizationId, userId, projectRecord.channelId);
+}
+
 const agentBackend = {
   createProduction: async (input: { organizationId: string; channelId: string; projectId: string; topic: string; workflow: string }) => {
     await requireApprovedChannelStrategy(input.organizationId, 'production-api', input.channelId);
@@ -857,14 +863,14 @@ export function startServer(port = 8080) {
         { name: 'cineflow_approve_niche_selection', description: 'Explicitly approve one candidate and create a new versioned active channel strategy. Master token only.', inputSchema: objectSchema({ researchRunId: stringField, candidateId: stringField }, ['researchRunId','candidateId']) },
         { name: 'cineflow_get_channel_strategies', description: 'Read the current active channel strategy and its version history.', inputSchema: objectSchema({ channelId: stringField }, ['channelId']) },
         { name: 'cineflow_get_youtube_quota', description: 'Read the YouTube Data API quota budget and remaining units for this server process.', inputSchema: objectSchema({}) },
-        { name: 'cineflow_research_topic', description: 'Research a topic inside the channel’s approved niche. Requires channelId and an active approved channel strategy.', inputSchema: objectSchema({ projectId: project, channelId: stringField, query: stringField }, ['channelId','query']) },
+        { name: 'cineflow_research_topic', description: 'Research a topic inside the channel’s approved niche. Requires channelId and an active approved channel strategy.', inputSchema: objectSchema({ projectId: project, channelId: stringField, query: stringField }, ['projectId','channelId','query']) },
         { name: 'cineflow_search_sound_effects', description: 'Search the locally installed, license-accepted sound-effects library by filename, folder and metadata. No external API key or recurring provider fee is required.', inputSchema: objectSchema({ projectId: project, query: stringField, limit: { type: 'integer', minimum: 1, maximum: 50 } }, ['query']) },
         { name: 'cineflow_import_sound_effect', description: 'Select a sound from the local licensed library, copy it into the renderer working audio directory and return a timeline synchronization cue. Sound files remain local and are only used synchronized in the user’s video projects.', inputSchema: objectSchema({ projectId: project, soundId: stringField, startMs: { type: 'integer', minimum: 0 }, sceneId: stringField }, ['soundId','startMs']) },
-        { name: 'cineflow_create_story_brief', description: 'Create a sourced story brief with DeepSeek from a topic and optional research.', inputSchema: objectSchema({ projectId: project, topic: stringField, audience: stringField, duration: stringField, sources: { type: 'array', items: { type: 'object' } } }, ['topic']) },
-        { name: 'cineflow_generate_script', description: 'Generate a video or documentary script with DeepSeek and save it to the project.', inputSchema: objectSchema({ projectId: project, topic: stringField, brief: {}, audience: stringField, duration: stringField, tone: stringField, sources: { type: 'array', items: { type: 'object' } } }, ['topic']) },
-        { name: 'cineflow_create_creative_blueprint', description: 'Create the creative direction and visual language for a production.', inputSchema: objectSchema({ projectId: project, script: {}, channel: stringField, visualStyle: stringField, tone: stringField }, ['script']) },
-        { name: 'cineflow_create_scene_plan', description: 'Create a structured scene plan from a script and creative brief.', inputSchema: objectSchema({ projectId: project, script: {}, brief: {}, targetDuration: stringField, channel: stringField }, ['script']) },
-        { name: 'cineflow_generate_storyboard', description: 'Turn a scene plan into a structured storyboard for the Studio.', inputSchema: objectSchema({ projectId: project, scenePlan: {}, characterIds: { type: 'array', items: stringField }, environmentIds: { type: 'array', items: stringField } }, ['scenePlan']) },
+        { name: 'cineflow_create_story_brief', description: 'Create a sourced story brief with DeepSeek from a topic and optional research.', inputSchema: objectSchema({ projectId: project, topic: stringField, audience: stringField, duration: stringField, sources: { type: 'array', items: { type: 'object' } } }, ['projectId','topic']) },
+        { name: 'cineflow_generate_script', description: 'Generate a video or documentary script with DeepSeek and save it to the project.', inputSchema: objectSchema({ projectId: project, topic: stringField, brief: {}, audience: stringField, duration: stringField, tone: stringField, sources: { type: 'array', items: { type: 'object' } } }, ['projectId','topic']) },
+        { name: 'cineflow_create_creative_blueprint', description: 'Create the creative direction and visual language for a production.', inputSchema: objectSchema({ projectId: project, script: {}, channel: stringField, visualStyle: stringField, tone: stringField }, ['projectId','script']) },
+        { name: 'cineflow_create_scene_plan', description: 'Create a structured scene plan from a script and creative brief.', inputSchema: objectSchema({ projectId: project, script: {}, brief: {}, targetDuration: stringField, channel: stringField }, ['projectId','script']) },
+        { name: 'cineflow_generate_storyboard', description: 'Turn a scene plan into a structured storyboard for the Studio.', inputSchema: objectSchema({ projectId: project, scenePlan: {}, characterIds: { type: 'array', items: stringField }, environmentIds: { type: 'array', items: stringField } }, ['projectId','scenePlan']) },
         { name: 'cineflow_get_document', description: 'Read a saved research, brief, script, creative blueprint, scene plan, storyboard or timeline document.', inputSchema: objectSchema({ projectId: project, documentType: { type: 'string', enum: ['research','creative_brief','script','creative_blueprint','scene_plan','storyboard','timeline'] } }, ['documentType']) },
         { name: 'cineflow_update_document', description: 'Save or revise a project production document.', inputSchema: objectSchema({ projectId: project, documentType: { type: 'string', enum: ['research','creative_brief','script','creative_blueprint','scene_plan','storyboard','timeline'] }, content: {} }, ['documentType','content']) },
         { name: 'cineflow_estimate_generation_cost', description: 'Estimate image or video generation cost before submitting a paid job.', inputSchema: objectSchema({ kind: { type: 'string', enum: ['image','video'] }, model: stringField, durationSeconds: { type: 'number', minimum: 1 }, resolution: stringField }, ['kind','model']) },
@@ -1108,6 +1114,8 @@ export function startServer(port = 8080) {
           value = youtubeData.quota();
         } else if (name === 'cineflow_research_topic') {
           const strategy = await requireApprovedChannelStrategy(organizationId, userId, String(args.channelId));
+          const projectRecord = await repo.projects.get(organizationId, pid);
+          if (!projectRecord || projectRecord.channelId !== String(args.channelId)) throw new Error('The selected project does not belong to the requested channel.');
           const requestedTopic = String(args.query ?? '').trim();
           if (!requestedTopic) throw new Error('A topic query is required.');
           const constrainedQuery = [requestedTopic, `Approved channel niche: ${strategy.niche}.`, `Approved sub-niche: ${strategy.subNiche}.`, `Target audience: ${strategy.audience}.`, 'Keep research within this approved niche. Do not propose a different niche or broaden the channel strategy.'].join(' ');
@@ -1115,6 +1123,7 @@ export function startServer(port = 8080) {
           value = { sources };
           await studioBackend.handle({ organizationId, userId, action: 'documents/research', payload: { projectId: pid, content: value } });
         } else if (name === 'cineflow_create_story_brief' || name === 'cineflow_generate_script' || name === 'cineflow_create_creative_blueprint' || name === 'cineflow_create_scene_plan' || name === 'cineflow_generate_storyboard') {
+          await requireApprovedProjectStrategy(organizationId, userId, pid);
           const kind = name === 'cineflow_create_story_brief' ? 'story_brief'
             : name === 'cineflow_generate_script' ? 'script'
             : name === 'cineflow_create_creative_blueprint' ? 'creative_blueprint'
