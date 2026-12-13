@@ -141,7 +141,12 @@ export class ImageGenerationService {
       if (url.protocol !== 'https:') throw new Error('reference images must use HTTPS');
     }
     const existing = await this.store.findByIdempotency(input.organizationId, input.idempotencyKey);
-    if (existing) return { job: existing, replayed: true };
+    if (existing) {
+      // Repair the database-to-Redis enqueue gap on an idempotent retry.
+      // Queue IDs are deterministic, so a duplicate enqueue is safe.
+      if (existing.status === 'queued') await this.queue.enqueue(existing.jobId, input.organizationId);
+      return { job: existing, replayed: true };
+    }
     const estimate = this.policy.estimate(input.provider, input.model, input.request);
     if (!Number.isFinite(estimate) || estimate < 0) throw new Error('invalid image cost estimate');
     if (estimate > input.maxCostUsd) throw new Error('estimated image cost exceeds the request limit');
