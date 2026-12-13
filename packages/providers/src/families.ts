@@ -116,6 +116,8 @@ export interface VideoGenerationJob {
   mimeType?: string;
   error?: { code: string; message: string; retryable: boolean };
   estimatedCostUsd?: number;
+  /** CINEFLOW-owned project asset catalog ID after durable ingestion. */
+  assetId?: string;
 }
 
 export interface VideoGenProvider {
