@@ -1028,9 +1028,29 @@ export function startServer(port = 8080) {
           value = await videoGeneration.list(organizationId, pid);
         } else if (name === 'cineflow_get_video_job' || name === 'cineflow_cancel_video_job') {
           const jobId = String(args.jobId);
-          value = name === 'cineflow_cancel_video_job'
-            ? await videoGeneration.cancel(organizationId, jobId)
-            : await videoGeneration.get(organizationId, jobId);
+          if (name === 'cineflow_cancel_video_job') {
+            value = await videoGeneration.cancel(organizationId, jobId);
+          } else {
+            const job = await videoGeneration.get(organizationId, jobId);
+            if (job.status === 'succeeded' && job.providerJob?.outputUrl && !job.providerJob.assetId) {
+              const asset = await projectAssets.ingestRemote({
+                organizationId,
+                projectId: job.projectId,
+                createdBy: job.createdBy,
+                provider: job.provider,
+                providerAssetId: job.providerJob.providerJobId,
+                sourceUrl: job.providerJob.outputUrl,
+                assetType: 'video',
+                mimeType: job.providerJob.mimeType ?? 'video/mp4',
+                durationMs: job.providerJob.durationMs,
+                width: job.providerJob.width,
+                height: job.providerJob.height,
+              });
+              value = await videoGeneration.attachAsset(organizationId, jobId, asset.assetId);
+            } else {
+              value = job;
+            }
+          }
         } else if (name.startsWith('cineflow_create_character') || name.startsWith('cineflow_list_characters') || name.startsWith('cineflow_update_character') || name.startsWith('cineflow_archive_character')) {
           const action = name === 'cineflow_create_character' ? 'characters'
             : name === 'cineflow_list_characters' ? 'characters'
