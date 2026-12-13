@@ -254,7 +254,7 @@ const creativeService = {
       script: 'Write a complete documentary/video script with narration, scene headings, on-screen text and visual direction. Keep factual claims tied to the supplied source material and mark claims needing verification.',
       creative_blueprint: 'Create a creative blueprint with visual language, tone, pacing, shot grammar, sound direction, a restrained sound-effects palette, music direction, intentional silence rules, continuity rules and channel adaptation.',
       scene_plan: 'Create a scene-by-scene plan with scene ID, purpose, narration, visual description, shot size, camera movement, location, duration, continuity references and specific sound design cues. For each useful effect, provide a concise searchable sound description, scene-local timing, duration and whether it is ambience, impact, movement or transition. Do not force effects into every scene. Return valid JSON.',
-      storyboard: 'Turn the supplied scene plan into a storyboard of ordered shots. Include sound cues only where they improve the scene, with a searchable description and intended timing. Return valid JSON with sceneId, title, shot, durationSeconds, narration, visualDescription, cameraMovement, referenceNeeds and soundCues.';
+      storyboard: 'Turn the supplied scene plan into a storyboard of ordered shots. Include sound cues only where they improve the scene, with a searchable description and intended timing. Return valid JSON with sceneId, title, shot, durationSeconds, narration, visualDescription, cameraMovement, referenceNeeds and soundCues.',
     };
     const completion = await deepseek.complete({
       model: process.env.DEEPSEEK_MODEL ?? env.DEEPSEEK_MODEL ?? 'deepseek-chat',
