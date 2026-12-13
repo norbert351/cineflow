@@ -39,18 +39,22 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
   // The topic and channel come from the persisted production, NEVER hardcoded.
   let prodTopic = 'a topic';
   let prodChannelId = '';
+  let prodProjectId = '';
+  let prodWorkflow = 'standard';
   try {
     const run = await repositories.runs.get(organizationId, productionId);
     if (run) {
       prodTopic = run.topic || prodTopic;
       prodChannelId = run.channelId || '';
+      prodProjectId = run.projectId || '';
+      prodWorkflow = run.workflow || 'standard';
     }
   } catch (e) {
     report.warn = `could not read production record; using defaults (${e instanceof Error ? e.message : 'error'})`;
   }
 
   // Build the production context consumed by every stage script.
-  const context = { productionId, topic: prodTopic, channelId: prodChannelId };
+  const context = { productionId, topic: prodTopic, channelId: prodChannelId, workflow: prodWorkflow };
   // Resolve the ChannelConfig file (niche -> configs/channels/<niche>-*.json)
   // so channel-specific behavior lives ONLY in configuration (Part 4).
   let channelConfig = {};
@@ -78,6 +82,17 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
   const finalMp4 = join(workRoot, 'final.mp4'); // the ONLY final artifact path
   const contextFile = join(workRoot, 'context.json');
   writeFileSync(contextFile, JSON.stringify(context, null, 2));
+  if (prodProjectId) {
+    const studioRoot = resolve(process.env.CINEFLOW_STUDIO_DATA_DIR || join(CINEFLOW_ROOT, '.cineflow', 'studio-data'));
+    const organizationKey = createHash('sha256').update(organizationId).digest('hex');
+    const projectKey = createHash('sha256').update(prodProjectId).digest('hex');
+    const timelinePath = join(studioRoot, organizationKey, projectKey, 'timeline.json');
+    if (existsSync(timelinePath)) {
+      const timelineDocument = JSON.parse(readFileSync(timelinePath, 'utf8'));
+      const timelineDraft = timelineDocument?.content ?? timelineDocument;
+      writeFileSync(join(workRoot, 'timeline-draft.json'), JSON.stringify(timelineDraft, null, 2));
+    }
+  }
 
   try {
     await stage('researching', async () => { await execScript('scripts/prod-stage1-research-script.mjs', [], workRoot); });

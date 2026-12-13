@@ -21,8 +21,19 @@ const transport = {
   },
 };
 
+const productionWorkflow = (() => {
+  try { return JSON.parse(readFileSync(ctx('context.json'), 'utf8')).workflow || 'standard'; }
+  catch { return 'standard'; }
+})();
+const llmProviderId = productionWorkflow === 'deepseek' ? 'DEEPSEEK'
+  : productionWorkflow === 'claude' ? 'ANTHROPIC'
+  : productionWorkflow === 'openai' ? 'OPENAI'
+  : env.DEEPSEEK_API_KEY ? 'DEEPSEEK' : 'OPENAI';
+const llmModel = llmProviderId === 'DEEPSEEK' ? (env.DEEPSEEK_MODEL || 'deepseek-chat')
+  : llmProviderId === 'ANTHROPIC' ? (env.ANTHROPIC_MODEL || 'claude-sonnet-4')
+  : (env.OPENAI_MODEL || 'gpt-4o-mini');
 const provider = createLlmProvider(
-  { schemaVersion: '1.0.0', provider: 'OPENAI', model: env.OPENAI_MODEL },
+  { schemaVersion: '1.0.0', provider: llmProviderId, model: llmModel },
   transport,
   env
 );

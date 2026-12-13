@@ -1,150 +1,183 @@
 # CINEFLOW MCP and Agent Platform
 
-Status: Architecture plan  
-Related: docs/product/CINEFLOW-PLATFORM-VISION.md and docs/roadmap/00-CINEFLOW-MASTER-ROADMAP.md
+Status: Streamable HTTP MCP endpoint and provider-neutral Studio/production tools implemented on `feat/provider-agnostic-agent-complete`. Runtime client interoperability and end-to-end smoke tests remain pending.
 
-## 1. Purpose
+## 1. Architecture
 
-Expose CINEFLOW capabilities to external agents and applications through versioned REST APIs and MCP. The web application, built-in assistant and external agents must use the same application services.
+External agents and the Creative Studio use one application layer:
 
-MCP is a transport and tool-discovery adapter. It is not the business-logic layer, provider layer, job queue or renderer.
+External agent / Studio
+-> REST API or MCP transport
+-> authenticated CINEFLOW application services
+-> research, creative, continuity, generation and production services
+-> provider adapters and the canonical renderer
+-> asset storage and production artifacts
 
-## 2. Architecture
+MCP is a transport adapter. It must not implement provider logic, access database tables, shell out to FFmpeg or bypass the canonical render pipeline. Video jobs resolve providers through the shared `ProviderRegistry` `video-generation` capability and the `VideoGenProvider` contract, then call the provider-neutral `VideoGenerationService`.
 
-External agents / web application / SDK
--> REST API or MCP adapter
--> authenticated application use cases
--> project, asset, generation, workflow and rendering services
--> durable jobs and workers
--> provider adapters and authoritative renderer
--> artifact storage and event system
+## 2. Connection
 
-MCP and REST must not call external model providers directly. They must not shell out to FFmpeg or access database tables directly.
+- Endpoint: `POST https://<cineflow-host>/mcp`
+- Transport: stateless Streamable HTTP JSON-RPC.
+- Authentication: `Authorization: Bearer <token>`.
+- A deployment master token may be configured with `CINEFLOW_MCP_TOKEN`.
+- Master-token-only tools create, list and revoke scoped agent keys. The raw key is returned once at creation. Key hashes are never returned.
+- Scoped agent API keys are also accepted. They are hashed and authenticated by the existing AgentApi key store.
+- Static master-token deployments are bound to `CINEFLOW_MCP_ORGANIZATION_ID` and `CINEFLOW_MCP_USER_ID`.
+- Scoped agent keys use the organization and key identity stored with the key.
 
-## 3. MCP tool groups
+The master token is a privileged integration credential. For multiple agents, issue separate scoped keys and give each agent only the permissions it needs.
 
-### Projects and workflow
-- create_project
-- list_projects
-- get_project
-- create_production
-- get_production
-- pause_production
-- resume_production
-- cancel_production
-- retry_stage
+## 3. Exposed tool groups
 
-### Creative planning
-- create_story_brief
-- research_topic
-- generate_script
-- create_creative_blueprint
-- create_scene_plan
-- generate_storyboard
+### Agent key administration
+- `cineflow_create_agent_key` (master token only)
+- `cineflow_list_agent_keys` (master token only, hashes omitted)
+- `cineflow_revoke_agent_key` (master token only)
 
-### Characters and assets
-- create_character
-- update_character_version
-- add_character_reference
-- list_characters
-- create_environment
-- add_environment_reference
-- search_assets
-- get_asset
-- approve_asset
+Use these tools to issue a separate least-privilege key for each connected agent. Store the returned raw key securely because it cannot be retrieved again.
 
-### Image and video generation
-- estimate_generation_cost
-- list_available_models
-- generate_image
-- edit_image
-- submit_video_generation
-- get_generation_job
-- cancel_generation_job
-- retrieve_generation_output
+### Research and creative planning
+- `cineflow_research_topic`
+- `cineflow_create_story_brief`
+- `cineflow_generate_script`
+- `cineflow_create_creative_blueprint`
+- `cineflow_create_scene_plan`
+- `cineflow_generate_storyboard`
+- `cineflow_get_document`
+- `cineflow_update_document`
 
-### Editing and rendering
-- create_timeline
-- update_timeline
-- validate_timeline
-- create_render
-- get_render_status
-- retrieve_render_artifact
-- run_video_qa
-- request_scene_revision
+Research uses the configured Firecrawl or SearXNG service. Creative documents use the configured DeepSeek service. Research source URLs are retained in the returned source records and passed into creative generation when supplied.
 
-### Approval and publishing
-- list_pending_approvals
-- decide_approval
-- prepare_youtube_publication
-- publish_approved_video
+### Audio and sound design
+- `cineflow_search_sound_effects`
+- `cineflow_import_sound_effect`
 
-Publishing tools must be separately scoped and disabled by default. An agent must not publish merely because it can create a production.
+The sound-effects search returns Freesound CC0-only results with preview URLs, creator and licence metadata. `cineflow_import_sound_effect` rechecks the sound's licence, downloads its MP3 preview, and stores it under the configured `CINEFLOW_SFX_DIR`. The `audio:search` and `audio:import` scopes are separate from production and generation permissions. Imported sound IDs become timeline SFX references. The canonical renderer resolves those references to real audio files and fails clearly when an imported SFX is missing, rather than substituting generated noise. Freesound's free API terms are non-commercial. Production deployments must have a separate commercial API agreement confirmed before the adapter is enabled.
 
-## 4. Long-running jobs
+### Models and generation
+- `cineflow_list_available_models`
+- `cineflow_estimate_generation_cost`
+- `cineflow_generate_image`
+- `cineflow_list_image_jobs`
+- `cineflow_get_image_job`
+- `cineflow_cancel_image_job`
+- `cineflow_submit_video_generation`
+- `cineflow_list_video_jobs`
+- `cineflow_get_video_job`
+- `cineflow_cancel_video_job`
 
-Video/image generation and rendering are asynchronous:
-1. Validate and authorize request.
-2. Enforce project budget and idempotency key.
-3. Create durable job and return jobId, status and polling resource.
-4. Worker submits provider request and persists provider job ID.
-5. Poll or receive provider webhook, persist every state transition.
-6. Download and validate output.
-7. Store artifact and usage event.
-8. Notify subscribers and expose result retrieval.
+Image generation uses BytePlus Seedream 5.0 Pro. Video generation uses MiniMax H3 Max Turbo through fal.ai. Video jobs use the shared provider-neutral VideoGenerationService with in-memory storage until the PostgreSQL/VPS adapter is implemented. The provider keys never leave the server.
 
-Never hold an MCP request open for the full generation/render duration.
+### Continuity and Studio
+- `cineflow_create_character`
+- `cineflow_list_characters`
+- `cineflow_update_character`
+- `cineflow_archive_character`
+- `cineflow_create_environment`
+- `cineflow_list_environments`
+- `cineflow_update_environment`
+- `cineflow_archive_environment`
+- `cineflow_get_storyboard`
+- `cineflow_update_storyboard`
+- `cineflow_get_timeline`
+- `cineflow_update_timeline`
 
-## 5. Authentication and security
+### Production lifecycle
+- `cineflow_create_production`
+- `cineflow_list_productions`
+- `cineflow_get_production`
+- `cineflow_get_quality_status`
+- `cineflow_list_production_artifacts`
+- `cineflow_get_artifact_download`
+- `cineflow_start_production`
+- `cineflow_pause_production`
+- `cineflow_resume_production`
+- `cineflow_cancel_production`
+- `cineflow_retry_production`
 
-- Scoped agent keys or OAuth client credentials.
-- Hash keys at rest; return raw key only once.
-- Organization/project/asset ownership checks on every call.
-- Scopes for project read/write, image generation, video generation, render, approval and publish.
-- Per-key and per-tenant rate limits.
-- Per-project and per-agent spend caps.
-- Audit actor identity, requested operation, model, cost and outcome.
-- Signed artifact URLs with short expiry.
-- No direct database, shell, raw provider credential or arbitrary filesystem tools.
-- Approval and publishing scopes require explicit owner enablement.
+The production tools call the same ProductionService used by REST and the Agent API.
 
-## 6. MCP resources and prompts
+## 4. Permission scopes
 
-Resources may expose read-only project summaries, character sheets, asset metadata, production status, approved plans and QA reports. Prompts may provide guided workflows such as create a character, build a storyboard or produce a YouTube documentary.
+Scoped MCP keys support:
+- `research:read`
+- `studio:read`
+- `studio:write`
+- `generation:image`
+- `generation:video`
+- `generation:read`
+- `generation:cancel`
+- `audio:search`
+- `audio:import`
+- `production:create`
+- `production:read`
+- `production:control`
+- `artifact:read`
+- `quality:read`
+- `channel:read`
 
-Do not expose secrets or unrestricted file-system paths as resources.
+Publishing remains unavailable through this MCP surface. No agent may publish merely because it can create or render a production.
 
-## 7. Compatibility and versioning
+## 5. Operational limits and VPS handoff
 
-- Version tool names/contracts or namespace them by major version.
-- Keep schemas strict and validate all input.
-- Return stable error codes and retryability.
-- Preserve REST as the canonical application API.
-- Test MCP and REST adapters against the same application-service contract suite.
+PostgreSQL implementation is intentionally deferred to VPS deployment, as requested. Until that work is completed:
+- Studio documents, continuity profiles, image jobs and video job references use in-memory development stores and reset on API restart.
+- Video jobs are currently polled through the MCP job tools. A separate durable worker/recovery service remains a VPS-stage item.
+- The canonical timeline-to-RenderPlan adapter still needs end-to-end verification.
+- Generated provider URLs must be ingested into CINEFLOW asset storage before they are treated as durable assets. Provider URLs can expire.
+- Runtime MCP compatibility must be tested with the actual Hermes client and at least one independent MCP client.
 
-## 8. Initial acceptance criteria
+These are explicit deployment gates, not features that should be described as durable today.
 
-An external MCP client can:
-1. Authenticate with a scoped key.
-2. Create or select a project.
-3. Request an image generation and receive a job ID.
-4. Poll and retrieve the generated asset.
-5. Create a storyboard using stored character references.
-6. Submit an image-to-video job and retrieve its output.
-7. Request a render using the canonical RenderPlan path.
-8. Read QA status and artifact metadata.
-9. Be denied access to another tenant's project and to publishing when the required scope is absent.
+## 6. Security and protocol requirements
 
+- Validate JSON-RPC method and tool arguments.
+- Reject oversized request bodies.
+- Authenticate before executing tools.
+- Enforce tenant ownership and an explicit least-privilege scope on every scoped-agent tool call. Unknown or unmapped tools are denied by default. Agent-key administration is master-token-only.
+- Use the shared `PermissionModel` for organization-role authorization. It denies access when no membership role is present. No allow-all permission callback is used.
+- Keep provider credentials server-side.
+- Return stable tool results and error messages.
+- Never expose raw database queries, filesystem paths or shell commands. Runtime storage paths are configured through environment settings, not fixed VPS home-directory paths.
+- Keep publishing disabled unless a separately reviewed publishing policy and scope are introduced.
 
-## 9. Initial hosted MCP implementation
+## 7. Acceptance tests
 
-The API exposes a stateless Streamable HTTP JSON-RPC endpoint at `POST /mcp`. Configure a long random `CINEFLOW_MCP_TOKEN` and send it as a Bearer token. The initial deployment binds the agent to `CINEFLOW_MCP_ORGANIZATION_ID` and `CINEFLOW_MCP_USER_ID`; this is suitable for a trusted single-organization deployment, not yet a multi-tenant SaaS authentication system.
+An external MCP client must be able to:
+1. Initialize and list tools.
+2. Authenticate using a deployment token or a scoped agent key.
+3. Research a topic and pass the returned source records into a brief.
+4. Generate a script, creative blueprint, scene plan and storyboard.
+5. Create and manage characters and environments.
+6. Generate an image and poll/cancel its job.
+7. Submit a text-to-video or image-to-video request and poll/cancel it.
+8. Create and control a production.
+9. Be denied operations outside its granted scopes.
+10. Retrieve production QA status and signed artifact download URLs.
+11. Be denied access to another organization's records.
+12. Search for sound effects and receive only CC0 results with source and licence metadata.
+13. Import a CC0 effect, place its returned cue in timeline synchronization, and render the real audio asset.
 
-Implemented tools:
-- `cineflow_generate_image`: creates an image generation job through the existing Studio image service.
-- `cineflow_submit_image_to_video`: submits MiniMax H3 Max Turbo image-to-video through fal and returns immediately with a provider job ID.
-- `cineflow_get_video_job`: polls fal and returns the output URL when ready.
-- `cineflow_update_storyboard`, `cineflow_update_timeline`, `cineflow_get_timeline`: read and write Studio documents.
-- `cineflow_get_production`, `cineflow_start_production`: use the existing production service and canonical production pipeline.
+A timeline draft is not a render plan. Rendering must continue through:
 
-Current limitations: MCP video job records and Studio documents are in-memory and reset on restart. The timeline document API is not yet translated into the canonical RenderPlan, so saving a timeline and starting a production are separate operations until that adapter is implemented. Image generation still uses the currently configured Studio image provider. The MCP endpoint does not expose publishing or arbitrary filesystem/shell tools.
+`TimelinePlan -> EditPlan -> RenderPlan -> FFmpeg -> QA`
+
+No MCP tool may introduce a second renderer.
+
+## 8. Local sound library setup
+
+CINEFLOW no longer depends on Freesound or a sound-effects search API. Install a library that you have personally downloaded and are licensed to use.
+
+For the free Sonniss GDC bundle:
+
+1. Download the bundle from https://gdc.sonniss.com/ and read https://sonniss.com/gdc-bundle-license/.
+2. Extract the audio files into `assets/sfx-library`.
+3. Run `pnpm sfx:setup -- --directory assets/sfx-library --accept-sonniss-license` after accepting the licence.
+4. Set `CINEFLOW_SFX_LIBRARY_ORGANIZATION_ID` to the organization that holds the licence.
+5. Restart the API and worker so both can access the same local folders.
+6. Give the MCP agent `audio:search` and `audio:import` scopes.
+
+The setup command writes a local licence manifest. The indexer scans WAV, MP3, OGG, FLAC, M4A, AIFF and AAC files. Optional adjacent `.json` metadata files can provide `title`, `category`, `tags` and `durationMs`. Search uses filenames, folder names and metadata. Import copies the selected sound into the render asset folder and returns a timeline cue. FFprobe reads duration when metadata does not provide it.
+
+Important licence boundaries: the Sonniss GDC bundle licence allows royalty-free commercial use synchronized in the licensee's own projects, but prohibits standalone redistribution and AI training. Do not commit the bundle to Git, expose source files through a public download route, or share one licensee's library with another customer. The current implementation restricts the local library to one configured organization. This is suitable for a self-hosted installation or private single-organization environment. A multi-tenant hosted deployment needs separate licensed libraries and storage paths per organization before this feature can be enabled for multiple customers.

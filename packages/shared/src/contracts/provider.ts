@@ -7,8 +7,9 @@ import { z } from 'zod';
  * interface in packages/providers, and registering it. No agent changes.
  */
 export const PROVIDER_IDS = [
-  // LLM (exactly two: OpenAI and Anthropic)
+  // LLM providers
   'openai',
+  'deepseek',
   'claude',
   // stock media
   'pexels',
@@ -16,7 +17,7 @@ export const PROVIDER_IDS = [
   'unsplash',
   // AI generation
   'fal',
-  'higgsfield',
+  'byteplus',
   // web research
   'firecrawl',
   'searxng',
@@ -27,7 +28,6 @@ export const PROVIDER_IDS = [
   'elevenlabs',
   // music and sound effects
   'pixabay-music',
-  'zapsplat',
   // rendering
   'remotion',
   'ffmpeg',
@@ -120,6 +120,10 @@ export const mediaItemSchema = z
     tags: z.array(z.string()).default([]),
     score: z.number().min(0).max(10),
     hash: z.string().min(1).optional(),
+    sourceUrl: z.string().url().optional(),
+    licenseUrl: z.string().url().optional(),
+    licenseName: z.string().min(1).optional(),
+    attributionRequired: z.boolean().optional(),
   })
   .strict();
 

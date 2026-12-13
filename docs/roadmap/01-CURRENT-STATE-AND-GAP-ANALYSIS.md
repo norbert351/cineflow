@@ -57,7 +57,7 @@ apps/api/server.mjs and apps/api/server.ts both compose platform services. The .
 apps/workers/engine.mjs contains the production pipeline runner and stage execution. The inspected API composition invokes runCineFlowPipeline directly. BullMQ package presence alone does not prove production jobs run in a separate durable worker process with safe restart recovery.
 
 ### G10. Creative Studio UI not established by the inspected evidence
-The repository has web-api/web-ui packages, but the inspected tree and docs do not prove the complete Higgsfield-style interactive experience exists. Need inspect actual screens, routes and state flows before assigning exact UI completion percentages.
+The repository has web-api/web-ui packages, but the inspected tree and docs do not prove the complete BytePlus ModelArk-style interactive experience exists. Need inspect actual screens, routes and state flows before assigning exact UI completion percentages.
 
 ### G11. Rendering feature gaps
 The prior Phase 1 report identified camera motion not applied to stills, transitions reduced to fades, SVG overlays not composited, and short stock clip looping limitations. Reconfirm against the current renderer code and tests before implementation.

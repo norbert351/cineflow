@@ -4,7 +4,8 @@ import { ProviderRegistry } from './registry.js';
 import { ClaudeProvider } from './providers/claude.js';
 import { ElevenLabsProvider } from './providers/elevenlabs.js';
 import { FalProvider } from './providers/fal.js';
-import { HiggsfieldProvider } from './providers/higgsfield.js';
+import { BytePlusProvider } from './providers/byteplus.js';
+import { DeepSeekProvider } from './providers/deepseek.js';
 import { FfmpegProvider } from './providers/ffmpeg.js';
 import { FirecrawlProvider } from './providers/firecrawl.js';
 import { GoogleTtsProvider } from './providers/google-tts.js';
@@ -19,7 +20,6 @@ import { SearxngProvider } from './providers/searxng.js';
 import { StorageProvider } from './providers/storage.js';
 import { VoiceboxProvider } from './providers/voicebox.js';
 import { UnsplashProvider } from './providers/unsplash.js';
-import { ZapSplatProvider } from './providers/zapsplat.js';
 import { MemoryNarrationCache } from './narration-cache.js';
 import type { ProviderOptions } from './types.js';
 
@@ -31,8 +31,16 @@ import type { ProviderOptions } from './types.js';
 export function buildRegistry(env: EnvConfig, options: ProviderOptions = {}): ProviderRegistry {
   const registry = new ProviderRegistry();
 
-  // LLM (exactly two: OpenAI and Anthropic; both may point at an
-  // OpenAI-compatible / anthropic-compatible gateway such as AgentRouter)
+  // LLM providers
+  if (env.DEEPSEEK_API_KEY) {
+    registry.register(new DeepSeekProvider({
+      apiKey: env.DEEPSEEK_API_KEY,
+      baseUrl: env.DEEPSEEK_BASE_URL,
+      defaultModel: env.DEEPSEEK_MODEL,
+      inputCostPerMillionUsd: env.DEEPSEEK_INPUT_COST_PER_MILLION_USD,
+      outputCostPerMillionUsd: env.DEEPSEEK_OUTPUT_COST_PER_MILLION_USD,
+    }, options));
+  }
   if (env.OPENAI_API_KEY) {
     registry.register(new OpenAIProvider({
       apiKey: env.OPENAI_API_KEY,
@@ -64,15 +72,11 @@ export function buildRegistry(env: EnvConfig, options: ProviderOptions = {}): Pr
   if (env.FAL_KEY) {
     registry.register(new FalProvider({ apiKey: env.FAL_KEY }, options));
   }
-  if (env.HIGGSFIELD_API_KEY) {
-    registry.register(new HiggsfieldProvider({
-      apiKey: env.HIGGSFIELD_API_KEY,
-      baseUrl: env.HIGGSFIELD_BASE_URL,
-      imageModel: env.HIGGSFIELD_IMAGE_MODEL,
-      imageEditModel: env.HIGGSFIELD_IMAGE_EDIT_MODEL,
-      videoModel: env.HIGGSFIELD_VIDEO_MODEL,
-      imageResolution: env.HIGGSFIELD_IMAGE_RESOLUTION as '1k' | '1.5k' | '2k' | undefined,
-      videoResolution: env.HIGGSFIELD_VIDEO_RESOLUTION as '480P' | '768P' | undefined,
+  if (env.BYTEPLUS_API_KEY && env.BYTEPLUS_SEEDREAM_MODEL) {
+    registry.register(new BytePlusProvider({
+      apiKey: env.BYTEPLUS_API_KEY,
+      model: env.BYTEPLUS_SEEDREAM_MODEL,
+      baseUrl: env.BYTEPLUS_BASE_URL,
     }, options));
   }
   // Web research (cloud needs a key; self-hosted needs only a base URL)
@@ -110,10 +114,6 @@ export function buildRegistry(env: EnvConfig, options: ProviderOptions = {}): Pr
   }
   if (env.ELEVENLABS_API_KEY) {
     registry.register(new ElevenLabsProvider({ apiKey: env.ELEVENLABS_API_KEY }, options));
-  }
-  // Sound effects
-  if (env.ZAPSPLAT_API_KEY) {
-    registry.register(new ZapSplatProvider({ apiKey: env.ZAPSPLAT_API_KEY }, options));
   }
   // Rendering
   registry.register(new FfmpegProvider(undefined, options));

@@ -103,3 +103,4 @@ export function estimateGenerationCost(count: number): number {
 }
 
 export * from './jobs.js';
+export * from './video-jobs.js';

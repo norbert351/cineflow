@@ -8,3 +8,9 @@ coverage/
 .env.backup-*
 *.log
 .DS_Store
+# Licensed sound libraries and imported audio are user-provided local assets.
+assets/sfx-library/
+assets/sfx/
+
+# Local Studio drafts and production workspace metadata.
+.cineflow/

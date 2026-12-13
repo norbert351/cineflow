@@ -18,6 +18,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileS
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildTimelinePlan } from '../../packages/timeline/dist/index.js';
+import { timelinePlanSchema } from '../../packages/shared/dist/index.js';
 import { buildEditPlan } from '../../packages/editing/dist/index.js';
 import { compileRenderPlan, hashObject } from '../../packages/render-plan/dist/index.js';
 import { renderRenderPlan } from '../../packages/renderer/dist/index.js';
@@ -439,7 +440,7 @@ export function buildAuthoritativePipelineArtifacts(options = {}) {
   };
 
   // 5. Build the authoritative TimelinePlan (@cineflow/timeline)
-  const timelinePlan = buildTimelinePlan({
+  const generatedTimelinePlan = buildTimelinePlan({
     channel,
     script: scriptReport,
     creativeBlueprint,
@@ -450,6 +451,11 @@ export function buildAuthoritativePipelineArtifacts(options = {}) {
       durationMs: narrationDurMs[i],
     })),
   });
+  const savedTimeline = readJsonIfExists(join(workDir, 'timeline-draft.json'));
+  const savedTimelinePlan = savedTimeline?.timelinePlan ?? savedTimeline;
+  const timelinePlan = savedTimelinePlan?.schemaVersion === '1.0.0'
+    ? timelinePlanSchema.parse(savedTimelinePlan)
+    : generatedTimelinePlan;
 
   // 6. Build the authoritative EditPlan (@cineflow/editing)
   const editPlan = buildEditPlan({
@@ -551,6 +557,7 @@ export function buildAuthoritativePipelineArtifacts(options = {}) {
 export function prepareAuthoritativeAudioAssets(options) {
   const { renderPlan, workDir } = options;
   const slicesDir = join(workDir, 'audio-slices');
+  const sfxDir = resolve(options.sfxDir ?? process.env.CINEFLOW_SFX_DIR ?? join(REPO_ROOT, 'assets/sfx'));
   mkdirSync(slicesDir, { recursive: true });
 
   const narrationWav = options.narrationWavPath ?? join(workDir, 'narration.wav');
@@ -610,17 +617,33 @@ export function prepareAuthoritativeAudioAssets(options) {
         }
       }
       audioAssets[track.assetRef] = slicePath;
-    } else {
-      // sfx or ambient track
+    } else if (track.kind === 'sfx') {
+      // Real SFX must be imported through the licensed asset workflow. Never
+      // replace a missing effect with synthetic pink noise and call it SFX.
+      const supportedSfxExtensions = ['.wav', '.mp3', '.ogg', '.flac', '.m4a', '.aiff', '.aif', '.aac'];
+      const sourcePath = supportedSfxExtensions.map((extension) => join(sfxDir, `${safeRef}${extension}`)).find(existsSync);
+      if (!sourcePath) {
+        throw new Error(`Missing imported sound effect for assetRef ${track.assetRef}. Search the local sound library and import the selected effect before rendering.`);
+      }
       const slicePath = join(slicesDir, `${safeRef}-${track.startMs}-${track.endMs}.wav`);
       if (!existsSync(slicePath)) {
         execFileSync('ffmpeg', [
-          '-y', '-v', 'error',
-          '-f', 'lavfi',
+          '-y', '-v', 'error', '-i', sourcePath,
+          '-t', durSec.toFixed(3),
+          '-af', `apad=pad_dur=${durSec.toFixed(3)},atrim=duration=${durSec.toFixed(3)},afade=t=in:d=${Math.min(0.08, durSec / 4).toFixed(3)},afade=t=out:st=${Math.max(0, durSec - 0.12).toFixed(3)}:d=${Math.min(0.12, durSec / 4).toFixed(3)}`,
+          '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', slicePath,
+        ], { timeout: 120000 });
+      }
+      audioAssets[track.assetRef] = slicePath;
+    } else {
+      // Ambient fallback remains a generated low-level room-tone bed.
+      const slicePath = join(slicesDir, `${safeRef}-${track.startMs}-${track.endMs}.wav`);
+      if (!existsSync(slicePath)) {
+        execFileSync('ffmpeg', [
+          '-y', '-v', 'error', '-f', 'lavfi',
           '-i', `anoisesrc=color=pink:amplitude=0.03:duration=${durSec.toFixed(3)}`,
           '-af', 'lowpass=f=400,highpass=f=80,volume=0.35',
-          '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le',
-          slicePath,
+          '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', slicePath,
         ], { timeout: 120000 });
       }
       audioAssets[track.assetRef] = slicePath;

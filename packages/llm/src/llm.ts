@@ -2,15 +2,15 @@ import type { LlmProviderConfig, LlmRequest, LlmResponse } from '@cineflow/share
 import { llmProviderConfigSchema, llmResponseSchema } from '@cineflow/shared';
 
 /**
- * LLM abstraction (Agent + Web access). EXACTLY two providers are
- * supported: OpenAI and Anthropic. Unknown providers are rejected at
+ * LLM abstraction (Agent + Web access). OpenAI, Anthropic and DeepSeek
+ * are supported. Unknown providers are rejected at
  * configuration time. Credentials live in environment variables
  * (OPENAI_API_KEY, ANTHROPIC_API_KEY) and are never part of configs,
  * requests, responses, logs or API payloads.
  */
 
 export interface LlmProvider {
-  readonly providerId: 'OPENAI' | 'ANTHROPIC';
+  readonly providerId: 'OPENAI' | 'ANTHROPIC' | 'DEEPSEEK';
   readonly model: string;
   complete(request: LlmRequest): Promise<LlmResponse>;
 }
@@ -24,7 +24,7 @@ export type Env = Record<string, string | undefined>;
 export class UnknownLlmProviderError extends Error {
   readonly code = 'UNKNOWN_LLM_PROVIDER';
   constructor(readonly provider: string) {
-    super(`unknown LLM provider: ${provider}; supported providers are OPENAI and ANTHROPIC`);
+    super(`unknown LLM provider: ${provider}; supported providers are OPENAI, ANTHROPIC and DEEPSEEK`);
   }
 }
 
@@ -101,6 +101,51 @@ function anthropicMessagesUrl(env: Env): string {
   return `${base.replace(/\/+$/, '')}/v1/messages`;
 }
 
+function deepSeekChatUrl(env: Env): string {
+  const base = env.DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com';
+  return `${base.replace(/\/+$/, '')}/chat/completions`;
+}
+
+export class DeepSeekProvider implements LlmProvider {
+  readonly providerId = 'DEEPSEEK' as const;
+  readonly model: string;
+
+  constructor(
+    config: LlmProviderConfig,
+    private readonly transport: HttpTransport,
+    private readonly env: Env,
+  ) {
+    const parsed = llmProviderConfigSchema.parse(config);
+    if (parsed.provider !== 'DEEPSEEK') throw new Error('DeepSeekProvider requires provider=DEEPSEEK');
+    this.model = parsed.model;
+    this.config = parsed;
+  }
+
+  private readonly config: LlmProviderConfig;
+
+  async complete(request: LlmRequest): Promise<LlmResponse> {
+    const apiKey = assertCredential(this.env, 'DEEPSEEK_API_KEY');
+    const result = await this.transport.post(deepSeekChatUrl(this.env), {
+      model: this.model,
+      messages: toMessages(request),
+      ...(request.temperature ?? this.config.temperature ? { temperature: request.temperature ?? this.config.temperature } : {}),
+      ...(request.maxTokens ?? this.config.maxTokens ? { max_tokens: request.maxTokens ?? this.config.maxTokens } : {}),
+    }, {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    });
+    if (result.status !== 200) throw new Error(`deepseek request failed with status ${result.status}`);
+    const data = result.body as { choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+    const text = data.choices?.[0]?.message?.content ?? '';
+    return llmResponseSchema.parse({
+      text,
+      usage: data.usage ? { promptTokens: data.usage.prompt_tokens ?? 0, completionTokens: data.usage.completion_tokens ?? 0 } : undefined,
+      provider: 'DEEPSEEK',
+      model: this.model,
+    });
+  }
+}
+
 export class AnthropicProvider implements LlmProvider {
   readonly providerId = 'ANTHROPIC' as const;
   readonly model: string;
@@ -158,6 +203,8 @@ export function createLlmProvider(
       return new OpenAIProvider(parsed, transport, env);
     case 'ANTHROPIC':
       return new AnthropicProvider(parsed, transport, env);
+    case 'DEEPSEEK':
+      return new DeepSeekProvider(parsed, transport, env);
     default:
       throw new UnknownLlmProviderError(String(parsed.provider));
   }

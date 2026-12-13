@@ -26,6 +26,7 @@ export interface ProductionRequest {
   channelId: string;
   projectId?: string;
   topic: string;
+  workflow?: string;
   duration?: string;
   audience?: string;
   instructions?: string;
@@ -50,7 +51,7 @@ export class ProductionService {
 
   /** Create a production from an external request. Idempotency-safe. */
   async create(input: ProductionRequest): Promise<{ productionId: string; status: string }> {
-    const { organizationId, userId, channelId, projectId, topic, idempotencyKey } = input;
+    const { organizationId, userId, channelId, projectId, topic, idempotencyKey, workflow } = input;
 
     // Idempotency: a retried create must return the SAME production.
     if (idempotencyKey) {
@@ -74,7 +75,7 @@ export class ProductionService {
       channelId,
       projectId: projectId ?? '',
       topic,
-      workflow: 'standard',
+      workflow: workflow ?? 'standard',
       tenantOwner: organizationId,
     });
 

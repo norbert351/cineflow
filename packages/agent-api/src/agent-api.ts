@@ -74,6 +74,13 @@ export const AGENT_SCOPES: readonly AgentScope[] = [
   'artifact:read',
   'quality:read',
   'channel:read',
+  'research:read',
+  'studio:read',
+  'studio:write',
+  'generation:image',
+  'generation:video',
+  'generation:read',
+  'generation:cancel',
 ];
 
 /** Publish scopes deliberately do not exist in this milestone. */
@@ -152,12 +159,12 @@ export class AgentApi {
 
   /** Create a production from a validated typed request. */
   async createProduction(ctx: AgentContext, input: {
-    productionId: string; channelId: string; projectId: string; topic: string; duration?: number; language?: string; style?: string; llmProvider?: 'OPENAI' | 'ANTHROPIC';
+    productionId: string; channelId: string; projectId: string; topic: string; duration?: number; language?: string; style?: string; llmProvider?: 'OPENAI' | 'ANTHROPIC' | 'DEEPSEEK';
   }): Promise<{ productionId: string; status: string }> {
     this.requireScope(ctx, 'production:create');
     const created = await this.deps.backend.createProduction({
       productionId: input.productionId, organizationId: ctx.organizationId, channelId: input.channelId,
-      projectId: input.projectId, topic: input.topic, workflow: input.llmProvider === 'ANTHROPIC' ? 'claude' : 'default',
+      projectId: input.projectId, topic: input.topic, workflow: input.llmProvider === 'ANTHROPIC' ? 'claude' : input.llmProvider === 'DEEPSEEK' ? 'deepseek' : input.llmProvider === 'OPENAI' ? 'openai' : 'standard',
     });
     return { productionId: created.productionId, status: created.status };
   }

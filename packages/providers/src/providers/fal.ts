@@ -8,70 +8,73 @@ export interface FalConfig {
   apiKey: string;
   model?: string;
   videoModel?: string;
+  textVideoModel?: string;
 }
 
-interface FalImage {
-  url?: string;
-  width?: number;
-  height?: number;
-  content_type?: string;
-}
-
+interface FalImage { url?: string; width?: number; height?: number; content_type?: string; }
 interface FalResponse {
   request_id?: string;
   status?: string;
   status_url?: string;
   response_url?: string;
+  cancel_url?: string;
   images?: FalImage[];
   video?: { url?: string; content_type?: string; file_name?: string; file_size?: number };
 }
-
 const SIZES = {
   landscape: { width: 1344, height: 768 },
   portrait: { width: 768, height: 1344 },
   square: { width: 1024, height: 1024 },
 } as const;
+const TURBO_I2V = 'minimax/h3-max-turbo/image-to-video';
+const TURBO_T2V = 'minimax/h3-max-turbo/text-to-video';
 
-/**
- * Fal AI image generation provider. Returns a MediaItem pointing at the
- * generated image url; download and storage happen in the media layer.
- */
 export class FalProvider extends ProviderBase implements ImageGenProvider, VideoGenProvider {
   readonly id = 'fal' as const;
   readonly capabilities = ['image-generation', 'video-generation'] as const;
-
   private readonly apiKey: string;
   private readonly model: string;
   private readonly videoModel: string;
+  private readonly textVideoModel: string;
 
   constructor(config: FalConfig, options: ProviderOptions = {}) {
     super(options);
     this.apiKey = config.apiKey;
     this.model = config.model ?? 'fal-ai/flux/dev';
-    this.videoModel = config.videoModel ?? 'minimax/h3-max-turbo/image-to-video';
+    this.videoModel = config.videoModel ?? TURBO_I2V;
+    this.textVideoModel = config.textVideoModel ?? TURBO_T2V;
   }
 
-  /** Submit an asynchronous MiniMax image-to-video job through fal's queue API. */
   async submit(request: VideoGenRequest): Promise<VideoGenerationJob> {
-    if (request.mode !== 'image-to-video' || !request.referenceImageUrls?.[0]) {
-      throw new Error('fal MiniMax video currently requires image-to-video mode and one reference image URL');
+    const model = request.model ?? (request.mode === 'text-to-video' ? this.textVideoModel : this.videoModel);
+    const allowed = [TURBO_I2V, TURBO_T2V];
+    if (!allowed.includes(model)) throw new Error(`unsupported fal video model: ${model}`);
+    if (request.mode === 'image-to-video' && !request.referenceImageUrls?.[0]) {
+      throw new Error('image-to-video requires at least one reference image URL');
     }
-    const model = request.model ?? this.videoModel;
-    if (!['minimax/h3-max-turbo/image-to-video', 'minimax/h3-max/image-to-video', 'fal-ai/minimax/video-01/image-to-video'].includes(model)) {
-      throw new Error(`unsupported fal video model: ${model}`);
+    if (request.mode === 'text-to-video' && model.endsWith('/image-to-video')) {
+      throw new Error('text-to-video requires a text-to-video model endpoint');
+    }
+    if (request.mode === 'image-to-video' && model.endsWith('/text-to-video')) {
+      throw new Error('image-to-video requires an image-to-video model endpoint');
+    }
+    if (request.mode === 'reference-to-video') {
+      throw new Error('fal H3 Max Turbo currently supports text-to-video and image-to-video only');
     }
     return this.run(async (signal) => {
+      const input: Record<string, unknown> = {
+        prompt: request.prompt,
+        duration: request.durationSeconds,
+        resolution: (request.resolution ?? '768P').toUpperCase(),
+        enable_safety_checker: true,
+        prompt_expansion_mode: 'disabled',
+      };
+      if (request.mode === 'image-to-video') input.image_url = request.referenceImageUrls![0];
+      if (request.endFrameUrl) input.end_image_url = request.endFrameUrl;
       const response = await this.fetchImpl(`https://queue.fal.run/${model}`, {
         method: 'POST',
         headers: { authorization: `Key ${this.apiKey}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          prompt: request.prompt,
-          image_url: request.referenceImageUrls![0],
-          duration: request.durationSeconds,
-          aspect_ratio: request.aspectRatio === 'portrait' ? '9:16' : request.aspectRatio === 'square' ? '1:1' : '16:9',
-          resolution: request.resolution ?? '768p',
-          enable_safety_checker: true,
-        }),
+        body: JSON.stringify(input),
         signal,
       });
       const raw = await response.text();
@@ -81,16 +84,19 @@ export class FalProvider extends ProviderBase implements ImageGenProvider, Video
       return {
         providerJobId: body.request_id,
         provider: this.id,
+        model,
         status: 'queued',
         statusUrl: body.status_url ?? `https://queue.fal.run/${model}/requests/${body.request_id}/status`,
+        cancelUrl: body.cancel_url ?? `https://queue.fal.run/${model}/requests/${body.request_id}/cancel`,
         outputUrl: body.response_url ?? `https://queue.fal.run/${model}/requests/${body.request_id}`,
-        estimatedCostUsd: request.durationSeconds * (model.includes('turbo') ? 0.015 : 0.03),
+        estimatedCostUsd: request.durationSeconds * 0.015,
       };
     });
   }
 
-  async getJob(job: Pick<VideoGenerationJob, 'providerJobId' | 'statusUrl'> & { outputUrl?: string }): Promise<VideoGenerationJob> {
-    const statusUrl = job.statusUrl ?? `https://queue.fal.run/${this.videoModel}/requests/${job.providerJobId}/status`;
+  async getJob(job: Pick<VideoGenerationJob, 'providerJobId' | 'statusUrl' | 'cancelUrl' | 'model'> & { outputUrl?: string }): Promise<VideoGenerationJob> {
+    const model = job.model ?? this.videoModel;
+    const statusUrl = job.statusUrl ?? `https://queue.fal.run/${model}/requests/${job.providerJobId}/status`;
     const statusResponse = await this.run((signal) => this.fetchImpl(statusUrl, {
       headers: { authorization: `Key ${this.apiKey}` }, signal,
     }));
@@ -100,7 +106,7 @@ export class FalProvider extends ProviderBase implements ImageGenProvider, Video
     const state = String(statusBody.status ?? 'IN_QUEUE').toUpperCase();
     if (state === 'FAILED') return { ...job, provider: this.id, status: 'failed', error: { code: 'FAL_JOB_FAILED', message: statusBody.error ?? 'fal video job failed', retryable: true } };
     if (state !== 'COMPLETED') return { ...job, provider: this.id, status: state === 'IN_PROGRESS' ? 'running' : 'queued' };
-    const responseUrl = job.outputUrl ?? `https://queue.fal.run/${this.videoModel}/requests/${job.providerJobId}`;
+    const responseUrl = job.outputUrl ?? `https://queue.fal.run/${model}/requests/${job.providerJobId}`;
     const outputResponse = await this.run((signal) => this.fetchImpl(responseUrl, {
       headers: { authorization: `Key ${this.apiKey}` }, signal,
     }));
@@ -111,14 +117,13 @@ export class FalProvider extends ProviderBase implements ImageGenProvider, Video
     return { ...job, provider: this.id, status: 'succeeded', outputUrl: output.video.url, mimeType: output.video.content_type ?? 'video/mp4' };
   }
 
-  async cancel(job: Pick<VideoGenerationJob, 'providerJobId'>): Promise<void> {
-    const url = `https://queue.fal.run/${this.videoModel}/requests/${job.providerJobId}/cancel`;
+  async cancel(job: Pick<VideoGenerationJob, 'providerJobId' | 'cancelUrl' | 'model'>): Promise<void> {
+    const model = job.model ?? this.videoModel;
+    const url = job.cancelUrl ?? `https://queue.fal.run/${model}/requests/${job.providerJobId}/cancel`;
     const response = await this.run((signal) => this.fetchImpl(url, {
       method: 'PUT', headers: { authorization: `Key ${this.apiKey}` }, signal,
     }));
-    if (!response.ok && response.status !== 409) {
-      throw failureFromHttpStatus(this.id, response.status, await response.text());
-    }
+    if (!response.ok && response.status !== 409) throw failureFromHttpStatus(this.id, response.status, await response.text());
   }
 
   async generate(request: ImageGenRequest): Promise<MediaItem> {
@@ -128,63 +133,36 @@ export class FalProvider extends ProviderBase implements ImageGenProvider, Video
         : SIZES[request.aspectRatio ?? 'square'];
       const response = await this.fetchImpl(`https://queue.fal.run/${this.model}`, {
         method: 'POST',
-        headers: {
-          authorization: `Key ${this.apiKey}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          prompt: request.prompt,
-          negative_prompt: request.negativePrompt,
-          image_size: size,
-          num_images: 1,
-        }),
+        headers: { authorization: `Key ${this.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: request.prompt, negative_prompt: request.negativePrompt, image_size: size, num_images: 1 }),
         signal,
       });
-      const text = await response.text();
-      if (!response.ok) {
-        throw failureFromHttpStatus(this.id, response.status, text);
-      }
-      let body = JSON.parse(text) as FalResponse;
+      const raw = await response.text();
+      if (!response.ok) throw failureFromHttpStatus(this.id, response.status, raw);
+      let body = JSON.parse(raw) as FalResponse;
       if (!body.images?.[0]?.url && body.response_url) {
         if (body.status_url && body.status !== 'COMPLETED') {
-          for (let attempt = 0; attempt < 30; attempt++) {
-            const stRes = await this.fetchImpl(body.status_url, {
-              headers: { authorization: `Key ${this.apiKey}` },
-              signal,
-            });
-            if (stRes.ok) {
-              const st = (await stRes.json()) as { status?: string };
-              if (st.status === 'COMPLETED') break;
-              if (st.status === 'FAILED') throw failureFromHttpStatus(this.id, 502, 'fal queue job failed');
+          for (let attempt = 0; attempt < 30; attempt += 1) {
+            const statusResponse = await this.fetchImpl(body.status_url, { headers: { authorization: `Key ${this.apiKey}` }, signal });
+            if (statusResponse.ok) {
+              const status = await statusResponse.json() as { status?: string };
+              if (status.status === 'COMPLETED') break;
+              if (status.status === 'FAILED') throw failureFromHttpStatus(this.id, 502, 'fal image queue job failed');
             }
-            await new Promise((r) => setTimeout(r, 500));
+            await new Promise((resolve) => setTimeout(resolve, 500));
           }
         }
-        const resOut = await this.fetchImpl(body.response_url, {
-          headers: { authorization: `Key ${this.apiKey}` },
-          signal,
-        });
-        const outText = await resOut.text();
-        if (!resOut.ok) throw failureFromHttpStatus(this.id, resOut.status, outText);
-        body = JSON.parse(outText) as FalResponse;
+        const outputResponse = await this.fetchImpl(body.response_url, { headers: { authorization: `Key ${this.apiKey}` }, signal });
+        const outputText = await outputResponse.text();
+        if (!outputResponse.ok) throw failureFromHttpStatus(this.id, outputResponse.status, outputText);
+        body = JSON.parse(outputText) as FalResponse;
       }
       const image = body.images?.[0];
-      if (!image?.url) {
-        throw failureFromHttpStatus(this.id, 502, 'fal response missing images[0].url');
-      }
-      const tags = request.prompt.split(/\s+/).filter(Boolean).slice(0, 5);
+      if (!image?.url) throw failureFromHttpStatus(this.id, 502, 'fal response missing images[0].url');
       return {
-        provider: 'fal',
-        providerItemId: image.url,
-        kind: 'image',
-        url: image.url,
-        downloadUrl: image.url,
-        license: 'enhanced',
-        width: image.width ?? size.width,
-        height: image.height ?? size.height,
-        mimeType: image.content_type,
-        tags,
-        score: 7,
+        provider: 'fal', providerItemId: image.url, kind: 'image', url: image.url, downloadUrl: image.url,
+        license: 'enhanced', width: image.width ?? size.width, height: image.height ?? size.height,
+        mimeType: image.content_type, tags: request.prompt.split(/\s+/).filter(Boolean).slice(0, 5), score: 7,
       };
     });
   }

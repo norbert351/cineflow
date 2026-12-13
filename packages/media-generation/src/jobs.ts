@@ -25,6 +25,7 @@ export interface ImageGenerationJob {
 export interface ImageGenerationStore {
   create(input: Omit<ImageGenerationJob, 'jobId' | 'status' | 'createdAt' | 'updatedAt'>): Promise<{ job: ImageGenerationJob; replayed: boolean }>;
   get(organizationId: string, jobId: string): Promise<ImageGenerationJob | undefined>;
+  findByIdempotency(organizationId: string, idempotencyKey: string): Promise<ImageGenerationJob | undefined>;
   list(organizationId: string, projectId?: string): Promise<ImageGenerationJob[]>;
   claim(organizationId: string, jobId: string): Promise<boolean>;
   complete(organizationId: string, jobId: string, output: NonNullable<ImageGenerationJob['output']>, actualCostUsd?: number): Promise<ImageGenerationJob>;
@@ -66,6 +67,11 @@ export class InMemoryImageGenerationStore implements ImageGenerationStore {
   async get(organizationId: string, jobId: string) {
     const job = this.jobs.get(jobId);
     return job?.organizationId === organizationId ? structuredClone(job) : undefined;
+  }
+
+  async findByIdempotency(organizationId: string, idempotencyKey: string) {
+    const jobId = this.idempotency.get(organizationId + ':' + idempotencyKey);
+    return jobId ? this.get(organizationId, jobId) : undefined;
   }
 
   async list(organizationId: string, projectId?: string) {
@@ -134,6 +140,8 @@ export class ImageGenerationService {
       try { url = new URL(reference); } catch { throw new Error('reference images must be valid HTTPS URLs'); }
       if (url.protocol !== 'https:') throw new Error('reference images must use HTTPS');
     }
+    const existing = await this.store.findByIdempotency(input.organizationId, input.idempotencyKey);
+    if (existing) return { job: existing, replayed: true };
     const estimate = this.policy.estimate(input.provider, input.model, input.request);
     if (!Number.isFinite(estimate) || estimate < 0) throw new Error('invalid image cost estimate');
     if (estimate > input.maxCostUsd) throw new Error('estimated image cost exceeds the request limit');

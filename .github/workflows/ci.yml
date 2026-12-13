@@ -29,6 +29,8 @@ jobs:
           cache: pnpm
       - name: Install
         run: pnpm install --frozen-lockfile
+      - name: Check API bootstrap syntax
+        run: node --experimental-strip-types --check apps/api/server.ts && node --check apps/api/sound-library.mjs && node --check apps/workers/engine.mjs && node --check scripts/lib/authoritative-plan.mjs
       - name: Build
         run: pnpm build
       - name: Typecheck

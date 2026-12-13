@@ -9,12 +9,16 @@
  *
  * Run:  node apps/api/server.mjs   (or via the platform build below)
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { Queue, Worker } from 'bullmq';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { FalProvider, HiggsfieldProvider } from '@cineflow/providers';
-import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore } from '@cineflow/media-generation';
-import { ContinuityProfileService, InMemoryProfileStore } from '@cineflow/continuity';
+import { dirname, join, resolve } from 'node:path';
+import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider, ProviderRegistry, type VideoGenProvider } from '@cineflow/providers';
+import { searchLocalSoundEffects, importLocalSoundEffect } from './sound-library.mjs';
+import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore, VideoGenerationService, InMemoryVideoGenerationStore } from '@cineflow/media-generation';
+import { ContinuityProfileService, type ContinuityProfile, type ProfileKind, type ProfileStore } from '@cineflow/continuity';
 import { LocalStorageDriver } from '@cineflow/storage';
 import { PermissionModel } from '@cineflow/organizations';
 import { ControlPlane, InMemoryStatusStream, TokenBucketRateLimiter } from '@cineflow/control-plane';
@@ -50,6 +54,60 @@ const artifacts = new ArtifactStore(db, storage, {
   signingSecret: process.env.CINEFLOW_SIGNING_SECRET ?? generateSigningSecret(),
   baseUrl: process.env.CINEFLOW_PUBLIC_URL ?? 'http://127.0.0.1:8080',
 });
+const redisUrl = process.env.REDIS_URL ?? env.REDIS_URL;
+function redisConnectionFromUrl(value: string) {
+  const url = new URL(value);
+  if (url.protocol !== 'redis:' && url.protocol !== 'rediss:') throw new Error('REDIS_URL must use redis:// or rediss://');
+  const database = url.pathname.length > 1 ? Number(url.pathname.slice(1)) : 0;
+  if (!Number.isInteger(database) || database < 0) throw new Error('REDIS_URL database path must be a non-negative integer');
+  return {
+    host: url.hostname,
+    port: Number(url.port || 6379),
+    ...(url.username ? { username: decodeURIComponent(url.username) } : {}),
+    ...(url.password ? { password: decodeURIComponent(url.password) } : {}),
+    db: database,
+    ...(url.protocol === 'rediss:' ? { tls: {} } : {}),
+    maxRetriesPerRequest: null,
+  };
+}
+const productionQueueConnection = redisUrl ? redisConnectionFromUrl(redisUrl) : undefined;
+const productionQueue = productionQueueConnection
+  ? new Queue('cineflow-production', { connection: productionQueueConnection })
+  : undefined;
+async function executeProductionPipeline(organizationId: string, productionId: string) {
+  const engineModPath = '../workers/engine.mjs';
+  const { runCineFlowPipeline } = await import(engineModPath) as {
+    runCineFlowPipeline: (args: {
+      db: Database;
+      repositories: PostgresRepositories;
+      artifacts: ArtifactStore;
+      organizationId: string;
+      productionId: string;
+    }) => Promise<unknown>;
+  };
+  await runCineFlowPipeline({ db, repositories: repo, artifacts, organizationId, productionId });
+}
+const productionWorker = productionQueueConnection
+  ? new Worker('cineflow-production', async (job) => {
+      const data = job.data as { organizationId: string; productionId: string };
+      if (!data.organizationId || !data.productionId) throw new Error('production queue payload is missing tenant or production ID');
+      await executeProductionPipeline(data.organizationId, data.productionId);
+    }, {
+      connection: productionQueueConnection,
+      concurrency: Math.max(1, Math.min(4, Number(process.env.CINEFLOW_PRODUCTION_CONCURRENCY ?? 1))),
+      lockDuration: 60 * 60 * 1000,
+      stalledInterval: 30_000,
+    })
+  : undefined;
+productionWorker?.on('error', (error) => console.error('CINEFLOW production worker error', error));
+productionWorker?.on('failed', (job, error) => {
+  if (!job || job.attemptsMade < Number(job.opts.attempts ?? 1)) return;
+  const data = job.data as { organizationId?: string; productionId?: string };
+  if (data.organizationId && data.productionId) {
+    void repo.runs.markFailed(data.organizationId, data.productionId, error.message);
+  }
+});
+
 
 const permission = new PermissionModel();
 const controlPlane = new ControlPlane({
@@ -78,38 +136,88 @@ const productionService = new ProductionService({
   artifacts,
   engine: {
     run: async (organizationId, productionId) => {
-      // Real engine: delegates to the deterministic CineFlow pipeline stages
-      // via the driver script, then stores the final artifact. In a full worker
-      // deployment this runs in a background queue; here it's the same process.
-      const engineModPath = '../workers/engine.mjs';
-      const { runCineFlowPipeline } = await import(engineModPath) as {
-        runCineFlowPipeline: (args: {
-          db: Database;
-          repositories: PostgresRepositories;
-          artifacts: ArtifactStore;
-          organizationId: string;
-          productionId: string;
-        }) => Promise<unknown>;
-      };
-      await runCineFlowPipeline({ db, repositories: repo, artifacts, organizationId, productionId });
+      if (productionQueue) {
+        await productionQueue.add('run-production', { organizationId, productionId }, {
+          jobId: `production-${productionId}-${crypto.randomUUID()}`,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 2_000 },
+          removeOnComplete: { age: 3_600, count: 100 },
+          removeOnFail: { age: 7 * 86_400, count: 1_000 },
+        });
+        return;
+      }
+      await executeProductionPipeline(organizationId, productionId);
     },
   },
 });
 
 // --- Agent backend over the SAME production service ---
 const agentBackend = {
-  createProduction: (input: { organizationId: string; channelId: string; projectId: string; topic: string }) =>
-    productionService.create({ organizationId: input.organizationId, userId: '', channelId: input.channelId, projectId: input.projectId, topic: input.topic }),
+  createProduction: (input: { organizationId: string; channelId: string; projectId: string; topic: string; workflow: string }) =>
+    productionService.create({ organizationId: input.organizationId, userId: '', channelId: input.channelId, projectId: input.projectId, topic: input.topic, workflow: input.workflow }),
   getProduction: async (organizationId: string, productionId: string) => ({ run: await productionService.get(organizationId, productionId) }),
   startProduction: (organizationId: string, productionId: string) => productionService.start(organizationId, productionId, ''),
   pauseProduction: (organizationId: string, productionId: string) => productionService.pause(organizationId, productionId, ''),
   resumeProduction: (organizationId: string, productionId: string) => productionService.resume(organizationId, productionId, ''),
   cancelProduction: (organizationId: string, productionId: string) => productionService.cancel(organizationId, productionId, ''),
   retryProduction: (organizationId: string, productionId: string) => productionService.retry(organizationId, productionId, ''),
-  requestRevision: async () => ({ ok: true }),
-  listPendingApprovals: async () => [],
-  decideApproval: async () => ({ ok: true }),
-  usageSummary: async () => ({}),
+  requestRevision: async (organizationId: string, productionId: string, reason: string) => {
+    const before = await productionService.get(organizationId, productionId);
+    const run = await repo.runs.markRevisionRequired(organizationId, productionId, reason);
+    await repo.audit.record({
+      organizationId, userId: 'agent-api', action: 'production.revision_requested',
+      resource: 'production', resourceId: productionId,
+      previousState: { status: before.status },
+      newState: { status: run.status, reason },
+    });
+    return { productionId, status: run.status, currentStage: run.currentStage, reason };
+  },
+  listPendingApprovals: async (organizationId: string) => {
+    const approvals = await repo.approvals.listPending(organizationId);
+    return approvals.map((approval) => ({
+      approvalId: approval.approvalId,
+      productionId: approval.productionId,
+      action: approval.action,
+    }));
+  },
+  decideApproval: async (organizationId: string, approvalId: string, decision: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED') => {
+    const approvals = await repo.approvals.listPending(organizationId);
+    const approval = approvals.find((entry) => entry.approvalId === approvalId);
+    if (!approval) throw new Error(`pending approval ${approvalId} not found in this organization`);
+    const before = await productionService.get(organizationId, approval.productionId);
+    const nextStatus = decision === 'APPROVED' ? 'APPROVED' : 'REVISION_REQUIRED';
+    const decided = await repo.approvals.decide(
+      organizationId, approvalId, decision, 'agent-api', undefined,
+      approval.previousStatus ?? before.status, nextStatus,
+    );
+    const run = await repo.runs.decideApproval(organizationId, approval.productionId, decision, nextStatus);
+    await repo.audit.record({
+      organizationId, userId: 'agent-api',
+      action: decision === 'APPROVED' ? 'production.approved' : 'production.revision_required',
+      resource: 'production', resourceId: approval.productionId,
+      previousState: { status: before.status, approvalStatus: approval.status },
+      newState: { status: run.status, approvalId, decision },
+    });
+    return { approval: decided, run };
+  },
+  usageSummary: async (organizationId: string) => {
+    const events = await repo.usage.list(organizationId);
+    const [productions, aiCalls] = await Promise.all([
+      repo.usage.quota(organizationId, 'PRODUCTIONS'),
+      repo.usage.quota(organizationId, 'AI_CALLS'),
+    ]);
+    const estimatedCostUsd = events.reduce((sum, event) => sum + (event.estimatedCostUsd ?? 0), 0);
+    return {
+      organizationId,
+      totals: {
+        events: events.length,
+        units: events.reduce((sum, event) => sum + (event.units ?? 0), 0),
+        estimatedCostUsd,
+      },
+      quotas: { PRODUCTIONS: productions, AI_CALLS: aiCalls },
+      recentEvents: events.slice(0, 50),
+    };
+  },
   getChannel: (organizationId: string, channelId: string) => repo.channels.get(organizationId, channelId),
 };
 const artifactStorageAdapter = {
@@ -131,18 +239,108 @@ const artifactStorageAdapter = {
   },
 };
 // --- Creative Studio services (local in-memory draft stores; PostgreSQL activation is deferred to VPS deployment) ---
+const studioDataRoot = resolve(process.env.CINEFLOW_STUDIO_DATA_DIR ?? '.cineflow/studio-data');
+class FileProfileStore implements ProfileStore {
+  private directory(organizationId: string) {
+    const organizationKey = createHash('sha256').update(organizationId).digest('hex');
+    return join(studioDataRoot, organizationKey, 'profiles-by-id');
+  }
+  private path(organizationId: string, id: string) {
+    const organizationKey = createHash('sha256').update(organizationId).digest('hex');
+    const profileKey = createHash('sha256').update(id).digest('hex');
+    return join(studioDataRoot, organizationKey, 'profiles-by-id', profileKey + '.json');
+  }
+  private save(profile: ContinuityProfile) {
+    const path = this.path(profile.organizationId, profile.id);
+    mkdirSync(dirname(path), { recursive: true });
+    const temporary = path + '.' + randomUUID() + '.tmp';
+    writeFileSync(temporary, JSON.stringify(profile), { encoding: 'utf8', mode: 0o600 });
+    renameSync(temporary, path);
+  }
+  async create(profile: ContinuityProfile) {
+    const path = this.path(profile.organizationId, profile.id);
+    if (existsSync(path)) throw new Error('profile already exists');
+    this.save(profile);
+    return structuredClone(profile);
+  }
+  async get(organizationId: string, id: string) {
+    const path = this.path(organizationId, id);
+    if (!existsSync(path)) return undefined;
+    return JSON.parse(readFileSync(path, 'utf8')) as ContinuityProfile;
+  }
+  async list(organizationId: string, projectId: string, kind?: ProfileKind) {
+    const directory = this.directory(organizationId);
+    if (!existsSync(directory)) return [];
+    return readdirSync(directory).filter((name) => name.endsWith('.json')).flatMap((name) => {
+      try {
+        const profile = JSON.parse(readFileSync(join(directory, name), 'utf8')) as ContinuityProfile;
+        return profile.organizationId === organizationId && profile.projectId === projectId
+          && (!kind || profile.kind === kind) && !profile.archivedAt ? [profile] : [];
+      } catch { return []; }
+    }).sort((left, right) => left.name.localeCompare(right.name)).map((profile) => structuredClone(profile));
+  }
+  async update(organizationId: string, id: string, expectedVersion: number, patch: Parameters<ProfileStore['update']>[3]) {
+    const current = await this.get(organizationId, id);
+    if (!current) throw new Error('profile not found');
+    if (current.version !== expectedVersion) throw new Error('profile version conflict');
+    if (current.archivedAt) throw new Error('archived profile cannot be changed');
+    const next: ContinuityProfile = { ...current, ...structuredClone(patch), version: current.version + 1, updatedAt: new Date().toISOString() };
+    this.save(next);
+    return structuredClone(next);
+  }
+  async archive(organizationId: string, id: string) {
+    const current = await this.get(organizationId, id);
+    if (!current) throw new Error('profile not found');
+    const now = new Date().toISOString();
+    const next = { ...current, archivedAt: now, updatedAt: now };
+    this.save(next);
+    return structuredClone(next);
+  }
+}
 const imageJobStore = new InMemoryImageGenerationStore();
-const profileService = new ContinuityProfileService(new InMemoryProfileStore());
-const falVideo = process.env.FAL_KEY ? new FalProvider({ apiKey: process.env.FAL_KEY, videoModel: process.env.FAL_VIDEO_MODEL ?? env.FAL_VIDEO_MODEL }) : undefined;
-const videoJobs = new Map<string, { organizationId: string; job: import('@cineflow/providers').VideoGenerationJob }>();
-const higgsfieldKey = process.env.HIGGSFIELD_API_KEY ?? env.HIGGSFIELD_API_KEY;
-const higgsfield = higgsfieldKey ? new HiggsfieldProvider({
-  apiKey: higgsfieldKey,
-  baseUrl: process.env.HIGGSFIELD_BASE_URL ?? env.HIGGSFIELD_BASE_URL,
-  imageModel: process.env.HIGGSFIELD_IMAGE_MODEL ?? env.HIGGSFIELD_IMAGE_MODEL,
-  imageEditModel: process.env.HIGGSFIELD_IMAGE_EDIT_MODEL ?? env.HIGGSFIELD_IMAGE_EDIT_MODEL,
-  imageResolution: (process.env.HIGGSFIELD_IMAGE_RESOLUTION ?? env.HIGGSFIELD_IMAGE_RESOLUTION ?? '1k') as '1k' | '1.5k' | '2k',
-}) : undefined;
+const profileService = new ContinuityProfileService(new FileProfileStore());
+const falVideo = (process.env.FAL_KEY ?? env.FAL_KEY)
+  ? new FalProvider({
+      apiKey: process.env.FAL_KEY ?? env.FAL_KEY,
+      videoModel: process.env.FAL_VIDEO_MODEL ?? env.FAL_VIDEO_MODEL,
+      textVideoModel: process.env.FAL_TEXT_VIDEO_MODEL ?? env.FAL_TEXT_VIDEO_MODEL,
+    })
+  : undefined;
+const generationProviders = new ProviderRegistry();
+if (falVideo) generationProviders.register(falVideo);
+const videoGeneration = new VideoGenerationService(new InMemoryVideoGenerationStore(), {
+  get: (id: string): VideoGenProvider => {
+    const provider = generationProviders.byCapability('video-generation').find((candidate) => candidate.id === id);
+    if (!provider) throw new Error(`video generation provider ${id} is not registered or does not expose video-generation capability`);
+    return provider as VideoGenProvider;
+  },
+}, {
+  estimate: (provider, model, request) => {
+    if (provider !== 'fal' || !['minimax/h3-max-turbo/image-to-video','minimax/h3-max-turbo/text-to-video'].includes(model)) throw new Error('unsupported video provider or model');
+    return request.durationSeconds * 0.015;
+  },
+  authorize: async (organizationId, estimate, maxCostUsd) => {
+    if (estimate > maxCostUsd) throw new Error('estimated video cost exceeds request limit');
+    await repo.usage.enforce(organizationId, 'AI_CALLS', 1);
+  },
+  record: async (organizationId, job, request, estimate) => {
+    await repo.usage.record({
+      schemaVersion: '1.0.0', eventId: 'video_' + job.providerJobId, organizationId,
+      provider: 'fal', operation: 'AI_GENERATION', units: request.durationSeconds,
+      costKind: 'ESTIMATED', estimatedCostUsd: estimate, timestamp: new Date().toISOString(),
+      metadata: { jobId: job.providerJobId, model: job.model, mode: request.mode },
+    });
+  },
+});
+const bytePlusKey = process.env.BYTEPLUS_API_KEY ?? env.BYTEPLUS_API_KEY;
+const seedreamEndpoint = process.env.BYTEPLUS_SEEDREAM_MODEL ?? env.BYTEPLUS_SEEDREAM_MODEL;
+const byteplus = bytePlusKey && seedreamEndpoint
+  ? new BytePlusProvider({
+      apiKey: bytePlusKey,
+      model: seedreamEndpoint,
+      baseUrl: process.env.BYTEPLUS_BASE_URL ?? env.BYTEPLUS_BASE_URL,
+    })
+  : undefined;
 let imageWorker: ImageGenerationWorker;
 const imageQueue = {
   enqueue: async (jobId: string, organizationId: string) => {
@@ -153,34 +351,126 @@ const imageQueue = {
 };
 const imageProviders = {
   get: (id: string) => {
-    if (id !== 'higgsfield' || !higgsfield) throw new Error('Higgsfield is not configured. Add HIGGSFIELD_API_KEY on the server.');
-    return higgsfield;
+    if (id !== 'byteplus' || !byteplus) throw new Error('BytePlus Seedream is not configured. Set BYTEPLUS_API_KEY and BYTEPLUS_SEEDREAM_MODEL on the server.');
+    return byteplus;
   },
 };
 imageWorker = new ImageGenerationWorker(imageJobStore, imageProviders);
 const imageGeneration = new ImageGenerationService(imageJobStore, imageQueue, {
-  estimate: (_provider, model, request) => {
-    if (!model.startsWith('bytedance/seedream/v5.0/pro/')) throw new Error('unsupported image model');
-    const resolution = request.resolution ?? '1k';
-    return resolution === '2k' ? 0.108 : 0.054;
+  estimate: (provider, model, request) => {
+    if (provider !== 'byteplus' || model !== seedreamEndpoint) throw new Error('unsupported image provider or model');
+    if (request.resolution && !['1k', '1.5k', '2k', '1K', '1.5K', '2K'].includes(request.resolution)) throw new Error('Seedream resolution must be 1k, 1.5k or 2k');
+    return Number(process.env.BYTEPLUS_SEEDREAM_ESTIMATED_COST_USD ?? env.BYTEPLUS_SEEDREAM_ESTIMATED_COST_USD ?? 0.045);
   },
   authorize: async (organizationId, estimate, max) => {
     if (estimate > max) throw new Error('image estimate exceeds request budget');
     await repo.usage.enforce(organizationId, 'AI_CALLS', 1);
   },
 });
+const deepseekKey = process.env.DEEPSEEK_API_KEY ?? env.DEEPSEEK_API_KEY;
+const deepseek = deepseekKey ? new DeepSeekProvider({
+  apiKey: deepseekKey,
+  baseUrl: process.env.DEEPSEEK_BASE_URL ?? env.DEEPSEEK_BASE_URL,
+  defaultModel: process.env.DEEPSEEK_MODEL ?? env.DEEPSEEK_MODEL ?? 'deepseek-chat',
+  inputCostPerMillionUsd: Number(process.env.DEEPSEEK_INPUT_COST_PER_MILLION_USD ?? env.DEEPSEEK_INPUT_COST_PER_MILLION_USD ?? 0),
+  outputCostPerMillionUsd: Number(process.env.DEEPSEEK_OUTPUT_COST_PER_MILLION_USD ?? env.DEEPSEEK_OUTPUT_COST_PER_MILLION_USD ?? 0),
+}) : undefined;
+const firecrawlKey = process.env.FIRECRAWL_API_KEY ?? env.FIRECRAWL_API_KEY;
+const firecrawlBaseUrl = process.env.FIRECRAWL_BASE_URL ?? env.FIRECRAWL_BASE_URL;
+const firecrawl = firecrawlKey || firecrawlBaseUrl ? new FirecrawlProvider({ apiKey: firecrawlKey, baseUrl: firecrawlBaseUrl }) : undefined;
+const searxngBaseUrl = process.env.SEARXNG_BASE_URL ?? env.SEARXNG_BASE_URL;
+const searxng = searxngBaseUrl ? new SearxngProvider({ baseUrl: searxngBaseUrl }) : undefined;
+const sfxLibraryDirectory = process.env.CINEFLOW_SFX_LIBRARY_DIR ?? env.CINEFLOW_SFX_LIBRARY_DIR ?? 'assets/sfx-library';
+const sfxLibraryOrganizationId = process.env.CINEFLOW_SFX_LIBRARY_ORGANIZATION_ID ?? env.CINEFLOW_SFX_LIBRARY_ORGANIZATION_ID ?? process.env.CINEFLOW_MCP_ORGANIZATION_ID ?? env.CINEFLOW_MCP_ORGANIZATION_ID ?? 'default';
+const sfxDirectory = process.env.CINEFLOW_SFX_DIR ?? env.CINEFLOW_SFX_DIR ?? 'assets/sfx';
+process.env.CINEFLOW_SFX_DIR ??= sfxDirectory;
+const researchService = {
+  research: async (query: string) => {
+    if (!firecrawl && !searxng) throw new Error('Configure FIRECRAWL_API_KEY/FIRECRAWL_BASE_URL or SEARXNG_BASE_URL to enable web research');
+    let results: Awaited<ReturnType<FirecrawlProvider['search']>>;
+    let provider: 'firecrawl' | 'searxng' = firecrawl ? 'firecrawl' : 'searxng';
+    try { results = await (firecrawl ?? searxng!).search({ query, limit: 6 }); }
+    catch (error) {
+      if (!searxng || !firecrawl) throw error;
+      provider = 'searxng';
+      results = await searxng.search({ query, limit: 6 });
+    }
+    if (provider === 'firecrawl' && firecrawl) {
+      return await Promise.all(results.slice(0, 5).map(async (source) => {
+        try { return await firecrawl.scrape({ url: source.url, maxLength: 12000 }); }
+        catch { return source; }
+      }));
+    }
+    return results;
+  },
+};
+const creativeService = {
+  generate: async (kind: string, input: Record<string, unknown>) => {
+    if (!deepseek) throw new Error('DEEPSEEK_API_KEY is not configured on the CINEFLOW server');
+    const storedResearch = studioDocuments.get(String(input.organizationId ?? '') + ':' + String(input.projectId ?? 'default') + ':research');
+    const savedSources = (storedResearch?.content as { sources?: unknown[] } | undefined)?.sources ?? [];
+    const sources = Array.isArray(input.sources) ? input.sources : savedSources;
+    const organizationId = String(input.organizationId ?? '');
+    const projectId = String(input.projectId ?? 'default');
+    const [allCharacters, allEnvironments] = await Promise.all([
+      profileService.listCharacters(organizationId, projectId),
+      profileService.listEnvironments(organizationId, projectId),
+    ]);
+    const characterIds = Array.isArray(input.characterIds) ? input.characterIds.map(String) : [];
+    const environmentIds = Array.isArray(input.environmentIds) ? input.environmentIds.map(String) : [];
+    const continuity = {
+      characters: allCharacters.filter((profile) => characterIds.length === 0 || characterIds.includes(profile.id)).map((profile) => ({
+        id: profile.id, name: profile.name, description: profile.description,
+        canonicalTraits: profile.canonicalTraits, referenceAssetIds: profile.referenceAssetIds,
+      })),
+      environments: allEnvironments.filter((profile) => environmentIds.length === 0 || environmentIds.includes(profile.id)).map((profile) => ({
+        id: profile.id, name: profile.name, description: profile.description,
+        canonicalTraits: profile.canonicalTraits, referenceAssetIds: profile.referenceAssetIds,
+      })),
+    };
+    const continuityContext = JSON.stringify(continuity);
+    const sourceContext = sources.map((source, index) => {
+      const item = source as { title?: string; url?: string; markdown?: string };
+      return `SOURCE ${index + 1}: ${item.title ?? 'Untitled'}\nURL: ${item.url ?? ''}\n${(item.markdown ?? '').slice(0, 10000)}`;
+    }).join('\n\n');
+    const instructions: Record<string, string> = {
+      story_brief: 'Create a production-ready story brief with premise, audience, angle, key questions, narrative arc, evidence needs and risks.',
+      script: 'Write a complete documentary/video script with narration, scene headings, on-screen text and visual direction. Keep factual claims tied to the supplied source material and mark claims needing verification.',
+      creative_blueprint: 'Create a creative blueprint with visual language, tone, pacing, shot grammar, sound direction, a restrained sound-effects palette, music direction, intentional silence rules, continuity rules and channel adaptation.',
+      scene_plan: 'Create a scene-by-scene plan with scene ID, purpose, narration, visual description, shot size, camera movement, location, duration, continuity references and specific sound design cues. For each useful effect, provide a concise searchable sound description, scene-local timing, duration and whether it is ambience, impact, movement or transition. Do not force effects into every scene. Return valid JSON.',
+      storyboard: 'Turn the supplied scene plan into a storyboard of ordered shots. Include sound cues only where they improve the scene, with a searchable description and intended timing. Return valid JSON with sceneId, title, shot, durationSeconds, narration, visualDescription, cameraMovement, referenceNeeds and soundCues.',
+    };
+    const completion = await deepseek.complete({
+      model: process.env.DEEPSEEK_MODEL ?? env.DEEPSEEK_MODEL ?? 'deepseek-chat',
+      messages: [
+        { role: 'system', content: 'You are the CINEFLOW creative production engine. Follow the requested output format, avoid invented facts, preserve source URLs and distinguish verified information from assumptions.' },
+        { role: 'user', content: `TASK: ${instructions[kind] ?? 'Create the requested production document.'}\n\nINPUT:\n${JSON.stringify(input)}\n\nRESEARCH SOURCES:\n${sourceContext}\n\nCONTINUITY BIBLE:\n${continuityContext}\nTreat supplied canonical character and environment traits as locked continuity requirements. Keep names, appearance, wardrobe, proportions, locations and defining details consistent across scenes. Preserve reference asset IDs in the output where relevant.\n\nReturn the requested document only. Include source URLs where factual claims rely on research.` },
+      ],
+      temperature: 0.4,
+      maxTokens: 8000,
+      ...(kind === 'scene_plan' || kind === 'storyboard' ? { jsonSchema: { type: 'object', properties: { scenes: { type: 'array', items: { type: 'object' } } }, required: ['scenes'] } } : {}),
+    });
+    return { content: completion.structured ?? completion.text, model: completion.model, usage: completion.usage };
+  },
+};
 const studioDocuments = new Map<string, { documentType: string; content: unknown; version: number; updatedAt: string }>();
+const studioDataRoot = resolve(process.env.CINEFLOW_STUDIO_DATA_DIR ?? '.cineflow/studio-data');
+function studioTimelinePath(organizationId: string, projectId: string) {
+  const organizationKey = createHash('sha256').update(organizationId).digest('hex');
+  const projectKey = createHash('sha256').update(projectId).digest('hex');
+  return join(studioDataRoot, organizationKey, projectKey, 'timeline.json');
+}
 const studioBackend = {
   handle: async ({ organizationId, userId, action, payload }: { organizationId: string; userId: string; action: string; payload: unknown }) => {
     const input = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
     const projectId = String(input.projectId ?? 'default');
     if (action === 'images' && input.idempotencyKey) {
-      if (!higgsfield) throw new Error('Higgsfield is not configured. Add HIGGSFIELD_API_KEY to the server environment.');
+      if (!byteplus) throw new Error('BytePlus Seedream is not configured. Set BYTEPLUS_API_KEY and BYTEPLUS_SEEDREAM_MODEL on the server.');
       const result = await imageGeneration.create({
         organizationId, projectId, createdBy: userId,
         idempotencyKey: String(input.idempotencyKey),
-        provider: String(input.provider ?? 'higgsfield'),
-        model: String(input.model ?? 'bytedance/seedream/v5.0/pro/text-to-image'),
+        provider: String(input.provider ?? 'byteplus'),
+        model: String(input.model ?? seedreamEndpoint),
         request: input.request as { prompt: string; aspectRatio?: 'landscape' | 'portrait' | 'square'; resolution?: string; negativePrompt?: string; referenceImageUrls?: string[] },
         maxCostUsd: Number(input.maxCostUsd ?? 0.1),
       });
@@ -189,7 +479,7 @@ const studioBackend = {
           schemaVersion: '1.0.0',
           eventId: 'usage_' + result.job.jobId,
           organizationId,
-          provider: 'higgsfield',
+          provider: 'byteplus',
           operation: 'AI_GENERATION',
           units: 1,
           costKind: 'ESTIMATED',
@@ -225,16 +515,29 @@ const studioBackend = {
     if (action === 'environments/update') return { profile: await profileService.update(organizationId, String(input.id), Number(input.expectedVersion), input.patch as never) };
     if (action === 'environments/archive') return { profile: await profileService.archive(organizationId, String(input.id)) };
     if (action === 'environments') return { profiles: await profileService.listEnvironments(organizationId, projectId) };
-    if (action === 'documents/storyboard' || action === 'documents/timeline') {
-      const type = action.endsWith('storyboard') ? 'storyboard' : 'timeline';
+    const documentMatch = action.match(/^documents\/(research|creative_brief|script|creative_blueprint|scene_plan|storyboard|timeline)$/);
+    if (documentMatch) {
+      const type = documentMatch[1]!;
       const key = organizationId + ':' + projectId + ':' + type;
       if (input.content !== undefined) {
         const previous = studioDocuments.get(key);
         const record = { documentType: type, content: input.content, version: (previous?.version ?? 0) + 1, updatedAt: new Date().toISOString() };
         studioDocuments.set(key, record);
+        if (type === 'timeline') {
+          const path = studioTimelinePath(organizationId, projectId);
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, JSON.stringify(record), { encoding: 'utf8', mode: 0o600 });
+        }
         return { document: record };
       }
-      return { document: studioDocuments.get(key) ?? { documentType: type, content: null, version: 0 } };
+      let saved = studioDocuments.get(key);
+      if (!saved && type === 'timeline') {
+        try {
+          saved = JSON.parse(readFileSync(studioTimelinePath(organizationId, projectId), 'utf8')) as typeof saved;
+          if (saved) studioDocuments.set(key, saved);
+        } catch { /* no saved timeline yet */ }
+      }
+      return { document: saved ?? { documentType: type, content: null, version: 0 } };
     }
     throw new Error('unknown Creative Studio action: ' + action);
   },
@@ -246,7 +549,7 @@ const agentApi = new AgentApi({
   artifacts: artifactStorageAdapter as never,
 });
 
-export { db, repo, agentKeys, artifacts, controlPlane, productionService, agentApi, imageGeneration, studioBackend, falVideo, videoJobs };
+export { db, repo, agentKeys, artifacts, controlPlane, productionService, agentApi, imageGeneration, studioBackend, falVideo };
 
 // --- HTTP server ---
 export function startServer(port = 8080) {
@@ -272,76 +575,366 @@ export function startServer(port = 8080) {
   const base = createCineflowServer(web, agentRoutes, staticDir) as unknown as (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void;
   const server = createServer(async (req, res) => {
 
-    // Stateless Streamable HTTP MCP endpoint. A scoped deployment token is required.
+    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
+    // Stateless Streamable HTTP MCP endpoint. All tools call the same application services as REST and Studio.
     if (url.pathname === '/mcp' && req.method === 'POST') {
-      const expected = process.env.CINEFLOW_MCP_TOKEN;
-      const supplied = (req.headers.authorization ?? '').replace(/^Bearer\\s+/i, '');
-      if (!expected || supplied !== expected) {
-        res.writeHead(401, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'unauthorized' } }));
-        return;
+      const expected = process.env.CINEFLOW_MCP_TOKEN ?? env.CINEFLOW_MCP_TOKEN;
+      const authorization = req.headers.authorization ?? '';
+      const supplied = authorization.match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
+      const masterTokenAuthorized = Boolean(expected && supplied.length === expected.length && timingSafeEqual(Buffer.from(supplied, 'utf8'), Buffer.from(expected, 'utf8')));
+      let scopedAgentContext: Awaited<ReturnType<AgentApi['authenticate']>> | undefined;
+      if (!masterTokenAuthorized) {
+        try { scopedAgentContext = await agentApi.authenticate(supplied); }
+        catch {
+          res.writeHead(401, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'unauthorized' } }));
+          return;
+        }
       }
       let body = '';
-      for await (const chunk of req) body += chunk;
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 1_000_000) {
+          res.writeHead(413, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'request body too large' } }));
+          return;
+        }
+      }
       let rpc: { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
       try { rpc = JSON.parse(body) as typeof rpc; } catch {
         res.writeHead(400, { 'content-type': 'application/json' }); res.end('{}'); return;
       }
       const id = rpc.id ?? null;
+      const organizationId = scopedAgentContext?.organizationId ?? process.env.CINEFLOW_MCP_ORGANIZATION_ID ?? env.CINEFLOW_MCP_ORGANIZATION_ID ?? 'default';
+      const userId = scopedAgentContext ? 'agent:' + scopedAgentContext.key.keyId : process.env.CINEFLOW_MCP_USER_ID ?? env.CINEFLOW_MCP_USER_ID ?? 'mcp-agent';
+      const objectSchema = (properties: Record<string, unknown>, required: string[] = []) => ({
+        type: 'object', properties, required, additionalProperties: false,
+      });
+      const stringField = { type: 'string' };
+      const project = { type: 'string', description: 'CINEFLOW project ID' };
+      const idempotency = { type: 'string', minLength: 8 };
+      const tools = [
+        { name: 'cineflow_create_agent_key', description: 'Create a new scoped agent API key. Master MCP token only. The raw key is returned once and must be stored securely by the caller.', inputSchema: objectSchema({ keyId: stringField, label: stringField, scopes: { type: 'array', items: { type: 'string', enum: ['production:create','production:read','production:control','artifact:read','quality:read','channel:read','research:read','studio:read','studio:write','generation:image','generation:video','generation:read','generation:cancel','audio:search','audio:import'] }, minItems: 1, uniqueItems: true } }, ['keyId','label','scopes']) },
+        { name: 'cineflow_list_agent_keys', description: 'List agent keys for this organization without exposing key hashes or raw secrets. Master MCP token only.', inputSchema: objectSchema({}) },
+        { name: 'cineflow_revoke_agent_key', description: 'Revoke an agent API key. Master MCP token only.', inputSchema: objectSchema({ keyId: stringField }, ['keyId']) },
+        { name: 'cineflow_list_available_models', description: 'List configured image, video and language models available to this CINEFLOW deployment.', inputSchema: objectSchema({}) },
+        { name: 'cineflow_research_topic', description: 'Search the web and collect source material for a production topic. Requires configured Firecrawl or SearXNG.', inputSchema: objectSchema({ projectId: project, query: stringField }, ['query']) },
+        { name: 'cineflow_search_sound_effects', description: 'Search the locally installed, license-accepted sound-effects library by filename, folder and metadata. No external API key or recurring provider fee is required.', inputSchema: objectSchema({ projectId: project, query: stringField, limit: { type: 'integer', minimum: 1, maximum: 50 } }, ['query']) },
+        { name: 'cineflow_import_sound_effect', description: 'Select a sound from the local licensed library, copy it into the renderer working audio directory and return a timeline synchronization cue. Sound files remain local and are only used synchronized in the user’s video projects.', inputSchema: objectSchema({ projectId: project, soundId: stringField, startMs: { type: 'integer', minimum: 0 }, sceneId: stringField }, ['soundId','startMs']) },
+        { name: 'cineflow_create_story_brief', description: 'Create a sourced story brief with DeepSeek from a topic and optional research.', inputSchema: objectSchema({ projectId: project, topic: stringField, audience: stringField, duration: stringField, sources: { type: 'array', items: { type: 'object' } } }, ['topic']) },
+        { name: 'cineflow_generate_script', description: 'Generate a video or documentary script with DeepSeek and save it to the project.', inputSchema: objectSchema({ projectId: project, topic: stringField, brief: {}, audience: stringField, duration: stringField, tone: stringField, sources: { type: 'array', items: { type: 'object' } } }, ['topic']) },
+        { name: 'cineflow_create_creative_blueprint', description: 'Create the creative direction and visual language for a production.', inputSchema: objectSchema({ projectId: project, script: {}, channel: stringField, visualStyle: stringField, tone: stringField }, ['script']) },
+        { name: 'cineflow_create_scene_plan', description: 'Create a structured scene plan from a script and creative brief.', inputSchema: objectSchema({ projectId: project, script: {}, brief: {}, targetDuration: stringField, channel: stringField }, ['script']) },
+        { name: 'cineflow_generate_storyboard', description: 'Turn a scene plan into a structured storyboard for the Studio.', inputSchema: objectSchema({ projectId: project, scenePlan: {}, characterIds: { type: 'array', items: stringField }, environmentIds: { type: 'array', items: stringField } }, ['scenePlan']) },
+        { name: 'cineflow_get_document', description: 'Read a saved research, brief, script, creative blueprint, scene plan, storyboard or timeline document.', inputSchema: objectSchema({ projectId: project, documentType: { type: 'string', enum: ['research','creative_brief','script','creative_blueprint','scene_plan','storyboard','timeline'] } }, ['documentType']) },
+        { name: 'cineflow_update_document', description: 'Save or revise a project production document.', inputSchema: objectSchema({ projectId: project, documentType: { type: 'string', enum: ['research','creative_brief','script','creative_blueprint','scene_plan','storyboard','timeline'] }, content: {} }, ['documentType','content']) },
+        { name: 'cineflow_estimate_generation_cost', description: 'Estimate image or video generation cost before submitting a paid job.', inputSchema: objectSchema({ kind: { type: 'string', enum: ['image','video'] }, model: stringField, durationSeconds: { type: 'number', minimum: 1 }, resolution: stringField }, ['kind','model']) },
+        { name: 'cineflow_generate_image', description: 'Generate a Seedream image through BytePlus ModelArk. Returns an asynchronous CINEFLOW image job.', inputSchema: objectSchema({ prompt: stringField, projectId: project, aspectRatio: { type: 'string', enum: ['landscape','portrait','square'] }, resolution: { type: 'string', enum: ['1k','1.5k','2k'] }, referenceImageUrls: { type: 'array', items: stringField, maxItems: 10 }, maxCostUsd: { type: 'number', minimum: 0 }, idempotencyKey: idempotency }, ['prompt','idempotencyKey']) },
+        { name: 'cineflow_list_image_jobs', description: 'List image generation jobs for a project.', inputSchema: objectSchema({ projectId: project }) },
+        { name: 'cineflow_get_image_job', description: 'Get an image generation job and its output.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
+        { name: 'cineflow_cancel_image_job', description: 'Cancel an image generation job.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
+        { name: 'cineflow_submit_video_generation', description: 'Submit an asynchronous MiniMax H3 Max Turbo text-to-video or image-to-video job through fal.ai.', inputSchema: objectSchema({ mode: { type: 'string', enum: ['text-to-video','image-to-video'] }, prompt: stringField, imageUrl: stringField, durationSeconds: { type: 'number', minimum: 2, maximum: 30 }, resolution: { type: 'string', enum: ['480P','768P','1080P'] }, projectId: project, maxCostUsd: { type: 'number', minimum: 0 }, idempotencyKey: idempotency }, ['mode','prompt','durationSeconds','idempotencyKey']) },
+        { name: 'cineflow_list_video_jobs', description: 'List video generation jobs for a project.', inputSchema: objectSchema({ projectId: project }) },
+        { name: 'cineflow_get_video_job', description: 'Poll a fal video job and return the output URL when ready.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
+        { name: 'cineflow_cancel_video_job', description: 'Cancel a queued fal video generation job when the provider permits it.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
+        { name: 'cineflow_create_character', description: 'Create a versioned character profile for visual continuity.', inputSchema: objectSchema({ projectId: project, name: stringField, description: stringField, canonicalTraits: { type: 'object' }, referenceAssetIds: { type: 'array', items: stringField } }, ['name']) },
+        { name: 'cineflow_list_characters', description: 'List project character profiles.', inputSchema: objectSchema({ projectId: project }) },
+        { name: 'cineflow_update_character', description: 'Update a character profile using optimistic version checking.', inputSchema: objectSchema({ id: stringField, expectedVersion: { type: 'integer', minimum: 1 }, patch: { type: 'object' } }, ['id','expectedVersion','patch']) },
+        { name: 'cineflow_archive_character', description: 'Archive a character profile.', inputSchema: objectSchema({ id: stringField }, ['id']) },
+        { name: 'cineflow_create_environment', description: 'Create a versioned environment profile for visual continuity.', inputSchema: objectSchema({ projectId: project, name: stringField, description: stringField, canonicalTraits: { type: 'object' }, referenceAssetIds: { type: 'array', items: stringField } }, ['name']) },
+        { name: 'cineflow_list_environments', description: 'List project environment profiles.', inputSchema: objectSchema({ projectId: project }) },
+        { name: 'cineflow_update_environment', description: 'Update an environment profile using optimistic version checking.', inputSchema: objectSchema({ id: stringField, expectedVersion: { type: 'integer', minimum: 1 }, patch: { type: 'object' } }, ['id','expectedVersion','patch']) },
+        { name: 'cineflow_archive_environment', description: 'Archive an environment profile.', inputSchema: objectSchema({ id: stringField }, ['id']) },
+        { name: 'cineflow_get_storyboard', description: 'Read the project storyboard document.', inputSchema: objectSchema({ projectId: project }) },
+        { name: 'cineflow_update_storyboard', description: 'Save the project storyboard document.', inputSchema: objectSchema({ projectId: project, content: {} }, ['content']) },
+        { name: 'cineflow_get_timeline', description: 'Read the project timeline draft.', inputSchema: objectSchema({ projectId: project }) },
+        { name: 'cineflow_update_timeline', description: 'Save a canonical TimelinePlan draft. A valid saved plan is consumed by the authoritative EditPlan and RenderPlan render pipeline.', inputSchema: objectSchema({ projectId: project, content: {} }, ['content']) },
+        { name: 'cineflow_request_revision', description: 'Mark a production as requiring revision and record the reason before an agent edits and retries it.', inputSchema: objectSchema({ productionId: stringField, reason: stringField }, ['productionId','reason']) },
+        { name: 'cineflow_list_pending_approvals', description: 'List pending human approval decisions for this organization.', inputSchema: objectSchema({}) },
+        { name: 'cineflow_decide_approval', description: 'Record an approval decision and update the related production state.', inputSchema: objectSchema({ approvalId: stringField, decision: { type: 'string', enum: ['APPROVED','REJECTED','REVISION_REQUESTED'] } }, ['approvalId','decision']) },
+        { name: 'cineflow_get_usage_summary', description: 'Read usage totals, estimated spend and production/AI quotas for this organization.', inputSchema: objectSchema({}) },
+        { name: 'cineflow_create_production', description: 'Create a production using an existing organization channel and project.', inputSchema: objectSchema({ channelId: stringField, projectId: project, topic: stringField, llmProvider: { type: 'string', enum: ['OPENAI','ANTHROPIC','DEEPSEEK'] }, idempotencyKey: stringField }, ['channelId','topic']) },
+        { name: 'cineflow_list_productions', description: 'List productions visible to the authenticated CINEFLOW organization.', inputSchema: objectSchema({ channelId: stringField, projectId: project }) },
+        { name: 'cineflow_get_production', description: 'Get production status and metadata.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+        { name: 'cineflow_get_quality_status', description: 'Read quality status and stage results for a production.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+        { name: 'cineflow_list_production_artifacts', description: 'List artifacts created by a production.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+        { name: 'cineflow_get_artifact_download', description: 'Get a short-lived signed download URL for an artifact owned by the authenticated organization.', inputSchema: objectSchema({ artifactId: stringField }, ['artifactId']) },
+        { name: 'cineflow_start_production', description: 'Start an existing production through the canonical CINEFLOW production pipeline.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+        { name: 'cineflow_pause_production', description: 'Pause a running production.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+        { name: 'cineflow_resume_production', description: 'Resume a paused production.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+        { name: 'cineflow_cancel_production', description: 'Cancel a production.', inputSchema: objectSchema({ productionId: stringField, reason: stringField }, ['productionId']) },
+        { name: 'cineflow_retry_production', description: 'Retry a failed production.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
+      ];
+      const validateToolArguments = (toolName: string, input: Record<string, unknown>) => {
+        const definition = tools.find((tool) => tool.name === toolName);
+        if (!definition) throw new Error('unknown CINEFLOW MCP tool: ' + toolName);
+        const schema = definition.inputSchema as {
+          properties?: Record<string, { type?: string; enum?: unknown[]; minLength?: number; maxLength?: number; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; uniqueItems?: boolean; items?: { type?: string } }>;
+          required?: string[];
+          additionalProperties?: boolean;
+        };
+        const properties = schema.properties ?? {};
+        for (const key of schema.required ?? []) {
+          if (!(key in input)) throw new Error(`MCP tool ${toolName} requires argument ${key}`);
+        }
+        for (const [key, value] of Object.entries(input)) {
+          const rule = properties[key];
+          if (!rule) {
+            if (schema.additionalProperties === false) throw new Error(`MCP tool ${toolName} does not accept argument ${key}`);
+            continue;
+          }
+          if (value === null || value === undefined) throw new Error(`MCP argument ${key} cannot be null`);
+          const validType = rule.type === undefined
+            || (rule.type === 'string' && typeof value === 'string')
+            || (rule.type === 'number' && typeof value === 'number' && Number.isFinite(value))
+            || (rule.type === 'integer' && typeof value === 'number' && Number.isInteger(value))
+            || (rule.type === 'boolean' && typeof value === 'boolean')
+            || (rule.type === 'object' && typeof value === 'object' && !Array.isArray(value))
+            || (rule.type === 'array' && Array.isArray(value));
+          if (!validType) throw new Error(`MCP argument ${key} must be ${rule.type ?? 'a valid value'}`);
+          if (rule.enum && !rule.enum.includes(value)) throw new Error(`MCP argument ${key} has an unsupported value`);
+          if (typeof value === 'string') {
+            if (rule.minLength !== undefined && value.length < rule.minLength) throw new Error(`MCP argument ${key} is too short`);
+            if (rule.maxLength !== undefined && value.length > rule.maxLength) throw new Error(`MCP argument ${key} is too long`);
+          }
+          if (typeof value === 'number') {
+            if (rule.minimum !== undefined && value < rule.minimum) throw new Error(`MCP argument ${key} is below its minimum`);
+            if (rule.maximum !== undefined && value > rule.maximum) throw new Error(`MCP argument ${key} exceeds its maximum`);
+          }
+          if (Array.isArray(value)) {
+            if (rule.minItems !== undefined && value.length < rule.minItems) throw new Error(`MCP argument ${key} has too few items`);
+            if (rule.maxItems !== undefined && value.length > rule.maxItems) throw new Error(`MCP argument ${key} has too many items`);
+            if (rule.uniqueItems && new Set(value.map((item) => JSON.stringify(item))).size !== value.length) throw new Error(`MCP argument ${key} must contain unique items`);
+            if (rule.items?.type) {
+              const itemType = rule.items.type;
+              if (value.some((item) => itemType === 'string' ? typeof item !== 'string' : itemType === 'object' ? typeof item !== 'object' || item === null || Array.isArray(item) : false)) {
+                throw new Error(`MCP argument ${key} contains an invalid item`);
+              }
+            }
+          }
+        }
+      };
       const result = async (): Promise<unknown> => {
         if (rpc.method === 'initialize') return {
           protocolVersion: '2025-06-18',
           capabilities: { tools: {} },
-          serverInfo: { name: 'cineflow', version: '0.2.0' },
+          serverInfo: { name: 'cineflow', version: '0.3.0' },
         };
         if (rpc.method === 'notifications/initialized') return {};
         if (rpc.method === 'ping') return {};
-        if (rpc.method === 'tools/list') return { tools: [
-          { name: 'cineflow_generate_image', description: 'Generate a Seedream image through the configured Studio image provider. Returns a generation job.', inputSchema: { type: 'object', properties: { prompt: { type: 'string' }, projectId: { type: 'string' }, aspectRatio: { type: 'string', enum: ['landscape','portrait','square'] }, resolution: { type: 'string', enum: ['1k','1.5k','2k'] }, maxCostUsd: { type: 'number' }, idempotencyKey: { type: 'string' } }, required: ['prompt','idempotencyKey'] } },
-          { name: 'cineflow_submit_image_to_video', description: 'Animate an existing image with MiniMax H3 Max Turbo on fal. Returns a provider job ID.', inputSchema: { type: 'object', properties: { imageUrl: { type: 'string' }, prompt: { type: 'string' }, durationSeconds: { type: 'number' }, projectId: { type: 'string' }, aspectRatio: { type: 'string', enum: ['landscape','portrait','square'] } }, required: ['imageUrl','prompt','durationSeconds'] } },
-          { name: 'cineflow_get_video_job', description: 'Check a MiniMax video generation job and retrieve its output URL when complete.', inputSchema: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] } },
-          { name: 'cineflow_update_storyboard', description: 'Save the complete storyboard document for a project.', inputSchema: { type: 'object', properties: { projectId: { type: 'string' }, content: {} }, required: ['content'] } },
-          { name: 'cineflow_update_timeline', description: 'Save the complete ordered scene timeline for a project before rendering.', inputSchema: { type: 'object', properties: { projectId: { type: 'string' }, content: {} }, required: ['content'] } },
-          { name: 'cineflow_get_timeline', description: 'Read the saved timeline document for a project.', inputSchema: { type: 'object', properties: { projectId: { type: 'string' } } } },
-          { name: 'cineflow_get_production', description: 'Read production status and metadata.', inputSchema: { type: 'object', properties: { productionId: { type: 'string' } }, required: ['productionId'] } },
-          { name: 'cineflow_start_production', description: 'Start an existing production using CINEFLOW production services and canonical render workflow.', inputSchema: { type: 'object', properties: { productionId: { type: 'string' } }, required: ['productionId'] } }
-        ] };
+        if (rpc.method === 'tools/list') return { tools };
         if (rpc.method !== 'tools/call') throw new Error('unsupported MCP method');
         const params = rpc.params ?? {};
         const name = String(params.name ?? '');
         const args = (params.arguments ?? {}) as Record<string, unknown>;
-        const organizationId = process.env.CINEFLOW_MCP_ORGANIZATION_ID ?? 'default';
-        const userId = process.env.CINEFLOW_MCP_USER_ID ?? 'mcp-agent';
+        if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('MCP tool arguments must be an object');
+        validateToolArguments(name, args);
+        const pid = String(args.projectId ?? 'default');
+        const requiredScope = name === 'cineflow_import_sound_effect' ? 'audio:import'
+          : name === 'cineflow_search_sound_effects' ? 'audio:search'
+          : name === 'cineflow_research_topic' ? 'research:read'
+          : name === 'cineflow_generate_image' ? 'generation:image'
+          : name === 'cineflow_submit_video_generation' ? 'generation:video'
+          : name === 'cineflow_cancel_video_job' || name === 'cineflow_cancel_image_job' ? 'generation:cancel'
+          : name === 'cineflow_get_video_job' || name === 'cineflow_list_video_jobs' || name === 'cineflow_get_image_job' || name === 'cineflow_list_image_jobs' || name === 'cineflow_estimate_generation_cost' || name === 'cineflow_list_available_models' ? 'generation:read'
+          : name === 'cineflow_create_production' ? 'production:create'
+          : name === 'cineflow_request_revision' || name === 'cineflow_decide_approval' ? 'production:control'
+          : name === 'cineflow_list_pending_approvals' || name === 'cineflow_get_usage_summary' ? 'production:read'
+          : name === 'cineflow_get_quality_status' ? 'quality:read'
+          : name === 'cineflow_list_production_artifacts' || name === 'cineflow_get_artifact_download' ? 'artifact:read'
+          : name === 'cineflow_get_production' || name === 'cineflow_list_productions' ? 'production:read'
+          : name === 'cineflow_start_production' || name === 'cineflow_pause_production' || name === 'cineflow_resume_production' || name === 'cineflow_cancel_production' || name === 'cineflow_retry_production' ? 'production:control'
+          : name === 'cineflow_get_document' || name === 'cineflow_get_storyboard' || name === 'cineflow_get_timeline' || name === 'cineflow_list_characters' || name === 'cineflow_list_environments' ? 'studio:read'
+          : name === 'cineflow_create_story_brief' || name === 'cineflow_generate_script' || name === 'cineflow_create_creative_blueprint' || name === 'cineflow_create_scene_plan' || name === 'cineflow_generate_storyboard' || name === 'cineflow_update_document' || name === 'cineflow_create_character' || name === 'cineflow_update_character' || name === 'cineflow_archive_character' || name === 'cineflow_create_environment' || name === 'cineflow_update_environment' || name === 'cineflow_archive_environment' || name === 'cineflow_update_storyboard' || name === 'cineflow_update_timeline' ? 'studio:write' : undefined;
+        if (scopedAgentContext && !requiredScope) throw new Error(`MCP tool ${name} has no configured agent scope and is denied by default`);
+        if (scopedAgentContext && !scopedAgentContext.key.scopes.includes(requiredScope as never)) {
+          throw new Error(`agent key lacks scope ${requiredScope}`);
+        }
         let value: unknown;
-        if (name === 'cineflow_generate_image') {
-          const request = { prompt: String(args.prompt ?? ''), aspectRatio: args.aspectRatio as 'landscape'|'portrait'|'square'|undefined, resolution: String(args.resolution ?? '1k') };
-          const created = await imageGeneration.create({ organizationId, projectId: String(args.projectId ?? 'default'), createdBy: userId, idempotencyKey: String(args.idempotencyKey), provider: 'higgsfield', model: 'bytedance/seedream/v5.0/pro/text-to-image', request, maxCostUsd: Number(args.maxCostUsd ?? 0.1) });
+        if (name === 'cineflow_create_agent_key' || name === 'cineflow_list_agent_keys' || name === 'cineflow_revoke_agent_key') {
+          if (!masterTokenAuthorized) throw new Error('agent key administration requires the CINEFLOW master MCP token');
+          if (name === 'cineflow_create_agent_key') {
+            const created = await agentApi.createAgentKey(organizationId, {
+              keyId: String(args.keyId), label: String(args.label), scopes: (Array.isArray(args.scopes) ? args.scopes.map(String) : []) as never,
+            });
+            const { keyHash: _keyHash, ...publicKey } = created.key;
+            value = { rawKey: created.rawKey, key: publicKey };
+          } else if (name === 'cineflow_list_agent_keys') {
+            const keys = await agentKeys.list(organizationId);
+            value = keys.map(({ keyHash: _keyHash, ...key }) => key);
+          } else {
+            await agentKeys.revoke(organizationId, String(args.keyId));
+            value = { keyId: String(args.keyId), status: 'REVOKED' };
+          }
+        } else if (name === 'cineflow_search_sound_effects') {
+          if (organizationId !== sfxLibraryOrganizationId) throw new Error('The installed sound library is licensed to a different organization. Configure a separate licensed library for this organization.');
+          const items = await searchLocalSoundEffects({
+            libraryDirectory: sfxLibraryDirectory,
+            query: String(args.query ?? ''),
+            limit: Number(args.limit ?? 20),
+          });
+          value = {
+            provider: 'local-library',
+            items,
+            note: 'Search results come only from the locally installed library. Sonniss bundle sounds are for synchronized project use and must never be redistributed as standalone files or used for AI training.',
+          };
+        } else if (name === 'cineflow_import_sound_effect') {
+          if (organizationId !== sfxLibraryOrganizationId) throw new Error('The installed sound library is licensed to a different organization. Configure a separate licensed library for this organization.');
+          value = await importLocalSoundEffect({
+            libraryDirectory: sfxLibraryDirectory,
+            assetDirectory: sfxDirectory,
+            soundId: String(args.soundId ?? ''),
+            startMs: Number(args.startMs),
+            sceneId: args.sceneId === undefined ? undefined : String(args.sceneId),
+          });
+        } else if (name === 'cineflow_research_topic') {
+          const sources = await researchService.research(String(args.query ?? ''));
+          value = { sources };
+          await studioBackend.handle({ organizationId, userId, action: 'documents/research', payload: { projectId: pid, content: value } });
+        } else if (name === 'cineflow_create_story_brief' || name === 'cineflow_generate_script' || name === 'cineflow_create_creative_blueprint' || name === 'cineflow_create_scene_plan' || name === 'cineflow_generate_storyboard') {
+          const kind = name === 'cineflow_create_story_brief' ? 'story_brief'
+            : name === 'cineflow_generate_script' ? 'script'
+            : name === 'cineflow_create_creative_blueprint' ? 'creative_blueprint'
+            : name === 'cineflow_create_scene_plan' ? 'scene_plan' : 'storyboard';
+          const documentType = kind === 'story_brief' ? 'creative_brief' : kind;
+          value = await creativeService.generate(kind, { ...args, organizationId, projectId: pid });
+          await studioBackend.handle({ organizationId, userId, action: 'documents/' + documentType, payload: { projectId: pid, content: value } });
+        } else if (name === 'cineflow_get_document' || name === 'cineflow_update_document') {
+          const documentType = String(args.documentType ?? '');
+          const allowed = ['research','creative_brief','script','creative_blueprint','scene_plan','storyboard','timeline'];
+          if (!allowed.includes(documentType)) throw new Error('unsupported document type');
+          value = await studioBackend.handle({
+            organizationId, userId, action: 'documents/' + documentType,
+            payload: name === 'cineflow_update_document' ? { projectId: pid, content: args.content } : { projectId: pid },
+          });
+        } else if (name === 'cineflow_list_available_models') {
+          value = {
+            language: (process.env.DEEPSEEK_API_KEY ?? env.DEEPSEEK_API_KEY) ? [{ provider: 'deepseek', model: process.env.DEEPSEEK_MODEL ?? env.DEEPSEEK_MODEL ?? 'deepseek-chat' }] : [],
+            image: byteplus ? [{ provider: 'byteplus', model: seedreamEndpoint }] : [],
+            video: falVideo ? [
+              { provider: 'fal', model: process.env.FAL_VIDEO_MODEL ?? env.FAL_VIDEO_MODEL ?? 'minimax/h3-max-turbo/image-to-video' },
+              { provider: 'fal', model: process.env.FAL_TEXT_VIDEO_MODEL ?? env.FAL_TEXT_VIDEO_MODEL ?? 'minimax/h3-max-turbo/text-to-video' },
+            ] : [],
+          };
+        } else if (name === 'cineflow_estimate_generation_cost') {
+          const model = String(args.model ?? '');
+          if (args.kind === 'image') {
+            if (!byteplus || model !== seedreamEndpoint) throw new Error('requested image model is not configured');
+            value = { provider: 'byteplus', model, estimatedCostUsd: Number(process.env.BYTEPLUS_SEEDREAM_ESTIMATED_COST_USD ?? env.BYTEPLUS_SEEDREAM_ESTIMATED_COST_USD ?? 0.045) };
+          } else {
+            if (!falVideo || !['minimax/h3-max-turbo/image-to-video','minimax/h3-max-turbo/text-to-video'].includes(model)) throw new Error('requested video model is not configured');
+            value = { provider: 'fal', model, estimatedCostUsd: Number(args.durationSeconds ?? 5) * 0.015, billingUnit: 'second' };
+          }
+        } else if (name === 'cineflow_generate_image') {
+          if (!byteplus) throw new Error('BytePlus Seedream is not configured on the CINEFLOW server');
+          const created = await studioBackend.handle({
+            organizationId, userId, action: 'images',
+            payload: {
+              projectId: pid, idempotencyKey: String(args.idempotencyKey),
+              provider: 'byteplus', model: String(seedreamEndpoint),
+              request: {
+                prompt: String(args.prompt ?? ''),
+                aspectRatio: args.aspectRatio as 'landscape'|'portrait'|'square'|undefined,
+                resolution: String(args.resolution ?? '2k'),
+                referenceImageUrls: Array.isArray(args.referenceImageUrls) ? args.referenceImageUrls.map(String) : [],
+              },
+              maxCostUsd: Number(args.maxCostUsd ?? 0.1),
+            },
+          });
+          value = created;
+        } else if (name === 'cineflow_list_image_jobs') {
+          value = await imageGeneration.list(organizationId, pid);
+        } else if (name === 'cineflow_get_image_job' || name === 'cineflow_cancel_image_job') {
+          const jobId = String(args.jobId);
+          value = name === 'cineflow_get_image_job' ? await imageGeneration.get(organizationId, jobId) : await imageGeneration.cancel(organizationId, jobId);
+        } else if (name === 'cineflow_submit_video_generation') {
+          if (!falVideo) throw new Error('FAL_KEY is not configured on the CINEFLOW server');
+          const mode = String(args.mode) as 'text-to-video'|'image-to-video';
+          const model = mode === 'text-to-video'
+            ? (process.env.FAL_TEXT_VIDEO_MODEL ?? env.FAL_TEXT_VIDEO_MODEL ?? 'minimax/h3-max-turbo/text-to-video')
+            : (process.env.FAL_VIDEO_MODEL ?? env.FAL_VIDEO_MODEL ?? 'minimax/h3-max-turbo/image-to-video');
+          const created = await videoGeneration.submit({
+            organizationId, projectId: pid, createdBy: userId,
+            idempotencyKey: String(args.idempotencyKey), provider: 'fal', model,
+            request: {
+              mode, prompt: String(args.prompt ?? ''), durationSeconds: Number(args.durationSeconds),
+              resolution: String(args.resolution ?? '768P'),
+              ...(mode === 'image-to-video' ? { referenceImageUrls: [String(args.imageUrl ?? '')] } : {}),
+            },
+            maxCostUsd: Number(args.maxCostUsd ?? 0.1),
+          });
           value = created.job;
-        } else if (name === 'cineflow_submit_image_to_video') {
-          if (!falVideo) throw new Error('FAL_KEY is not configured on the CINEFLOW server');
-          const job = await falVideo.submit({ mode: 'image-to-video', prompt: String(args.prompt), durationSeconds: Number(args.durationSeconds), aspectRatio: args.aspectRatio as 'landscape'|'portrait'|'square'|undefined, referenceImageUrls: [String(args.imageUrl)] });
-          videoJobs.set(job.providerJobId, { organizationId, job });
-          value = job;
-        } else if (name === 'cineflow_get_video_job') {
-          if (!falVideo) throw new Error('FAL_KEY is not configured on the CINEFLOW server');
-          const record = videoJobs.get(String(args.jobId));
-          if (!record || record.organizationId !== organizationId) throw new Error('video job not found');
-          const job = await falVideo.getJob(record.job);
-          videoJobs.set(job.providerJobId, { organizationId, job });
-          value = job;
-        } else if (name === 'cineflow_update_storyboard' || name === 'cineflow_update_timeline') {
-          const action = name.endsWith('storyboard') ? 'documents/storyboard' : 'documents/timeline';
-          value = await studioBackend.handle({ organizationId, userId, action, payload: { projectId: String(args.projectId ?? 'default'), content: args.content } });
-        } else if (name === 'cineflow_get_timeline') {
-          value = await studioBackend.handle({ organizationId, userId, action: 'documents/timeline', payload: { projectId: String(args.projectId ?? 'default') } });
+        } else if (name === 'cineflow_list_video_jobs') {
+          value = await videoGeneration.list(organizationId, pid);
+        } else if (name === 'cineflow_get_video_job' || name === 'cineflow_cancel_video_job') {
+          const jobId = String(args.jobId);
+          value = name === 'cineflow_cancel_video_job'
+            ? await videoGeneration.cancel(organizationId, jobId)
+            : await videoGeneration.get(organizationId, jobId);
+        } else if (name.startsWith('cineflow_create_character') || name.startsWith('cineflow_list_characters') || name.startsWith('cineflow_update_character') || name.startsWith('cineflow_archive_character')) {
+          const action = name === 'cineflow_create_character' ? 'characters'
+            : name === 'cineflow_list_characters' ? 'characters'
+            : name === 'cineflow_update_character' ? 'characters/update' : 'characters/archive';
+          value = await studioBackend.handle({ organizationId, userId, action, payload: args });
+        } else if (name.startsWith('cineflow_create_environment') || name.startsWith('cineflow_list_environments') || name.startsWith('cineflow_update_environment') || name.startsWith('cineflow_archive_environment')) {
+          const action = name === 'cineflow_create_environment' ? 'environments'
+            : name === 'cineflow_list_environments' ? 'environments'
+            : name === 'cineflow_update_environment' ? 'environments/update' : 'environments/archive';
+          value = await studioBackend.handle({ organizationId, userId, action, payload: args });
+        } else if (name === 'cineflow_get_storyboard' || name === 'cineflow_update_storyboard' || name === 'cineflow_get_timeline' || name === 'cineflow_update_timeline') {
+          const type = name.includes('storyboard') ? 'storyboard' : 'timeline';
+          value = await studioBackend.handle({
+            organizationId, userId, action: 'documents/' + type,
+            payload: name.startsWith('cineflow_update_') ? { projectId: pid, content: args.content } : { projectId: pid },
+          });
+        } else if (name === 'cineflow_request_revision') {
+          value = await agentBackend.requestRevision(organizationId, String(args.productionId), String(args.reason));
+        } else if (name === 'cineflow_list_pending_approvals') {
+          value = await agentBackend.listPendingApprovals(organizationId);
+        } else if (name === 'cineflow_decide_approval') {
+          value = await agentBackend.decideApproval(
+            organizationId,
+            String(args.approvalId),
+            String(args.decision) as 'APPROVED'|'REJECTED'|'REVISION_REQUESTED',
+          );
+        } else if (name === 'cineflow_get_usage_summary') {
+          value = await agentBackend.usageSummary(organizationId);
+        } else if (name === 'cineflow_create_production') {
+          value = await productionService.create({
+            organizationId, userId, channelId: String(args.channelId), projectId: pid,
+            topic: String(args.topic),
+            workflow: args.llmProvider === 'ANTHROPIC' ? 'claude' : args.llmProvider === 'DEEPSEEK' ? 'deepseek' : args.llmProvider === 'OPENAI' ? 'openai' : 'standard',
+            idempotencyKey: args.idempotencyKey ? String(args.idempotencyKey) : undefined,
+          });
+        } else if (name === 'cineflow_list_productions') {
+          value = await productionService.list(organizationId, args.channelId ? String(args.channelId) : undefined, args.projectId ? String(args.projectId) : undefined);
+        } else if (name === 'cineflow_get_quality_status') {
+          const run = await productionService.get(organizationId, String(args.productionId));
+          value = { productionId: run.productionId, status: run.status, currentStage: run.currentStage, qualityStatus: run.qualityStatus, stages: run.stages };
+        } else if (name === 'cineflow_list_production_artifacts') {
+          value = await productionService.artifactsFor(organizationId, String(args.productionId));
+        } else if (name === 'cineflow_get_artifact_download') {
+          value = await productionService.artifact(organizationId, String(args.artifactId));
         } else if (name === 'cineflow_get_production') {
           value = await productionService.get(organizationId, String(args.productionId));
         } else if (name === 'cineflow_start_production') {
           value = await productionService.start(organizationId, String(args.productionId), userId);
-        } else throw new Error('unknown CINEFLOW MCP tool: ' + name);
+        } else if (name === 'cineflow_pause_production') {
+          value = await productionService.pause(organizationId, String(args.productionId), userId);
+        } else if (name === 'cineflow_resume_production') {
+          value = await productionService.resume(organizationId, String(args.productionId), userId);
+        } else if (name === 'cineflow_cancel_production') {
+          value = await productionService.cancel(organizationId, String(args.productionId), userId, args.reason ? String(args.reason) : undefined);
+        } else if (name === 'cineflow_retry_production') {
+          value = await productionService.retry(organizationId, String(args.productionId), userId);
+        } else {
+          throw new Error('unknown CINEFLOW MCP tool: ' + name);
+        }
         return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value };
       };
-      if (rpc.method === 'notifications/initialized') { res.writeHead(202); res.end(); return; }
+      if (rpc.method === 'notifications/initialized' || rpc.method?.startsWith('notifications/')) {
+        res.writeHead(202); res.end(); return;
+      }
       try {
         const output = await result();
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -354,7 +947,6 @@ export function startServer(port = 8080) {
     }
 
     // Signed artifact endpoint (shared by web download + agent artifact:read).
-    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
     if (url.pathname === '/v1/artifacts/signed') {
       const token = url.searchParams.get('token') ?? '';
       const resolved = await artifacts.resolveSignedToken(token);
@@ -373,6 +965,9 @@ export function startServer(port = 8080) {
       return;
     }
     base(req, res);
+  });
+  server.on('close', () => {
+    void Promise.all([productionWorker?.close(), productionQueue?.close()]);
   });
   server.listen(port, () => console.log(`CineFlow platform server listening on :${port}`));
   return server;

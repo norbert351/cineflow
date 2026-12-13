@@ -1,6 +1,5 @@
 /* CINEFLOW Studio client. The editor owns drafts only. Provider calls and credentials stay server-side. */
 let token = localStorage.getItem('cf_token') || '';
-let activeView = 'overview';
 let selectedSceneId = null;
 let scenes = JSON.parse(localStorage.getItem('cf_scenes') || '[]');
 let timelineOrder = JSON.parse(localStorage.getItem('cf_timeline_order') || '[]');
@@ -22,15 +21,15 @@ function toast(message, error = false) {
   setTimeout(() => node.classList.remove('show'), 3200);
 }
 function show(view) {
-  activeView = view;
   document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.id === 'view-' + view));
   document.querySelectorAll('.nav-item').forEach((el) => el.classList.toggle('active', el.dataset.view === view));
   $('current-section').textContent = ({overview:'Overview','image-lab':'Image generation',characters:'Characters',environments:'Environments',storyboard:'Storyboard',timeline:'Timeline editor',assets:'Assets',jobs:'Generation jobs'})[view] || view;
-  if (view === 'characters') renderProfiles('character');
-  if (view === 'environments') renderProfiles('environment');
+  if (view === 'characters') { renderProfiles('character'); void loadProfiles('character'); }
+  if (view === 'environments') { renderProfiles('environment'); void loadProfiles('environment'); }
   if (view === 'storyboard') renderScenes();
   if (view === 'timeline') renderTimeline();
-  if (view === 'jobs') { renderJobs(); void loadJobs(); }\n  if (view === 'assets') renderAssets();
+  if (view === 'jobs') { renderJobs(); void loadJobs(); }
+  if (view === 'assets') renderAssets();
 }
 async function api(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
@@ -61,8 +60,7 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 function estimateImage() {
-  const resolution = $('image-form').elements.resolution.value;
-  $('image-estimate').textContent = resolution === '2k' ? '$0.108' : '$0.054';
+  $('image-estimate').textContent = '$0.045';
 }
 function parseTraits(text) {
   const result = {};
@@ -81,7 +79,7 @@ async function loadProfiles(kind) {
     if (kind === 'character') characters = received;
     else environments = received;
     persist(); renderProfiles(kind); renderSceneSelectors(); updateOverview();
-  } catch(error) {
+  } catch {
     // Keep local drafts usable when the API is not configured.
   }
 }
@@ -139,7 +137,7 @@ async function loadDocument(type) {
       scenes = Array.isArray(content.scenes) ? content.scenes : scenes;
       timelineOrder = content.order; persist(); renderTimeline();
     }
-  } catch(error) { /* retain browser draft */ }
+  } catch { /* retain browser draft */ }
 }
 function renderScenes() {
   const list = $('scene-list');
@@ -167,7 +165,9 @@ function saveScene(event) {
   const form = new FormData(event.target);
   for (const key of ['title','description','shot','movement','transition','characterId','environmentId']) scene[key] = String(form.get(key) || '');
   scene.duration = Math.max(1, Number(form.get('duration') || 8));
-  persist(); renderScenes(); renderTimeline();\n  void api('/api/studio/documents/storyboard', { method: 'POST', body: JSON.stringify({ projectId: currentProjectId, content: scenes }) }).catch(() => {});\n  toast('Scene draft saved.');
+  persist(); renderScenes(); renderTimeline();
+  void api('/api/studio/documents/storyboard', { method: 'POST', body: JSON.stringify({ projectId: currentProjectId, content: scenes }) }).catch(() => {});
+  toast('Scene draft saved.');
 }
 function deleteScene() {
   if (!selectedSceneId) return;
@@ -218,7 +218,7 @@ async function loadJobs() {
       url: job.output?.url,
     }));
     persist(); updateOverview(); renderJobs(); renderAssets();
-  } catch(error) { /* local drafts remain available */ }
+  } catch { /* local drafts remain available */ }
 }
 function renderJobs() {
   $('all-jobs').classList.toggle('empty-state', jobs.length === 0);
@@ -250,8 +250,8 @@ async function createImage(event) {
     $('image-status').textContent = 'PENDING';
     const result = await api('/api/studio/images', { method: 'POST', body: JSON.stringify({
       projectId: currentProjectId, idempotencyKey: 'studio-' + crypto.randomUUID(),
-      provider: 'higgsfield', model: 'bytedance/seedream/v5.0/pro/' + (request.referenceImageUrls.length ? 'edit' : 'text-to-image'),
-      request, maxCostUsd: resolution === '2k' ? 0.12 : 0.07,
+      provider: 'byteplus',
+      request, maxCostUsd: 0.07,
     })});
     const job = result.job || result;
     jobs.unshift({ jobId: job.jobId, status: job.status?.startsWith('q') ? 'pending' : (job.status || 'pending'), model: job.model || 'Seedream 5.0 Pro', prompt, createdAt: new Date().toISOString() });
