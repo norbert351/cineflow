@@ -271,27 +271,30 @@ export class PostgresVideoGenerationStore {
       ...(next.providerJob ? { providerJob: next.providerJob } : {}),
     };
     const terminal = ['succeeded', 'failed', 'cancelled'].includes(next.status);
-    const rows = await this.db.tx({ organizationId }, (q) => q`
-      UPDATE saas.generation_jobs
-      SET status = ${next.status}, input = ${JSON.stringify(input)}::jsonb,
-          provider_job_id = ${next.providerJob?.providerJobId ?? null},
-          provider_status_url = ${next.providerJob?.statusUrl ?? null},
-          provider_cancel_url = ${next.providerJob?.cancelUrl ?? null},
-          estimated_cost_usd = ${next.estimatedCostUsd},
-          error = ${next.error ? JSON.stringify(next.error) : null}::jsonb,
-          completed_at = ${terminal ? next.completedAt ?? new Date().toISOString() : null},
-          updated_at = now()
-      WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND mode <> 'image'
-      RETURNING *
-    `);
+    const rows = await this.db.tx({ organizationId }, async (q) => {
+      const updated = await q`
+        UPDATE saas.generation_jobs
+        SET status = ${next.status}, input = ${JSON.stringify(input)}::jsonb,
+            provider_job_id = ${next.providerJob?.providerJobId ?? null},
+            provider_status_url = ${next.providerJob?.statusUrl ?? null},
+            provider_cancel_url = ${next.providerJob?.cancelUrl ?? null},
+            estimated_cost_usd = ${next.estimatedCostUsd},
+            error = ${next.error ? JSON.stringify(next.error) : null}::jsonb,
+            completed_at = ${terminal ? next.completedAt ?? new Date().toISOString() : null},
+            updated_at = now()
+        WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND mode <> 'image'
+        RETURNING *
+      `;
+      if (updated[0] && terminal) {
+        const settled = next.status === 'succeeded';
+        await q`UPDATE saas.usage_reservations
+          SET settled_usd = CASE WHEN ${settled} THEN ${next.estimatedCostUsd} ELSE 0 END,
+              status = CASE WHEN ${settled} THEN 'settled' ELSE 'released' END, settled_at = now()
+          WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND status = 'reserved'`;
+      }
+      return updated;
+    });
     if (!rows[0]) throw new Error('video generation job not found');
-    if (terminal) {
-      const settled = next.status === 'succeeded';
-      await this.db.tx({ organizationId }, (q) => q`UPDATE saas.usage_reservations
-        SET settled_usd = CASE WHEN ${settled} THEN ${next.estimatedCostUsd} ELSE 0 END,
-            status = CASE WHEN ${settled} THEN 'settled' ELSE 'released' END, settled_at = now()
-        WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND status = 'reserved'`);
-    }
     return videoFromRow(rows[0]);
   }
 }
