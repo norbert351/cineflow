@@ -62,17 +62,17 @@ const db = new Database({
   database: pgSetting('CINEFLOW_PG_DATABASE', databaseUrl?.pathname.slice(1) ? decodeURIComponent(databaseUrl.pathname.slice(1)) : undefined, 'cineflow'),
   user: pgSetting('CINEFLOW_PG_USER', databaseUrl?.username ? decodeURIComponent(databaseUrl.username) : undefined, 'cineflow'),
   password: pgSetting('CINEFLOW_PG_PASSWORD', databaseUrl?.password ? decodeURIComponent(databaseUrl.password) : undefined, productionMode ? requiredProductionEnv('CINEFLOW_PG_PASSWORD') : 'cineflow'),
-  max: Math.max(1, Math.min(4, Number(process.env.CINEFLOW_PG_POOL_MAX ?? 2))),
+  max: Math.max(1, Math.min(4, Number(process.env.CINEFLOW_PG_POOL_MAX ?? env.CINEFLOW_PG_POOL_MAX ?? 2))),
   ssl: pgSslMode === 'true' || ['require', 'verify-ca', 'verify-full'].includes(pgSslMode ?? '') ? 'require' : undefined,
 });
 
 const repo = new PostgresRepositories(db);
 const agentKeys = new PostgresAgentKeyStore(db);
-const storage = new LocalStorageDriver(process.env.CINEFLOW_STORAGE_DIR ?? './var/artifacts');
+const storage = new LocalStorageDriver(process.env.CINEFLOW_STORAGE_DIR ?? env.CINEFLOW_STORAGE_DIR ?? './var/artifacts');
 const artifacts = new ArtifactStore(db, storage, {
   bucket: 'private',
-  signingSecret: productionMode ? requiredProductionEnv('CINEFLOW_SIGNING_SECRET') : process.env.CINEFLOW_SIGNING_SECRET ?? generateSigningSecret(),
-  baseUrl: process.env.CINEFLOW_PUBLIC_URL ?? 'http://127.0.0.1:8080',
+  signingSecret: productionMode ? requiredProductionEnv('CINEFLOW_SIGNING_SECRET') : process.env.CINEFLOW_SIGNING_SECRET ?? env.CINEFLOW_SIGNING_SECRET ?? generateSigningSecret(),
+  baseUrl: process.env.CINEFLOW_PUBLIC_URL ?? env.CINEFLOW_PUBLIC_URL ?? 'http://127.0.0.1:8080',
 });
 const redisUrl = process.env.REDIS_URL ?? env.REDIS_URL;
 function redisConnectionFromUrl(value: string) {
