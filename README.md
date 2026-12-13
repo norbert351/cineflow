@@ -75,4 +75,4 @@ pnpm studio:dev
 pnpm worker:production
 ```
 
-The worker requires the same PostgreSQL and Redis settings as the API. Configure provider credentials on the worker host as well. Studio document drafts and timeline editing still have local/file-backed persistence, and generated provider media is not yet ingested into CINEFLOW-owned artifact storage. The existing TimelinePlan → EditPlan → RenderPlan → FFmpeg → QA path remains the only canonical renderer.
+The worker requires the same PostgreSQL and Redis settings as the API. Configure provider credentials on the worker host as well. Versioned Studio documents and continuity profiles are stored in PostgreSQL. Generated provider media is not yet ingested into CINEFLOW-owned artifact storage. The existing TimelinePlan → EditPlan → RenderPlan → FFmpeg → QA path remains the only canonical renderer.
