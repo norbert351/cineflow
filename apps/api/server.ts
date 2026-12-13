@@ -271,9 +271,9 @@ class PostgresProfileStore implements ProfileStore {
           INSERT INTO saas.character_profiles
             (character_id, organization_id, project_id, name, description, canonical_traits, reference_asset_ids, version, created_at, updated_at)
           VALUES
-            (\${profile.id}, \${profile.organizationId}, \${profile.projectId}, \${profile.name}, \${profile.description},
-             \${JSON.stringify(profile.canonicalTraits)}::jsonb, \${JSON.stringify(profile.referenceAssetIds)}::jsonb,
-             \${profile.version}, \${profile.createdAt}, \${profile.updatedAt})
+            (${profile.id}, ${profile.organizationId}, ${profile.projectId}, ${profile.name}, ${profile.description},
+             ${JSON.stringify(profile.canonicalTraits)}::jsonb, ${JSON.stringify(profile.referenceAssetIds)}::jsonb,
+             ${profile.version}, ${profile.createdAt}, ${profile.updatedAt})
           RETURNING character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
             canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
         `;
@@ -282,9 +282,9 @@ class PostgresProfileStore implements ProfileStore {
         INSERT INTO saas.environment_profiles
           (environment_id, organization_id, project_id, name, description, canonical_traits, reference_asset_ids, version, created_at, updated_at)
         VALUES
-          (\${profile.id}, \${profile.organizationId}, \${profile.projectId}, \${profile.name}, \${profile.description},
-           \${JSON.stringify(profile.canonicalTraits)}::jsonb, \${JSON.stringify(profile.referenceAssetIds)}::jsonb,
-           \${profile.version}, \${profile.createdAt}, \${profile.updatedAt})
+          (${profile.id}, ${profile.organizationId}, ${profile.projectId}, ${profile.name}, ${profile.description},
+           ${JSON.stringify(profile.canonicalTraits)}::jsonb, ${JSON.stringify(profile.referenceAssetIds)}::jsonb,
+           ${profile.version}, ${profile.createdAt}, ${profile.updatedAt})
         RETURNING environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
           canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
       `;
@@ -296,11 +296,11 @@ class PostgresProfileStore implements ProfileStore {
     const rows = await db.tx({ organizationId }, (q) => q<ProfileRow[]>`
       SELECT character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
         canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
-      FROM saas.character_profiles WHERE organization_id = \${organizationId} AND character_id = \${id}
+      FROM saas.character_profiles WHERE organization_id = ${organizationId} AND character_id = ${id}
       UNION ALL
       SELECT environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
         canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
-      FROM saas.environment_profiles WHERE organization_id = \${organizationId} AND environment_id = \${id}
+      FROM saas.environment_profiles WHERE organization_id = ${organizationId} AND environment_id = ${id}
       LIMIT 1
     `);
     return rows[0] ? profileFromRow(rows[0]) : undefined;
@@ -317,8 +317,8 @@ class PostgresProfileStore implements ProfileStore {
           canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
         FROM saas.environment_profiles
       ) profiles
-      WHERE organization_id = \${organizationId} AND project_id = \${projectId}
-        AND archived_at IS NULL AND (\${kind ?? null}::text IS NULL OR kind = \${kind ?? null})
+      WHERE organization_id = ${organizationId} AND project_id = ${projectId}
+        AND archived_at IS NULL AND (${kind ?? null}::text IS NULL OR kind = ${kind ?? null})
       ORDER BY name
     `);
     return rows.map(profileFromRow);
@@ -340,26 +340,26 @@ class PostgresProfileStore implements ProfileStore {
       if (current.kind === 'character') {
         return q<ProfileRow[]>`
           UPDATE saas.character_profiles SET
-            name = COALESCE(\${values[0]}, name),
-            description = COALESCE(\${values[1]}, description),
-            canonical_traits = COALESCE(\${values[2]}::jsonb, canonical_traits),
-            reference_asset_ids = COALESCE(\${values[3]}::jsonb, reference_asset_ids),
+            name = COALESCE(${values[0]}, name),
+            description = COALESCE(${values[1]}, description),
+            canonical_traits = COALESCE(${values[2]}::jsonb, canonical_traits),
+            reference_asset_ids = COALESCE(${values[3]}::jsonb, reference_asset_ids),
             version = version + 1, updated_at = now()
-          WHERE organization_id = \${organizationId} AND character_id = \${id}
-            AND version = \${expectedVersion} AND archived_at IS NULL
+          WHERE organization_id = ${organizationId} AND character_id = ${id}
+            AND version = ${expectedVersion} AND archived_at IS NULL
           RETURNING character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
             canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
         `;
       }
       return q<ProfileRow[]>`
         UPDATE saas.environment_profiles SET
-          name = COALESCE(\${values[0]}, name),
-          description = COALESCE(\${values[1]}, description),
-          canonical_traits = COALESCE(\${values[2]}::jsonb, canonical_traits),
-          reference_asset_ids = COALESCE(\${values[3]}::jsonb, reference_asset_ids),
+          name = COALESCE(${values[0]}, name),
+          description = COALESCE(${values[1]}, description),
+          canonical_traits = COALESCE(${values[2]}::jsonb, canonical_traits),
+          reference_asset_ids = COALESCE(${values[3]}::jsonb, reference_asset_ids),
           version = version + 1, updated_at = now()
-        WHERE organization_id = \${organizationId} AND environment_id = \${id}
-          AND version = \${expectedVersion} AND archived_at IS NULL
+        WHERE organization_id = ${organizationId} AND environment_id = ${id}
+          AND version = ${expectedVersion} AND archived_at IS NULL
         RETURNING environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
           canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
       `;
@@ -374,13 +374,13 @@ class PostgresProfileStore implements ProfileStore {
     const rows = await db.tx({ organizationId }, (q) => current.kind === 'character'
       ? q<ProfileRow[]>`
           UPDATE saas.character_profiles SET archived_at = now(), updated_at = now()
-          WHERE organization_id = \${organizationId} AND character_id = \${id}
+          WHERE organization_id = ${organizationId} AND character_id = ${id}
           RETURNING character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
             canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
         `
       : q<ProfileRow[]>`
           UPDATE saas.environment_profiles SET archived_at = now(), updated_at = now()
-          WHERE organization_id = \${organizationId} AND environment_id = \${id}
+          WHERE organization_id = ${organizationId} AND environment_id = ${id}
           RETURNING environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
             canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
         `);
@@ -390,7 +390,6 @@ class PostgresProfileStore implements ProfileStore {
 }
 const profileService = new ContinuityProfileService(new PostgresProfileStore());
 const imageJobStore = new InMemoryImageGenerationStore();
-const profileService = new ContinuityProfileService(new FileProfileStore());
 const falVideo = (process.env.FAL_KEY ?? env.FAL_KEY)
   ? new FalProvider({
       apiKey: process.env.FAL_KEY ?? env.FAL_KEY,
