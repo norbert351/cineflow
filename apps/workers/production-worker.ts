@@ -133,7 +133,9 @@ const imageQueueWorker = new Worker('cineflow-image-generation', async (job) => 
   if (!data.organizationId || !data.jobId) {
     throw new Error('image generation queue payload is missing organizationId or jobId');
   }
-  await imageGenerationWorker.process(data.organizationId, data.jobId);
+  const maxAttempts = Number(job.opts.attempts ?? 1);
+  const retryAllowed = job.attemptsMade + 1 < maxAttempts;
+  await imageGenerationWorker.process(data.organizationId, data.jobId, retryAllowed);
 }, {
   connection: redisConnectionFromUrl(redisUrl),
   concurrency: Math.max(1, Math.min(2, Number(process.env.CINEFLOW_IMAGE_CONCURRENCY ?? 1))),
