@@ -9,12 +9,12 @@
  *
  * Run:  node apps/api/server.mjs   (or via the platform build below)
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { Queue } from 'bullmq';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+
 import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider, ProviderRegistry, type VideoGenProvider } from '@cineflow/providers';
 import { searchLocalSoundEffects, importLocalSoundEffect } from './sound-library.mjs';
 import { ImageGenerationService, ImageGenerationWorker, VideoGenerationService, type ImageGenerationStore, type VideoGenerationStore } from '@cineflow/media-generation';
@@ -523,11 +523,11 @@ const researchService = {
 const creativeService = {
   generate: async (kind: string, input: Record<string, unknown>) => {
     if (!deepseek) throw new Error('DEEPSEEK_API_KEY is not configured on the CINEFLOW server');
-    const storedResearch = studioDocuments.get(String(input.organizationId ?? '') + ':' + String(input.projectId ?? 'default') + ':research');
-    const savedSources = (storedResearch?.content as { sources?: unknown[] } | undefined)?.sources ?? [];
-    const sources = Array.isArray(input.sources) ? input.sources : savedSources;
     const organizationId = String(input.organizationId ?? '');
     const projectId = String(input.projectId ?? 'default');
+    const storedResearch = await studioDocuments.get(organizationId, projectId, 'research');
+    const savedSources = (storedResearch?.content as { sources?: unknown[] } | undefined)?.sources ?? [];
+    const sources = Array.isArray(input.sources) ? input.sources : savedSources;
     const [allCharacters, allEnvironments] = await Promise.all([
       profileService.listCharacters(organizationId, projectId),
       profileService.listEnvironments(organizationId, projectId),
@@ -569,13 +569,48 @@ const creativeService = {
     return { content: completion.structured ?? completion.text, model: completion.model, usage: completion.usage };
   },
 };
-const studioDocuments = new Map<string, { documentType: string; content: unknown; version: number; updatedAt: string }>();
-const studioDataRoot = resolve(process.env.CINEFLOW_STUDIO_DATA_DIR ?? '.cineflow/studio-data');
-function studioTimelinePath(organizationId: string, projectId: string) {
-  const organizationKey = createHash('sha256').update(organizationId).digest('hex');
-  const projectKey = createHash('sha256').update(projectId).digest('hex');
-  return join(studioDataRoot, organizationKey, projectKey, 'timeline.json');
+class PostgresStudioDocumentStore {
+  async get(organizationId: string, projectId: string, documentType: string) {
+    const rows = await db.tx({ organizationId }, (q) => q`
+      SELECT document_type, content, version, updated_at
+      FROM saas.studio_documents
+      WHERE organization_id = ${organizationId} AND project_id = ${projectId}
+        AND document_type = ${documentType}
+      ORDER BY version DESC LIMIT 1
+    `);
+    const row = rows[0];
+    return row ? {
+      documentType: row.document_type,
+      content: row.content,
+      version: Number(row.version),
+      updatedAt: new Date(row.updated_at).toISOString(),
+    } : undefined;
+  }
+
+  async save(organizationId: string, projectId: string, documentType: string, content: unknown, userId: string) {
+    return db.tx({ organizationId }, async (q) => {
+      const lockKey = [organizationId, projectId, documentType].join(':');
+      await q`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      const versions = await q`
+        SELECT COALESCE(MAX(version), 0) + 1 AS next_version
+        FROM saas.studio_documents
+        WHERE organization_id = ${organizationId} AND project_id = ${projectId}
+          AND document_type = ${documentType}
+      `;
+      const version = Number(versions[0]?.next_version ?? 1);
+      const updatedAt = new Date().toISOString();
+      await q`
+        INSERT INTO saas.studio_documents
+          (document_id, organization_id, project_id, document_type, version, content, created_by, created_at, updated_at)
+        VALUES
+          (${'doc_' + crypto.randomUUID().replaceAll('-', '')}, ${organizationId}, ${projectId},
+           ${documentType}, ${version}, ${JSON.stringify(content)}::jsonb, ${userId}, ${updatedAt}, ${updatedAt})
+      `;
+      return { documentType, content, version, updatedAt };
+    });
+  }
 }
+const studioDocuments = new PostgresStudioDocumentStore();
 const studioBackend = {
   handle: async ({ organizationId, userId, action, payload }: { organizationId: string; userId: string; action: string; payload: unknown }) => {
     const input = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
@@ -634,25 +669,11 @@ const studioBackend = {
     const documentMatch = action.match(/^documents\/(research|creative_brief|script|creative_blueprint|scene_plan|storyboard|timeline)$/);
     if (documentMatch) {
       const type = documentMatch[1]!;
-      const key = organizationId + ':' + projectId + ':' + type;
       if (input.content !== undefined) {
-        const previous = studioDocuments.get(key);
-        const record = { documentType: type, content: input.content, version: (previous?.version ?? 0) + 1, updatedAt: new Date().toISOString() };
-        studioDocuments.set(key, record);
-        if (type === 'timeline') {
-          const path = studioTimelinePath(organizationId, projectId);
-          mkdirSync(dirname(path), { recursive: true });
-          writeFileSync(path, JSON.stringify(record), { encoding: 'utf8', mode: 0o600 });
-        }
+        const record = await studioDocuments.save(organizationId, projectId, type, input.content, userId);
         return { document: record };
       }
-      let saved = studioDocuments.get(key);
-      if (!saved && type === 'timeline') {
-        try {
-          saved = JSON.parse(readFileSync(studioTimelinePath(organizationId, projectId), 'utf8')) as typeof saved;
-          if (saved) studioDocuments.set(key, saved);
-        } catch { /* no saved timeline yet */ }
-      }
+      const saved = await studioDocuments.get(organizationId, projectId, type);
       return { document: saved ?? { documentType: type, content: null, version: 0 } };
     }
     throw new Error('unknown Creative Studio action: ' + action);
