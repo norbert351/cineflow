@@ -16,7 +16,8 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider, ProviderRegistry, type VideoGenProvider } from '@cineflow/providers';
 import { searchLocalSoundEffects, importLocalSoundEffect } from './sound-library.mjs';
-import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore, VideoGenerationService, InMemoryVideoGenerationStore } from '@cineflow/media-generation';
+import { ImageGenerationService, ImageGenerationWorker, VideoGenerationService, type ImageGenerationStore, type VideoGenerationStore } from '@cineflow/media-generation';
+import { PostgresImageGenerationStore, PostgresVideoGenerationStore } from '../workers/generation-stores.mjs';
 import { ContinuityProfileService, type ContinuityProfile, type ProfileKind, type ProfileStore } from '@cineflow/continuity';
 import { LocalStorageDriver } from '@cineflow/storage';
 import { PermissionModel } from '@cineflow/organizations';
@@ -84,6 +85,9 @@ if (process.env.NODE_ENV === 'production' && !productionQueueConnection) {
 }
 const productionQueue = productionQueueConnection
   ? new Queue('cineflow-production', { connection: productionQueueConnection })
+  : undefined;
+const imageQueueTransport = productionQueueConnection
+  ? new Queue('cineflow-image-generation', { connection: productionQueueConnection })
   : undefined;
 async function executeProductionPipeline(organizationId: string, productionId: string) {
   const engineModPath = '../workers/engine.mjs';
@@ -389,7 +393,7 @@ class PostgresProfileStore implements ProfileStore {
   }
 }
 const profileService = new ContinuityProfileService(new PostgresProfileStore());
-const imageJobStore = new InMemoryImageGenerationStore();
+const imageJobStore = new PostgresImageGenerationStore(db) as ImageGenerationStore;
 const falVideo = (process.env.FAL_KEY ?? env.FAL_KEY)
   ? new FalProvider({
       apiKey: process.env.FAL_KEY ?? env.FAL_KEY,
@@ -399,7 +403,7 @@ const falVideo = (process.env.FAL_KEY ?? env.FAL_KEY)
   : undefined;
 const generationProviders = new ProviderRegistry();
 if (falVideo) generationProviders.register(falVideo);
-const videoGeneration = new VideoGenerationService(new InMemoryVideoGenerationStore(), {
+const videoGeneration = new VideoGenerationService(new PostgresVideoGenerationStore(db) as VideoGenerationStore, {
   get: (id: string): VideoGenProvider => {
     const provider = generationProviders.byCapability('video-generation').find((candidate) => candidate.id === id);
     if (!provider) throw new Error(`video generation provider ${id} is not registered or does not expose video-generation capability`);
@@ -432,21 +436,31 @@ const byteplus = bytePlusKey && seedreamEndpoint
       baseUrl: process.env.BYTEPLUS_BASE_URL ?? env.BYTEPLUS_BASE_URL,
     })
   : undefined;
-let imageWorker: ImageGenerationWorker;
-const imageQueue = {
-  enqueue: async (jobId: string, organizationId: string) => {
-    setTimeout(() => {
-      void imageWorker.process(organizationId, jobId).catch((error) => console.error('image worker failed', error));
-    }, 0);
-  },
-};
 const imageProviders = {
   get: (id: string) => {
     if (id !== 'byteplus' || !byteplus) throw new Error('BytePlus Seedream is not configured. Set BYTEPLUS_API_KEY and BYTEPLUS_SEEDREAM_MODEL on the server.');
     return byteplus;
   },
 };
-imageWorker = new ImageGenerationWorker(imageJobStore, imageProviders);
+const imageWorker = imageQueueTransport ? undefined : new ImageGenerationWorker(imageJobStore, imageProviders);
+const imageQueue = {
+  enqueue: async (jobId: string, organizationId: string) => {
+    if (imageQueueTransport) {
+      await imageQueueTransport.add('generate-image', { jobId, organizationId }, {
+        jobId,
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 2_000 },
+        removeOnComplete: { age: 3_600, count: 200 },
+        removeOnFail: { age: 7 * 86_400, count: 1_000 },
+      });
+      return;
+    }
+    if (!imageWorker) throw new Error('image generation worker is unavailable');
+    setTimeout(() => {
+      void imageWorker.process(organizationId, jobId).catch((error) => console.error('image worker failed', error));
+    }, 0);
+  },
+};
 const imageGeneration = new ImageGenerationService(imageJobStore, imageQueue, {
   estimate: (provider, model, request) => {
     if (provider !== 'byteplus' || model !== seedreamEndpoint) throw new Error('unsupported image provider or model');
