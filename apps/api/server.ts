@@ -500,6 +500,10 @@ export function startServer(port = 8080) {
         { name: 'cineflow_update_storyboard', description: 'Save the project storyboard document.', inputSchema: objectSchema({ projectId: project, content: {} }, ['content']) },
         { name: 'cineflow_get_timeline', description: 'Read the project timeline draft.', inputSchema: objectSchema({ projectId: project }) },
         { name: 'cineflow_update_timeline', description: 'Save the project timeline draft. This does not bypass the canonical RenderPlan pipeline.', inputSchema: objectSchema({ projectId: project, content: {} }, ['content']) },
+        { name: 'cineflow_request_revision', description: 'Mark a production as requiring revision and record the reason before an agent edits and retries it.', inputSchema: objectSchema({ productionId: stringField, reason: stringField }, ['productionId','reason']) },
+        { name: 'cineflow_list_pending_approvals', description: 'List pending human approval decisions for this organization.', inputSchema: objectSchema({}) },
+        { name: 'cineflow_decide_approval', description: 'Record an approval decision and update the related production state.', inputSchema: objectSchema({ approvalId: stringField, decision: { type: 'string', enum: ['APPROVED','REJECTED','REVISION_REQUESTED'] } }, ['approvalId','decision']) },
+        { name: 'cineflow_get_usage_summary', description: 'Read usage totals, estimated spend and production/AI quotas for this organization.', inputSchema: objectSchema({}) },
         { name: 'cineflow_create_production', description: 'Create a production using an existing organization channel and project.', inputSchema: objectSchema({ channelId: stringField, projectId: project, topic: stringField, llmProvider: { type: 'string', enum: ['OPENAI','ANTHROPIC','DEEPSEEK'] }, idempotencyKey: stringField }, ['channelId','topic']) },
         { name: 'cineflow_list_productions', description: 'List productions visible to the authenticated CINEFLOW organization.', inputSchema: objectSchema({ channelId: stringField, projectId: project }) },
         { name: 'cineflow_get_production', description: 'Get production status and metadata.', inputSchema: objectSchema({ productionId: stringField }, ['productionId']) },
@@ -534,6 +538,8 @@ export function startServer(port = 8080) {
           : name === 'cineflow_cancel_video_job' || name === 'cineflow_cancel_image_job' ? 'generation:cancel'
           : name === 'cineflow_get_video_job' || name === 'cineflow_list_video_jobs' || name === 'cineflow_get_image_job' || name === 'cineflow_list_image_jobs' || name === 'cineflow_estimate_generation_cost' || name === 'cineflow_list_available_models' ? 'generation:read'
           : name === 'cineflow_create_production' ? 'production:create'
+          : name === 'cineflow_request_revision' || name === 'cineflow_decide_approval' ? 'production:control'
+          : name === 'cineflow_list_pending_approvals' || name === 'cineflow_get_usage_summary' ? 'production:read'
           : name === 'cineflow_get_quality_status' ? 'quality:read'
           : name === 'cineflow_list_production_artifacts' || name === 'cineflow_get_artifact_download' ? 'artifact:read'
           : name === 'cineflow_get_production' || name === 'cineflow_list_productions' ? 'production:read'
@@ -681,6 +687,18 @@ export function startServer(port = 8080) {
             organizationId, userId, action: 'documents/' + type,
             payload: name.startsWith('cineflow_update_') ? { projectId: pid, content: args.content } : { projectId: pid },
           });
+        } else if (name === 'cineflow_request_revision') {
+          value = await agentBackend.requestRevision(organizationId, String(args.productionId), String(args.reason));
+        } else if (name === 'cineflow_list_pending_approvals') {
+          value = await agentBackend.listPendingApprovals(organizationId);
+        } else if (name === 'cineflow_decide_approval') {
+          value = await agentBackend.decideApproval(
+            organizationId,
+            String(args.approvalId),
+            String(args.decision) as 'APPROVED'|'REJECTED'|'REVISION_REQUESTED',
+          );
+        } else if (name === 'cineflow_get_usage_summary') {
+          value = await agentBackend.usageSummary(organizationId);
         } else if (name === 'cineflow_create_production') {
           value = await productionService.create({
             organizationId, userId, channelId: String(args.channelId), projectId: pid,
