@@ -52,6 +52,22 @@ describe('image generation jobs', () => {
     expect(queue.enqueue).not.toHaveBeenCalled();
   });
 
+  it('returns transient image failures to the queue before terminal failure', async () => {
+    const store = new InMemoryImageGenerationStore();
+    const created = await store.create({
+      organizationId: 'org-a', projectId: 'project-a', createdBy: 'user-a',
+      idempotencyKey: 'image-retry-0001', provider: 'byteplus', model: 'seedream-v5',
+      request: { prompt: 'A cinematic frame' }, estimatedCostUsd: 0.04,
+    });
+    const transient = Object.assign(new Error('provider temporarily unavailable'), { retryable: true });
+    const provider = { generate: vi.fn().mockRejectedValue(transient) };
+    const worker = new ImageGenerationWorker(store, { get: () => provider });
+    await expect(worker.process('org-a', created.job.jobId, true)).rejects.toThrow('provider temporarily unavailable');
+    expect((await store.get('org-a', created.job.jobId))?.status).toBe('queued');
+    const final = await worker.process('org-a', created.job.jobId, false);
+    expect(final?.status).toBe('failed');
+  });
+
   it('runs provider generation asynchronously and isolates jobs by tenant', async () => {
     const store = new InMemoryImageGenerationStore();
     const created = await store.create({
