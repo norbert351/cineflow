@@ -16,7 +16,8 @@
     "@cineflow/control-plane": "workspace:*",
     "@cineflow/shared": "workspace:*",
     "@cineflow/storage": "workspace:*",
-    "postgres": "^3.4.9"
+    "postgres": "^3.4.9",
+    "@cineflow/research": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.2.0",
