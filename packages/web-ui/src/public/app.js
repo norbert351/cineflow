@@ -30,6 +30,7 @@ function show(view) {
   if (view === 'timeline') renderTimeline();
   if (view === 'jobs') { renderJobs(); void loadJobs(); }
   if (view === 'assets') renderAssets();
+  if (view === 'channel-intelligence') { $('ci-strategy').textContent = 'Enter a channel ID to view its approved strategy.'; $('ci-report').textContent = 'Enter a research run ID to load candidates.'; }
 }
 async function api(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
@@ -299,6 +300,50 @@ function bind() {
   $('delete-scene').addEventListener('click', deleteScene);
   $('save-timeline').addEventListener('click', async () => { persist(); try { await ensureLogin(); await api('/api/studio/documents/timeline', { method: 'POST', body: JSON.stringify({ projectId: currentProjectId, content: { order: timelineOrder, scenes } }) }); toast('Timeline draft saved.'); } catch(error) { toast('Saved locally. API: ' + error.message, true); } });
   $('reset-timeline').addEventListener('click', () => { timelineOrder = scenes.map(x => x.id); persist(); renderTimeline(); });
+  $('ci-start-research').addEventListener('click', async () => {
+    try {
+      await ensureLogin();
+      const channelId = $('ci-channel-id').value.trim(), mode = $('ci-mode').value;
+      const queries = $('ci-queries').value.split('\\n').map(value => value.trim()).filter(Boolean);
+      if (!channelId) throw new Error('Enter a channel ID first.');
+      if (!queries.length || queries.length > 5) throw new Error('Enter between one and five search queries.');
+      const result = await api('/api/channel-intelligence/research', { method: 'POST', body: JSON.stringify({ channelId, mode, queries }) });
+      $('ci-run-id').value = result.run.id;
+      if (result.workflowTriggered) { toast('Research completed. Loading candidate report.'); $('ci-load-run').click(); }
+      else toast('Research run created. ' + result.nextStep);
+    } catch(error) { toast(error.message, true); }
+  });
+  $('ci-load-strategy').addEventListener('click', async () => {
+    try {
+      await ensureLogin();
+      const channelId = $('ci-channel-id').value.trim();
+      if (!channelId) throw new Error('Enter a channel ID first.');
+      const data = await api('/api/channel-intelligence/strategies?channelId=' + encodeURIComponent(channelId));
+      const active = data.active;
+      $('ci-strategy').classList.toggle('empty-state', !active);
+      $('ci-strategy').innerHTML = active
+        ? '<article class="ci-card"><span class="tag">ACTIVE · V' + active.version + '</span><h3>' + escapeHtml(active.niche) + '</h3><p>' + escapeHtml(active.subNiche) + '</p><small>Audience: ' + escapeHtml(active.audience) + '</small><small>Approved: ' + escapeHtml(active.approvedAt) + '</small></article><h3>Strategy history</h3>' + data.strategies.map(item => '<div class="ci-history"><strong>V' + item.version + ' · ' + escapeHtml(item.niche) + '</strong><span>' + escapeHtml(item.status) + '</span></div>').join('')
+        : 'No approved niche strategy exists for this channel yet. Complete channel research and approve a candidate before creating productions.';
+    } catch(error) { toast(error.message, true); }
+  });
+  $('ci-load-run').addEventListener('click', async () => {
+    try {
+      await ensureLogin();
+      const runId = $('ci-run-id').value.trim();
+      if (!runId) throw new Error('Enter a research run ID first.');
+      const data = await api('/api/channel-intelligence/run?runId=' + encodeURIComponent(runId)), run = data.run;
+      $('ci-report').classList.toggle('empty-state', !run.candidates?.length);
+      $('ci-report').innerHTML = '<p><strong>' + escapeHtml(run.status) + '</strong> · ' + escapeHtml(run.mode) + '</p>' + (run.candidates || []).map(candidate => '<article class="ci-card"><span class="tag">SCORE ' + Number(candidate.score ?? 0) + ' · ' + (candidate.evidenceReady ? 'EVIDENCE READY' : 'MORE EVIDENCE NEEDED') + '</span><h3>' + escapeHtml(candidate.niche) + '</h3><p>' + escapeHtml(candidate.subNiche) + '</p><p>' + escapeHtml(candidate.rationale) + '</p><small>Audience: ' + escapeHtml(candidate.audience) + '</small><small>Evidence records: ' + candidate.evidence.length + '</small>' + (run.status === 'awaiting_approval' && candidate.evidenceReady ? '<button class="button button-primary ci-approve" data-candidate="' + escapeHtml(candidate.id) + '">Approve this niche</button>' : '') + '</article>').join('');
+      document.querySelectorAll('.ci-approve').forEach(button => button.addEventListener('click', async () => {
+        if (!confirm('Approve this niche as the active channel strategy? This changes the channel strategy version.')) return;
+        try {
+          await api('/api/channel-intelligence/approve', { method: 'POST', body: JSON.stringify({ researchRunId: run.id, candidateId: button.dataset.candidate }) });
+          toast('Channel niche approved.');
+          $('ci-load-strategy').click(); $('ci-load-run').click();
+        } catch(error) { toast(error.message, true); }
+      }));
+    } catch(error) { toast(error.message, true); }
+  });
   $('new-project').addEventListener('click', () => toast('Project creation will be enabled when the project API is connected.'));
   renderSceneSelectors(); updateOverview(); estimateImage(); show('overview');
 }
