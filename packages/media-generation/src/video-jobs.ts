@@ -191,6 +191,17 @@ export class VideoGenerationService {
     });
   }
 
+  async attachAsset(organizationId: string, jobId: string, assetId: string) {
+    const job = await this.store.get(organizationId, jobId);
+    if (!job) throw new Error('video generation job not found');
+    if (job.status !== 'succeeded' || !job.providerJob?.outputUrl) {
+      throw new Error('a completed provider video output is required before attaching an asset');
+    }
+    return this.store.update(organizationId, jobId, {
+      providerJob: { ...job.providerJob, assetId },
+    });
+  }
+
   list(organizationId: string, projectId?: string) {
     return this.store.list(organizationId, projectId);
   }
