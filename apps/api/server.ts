@@ -10,6 +10,7 @@
  * Run:  node apps/api/server.mjs   (or via the platform build below)
  */
 import { readFileSync } from 'node:fs';
+import { Queue, Worker } from 'bullmq';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider, ProviderRegistry, type VideoGenProvider } from '@cineflow/providers';
@@ -51,6 +52,60 @@ const artifacts = new ArtifactStore(db, storage, {
   signingSecret: process.env.CINEFLOW_SIGNING_SECRET ?? generateSigningSecret(),
   baseUrl: process.env.CINEFLOW_PUBLIC_URL ?? 'http://127.0.0.1:8080',
 });
+const redisUrl = process.env.REDIS_URL ?? env.REDIS_URL;
+function redisConnectionFromUrl(value: string) {
+  const url = new URL(value);
+  if (url.protocol !== 'redis:' && url.protocol !== 'rediss:') throw new Error('REDIS_URL must use redis:// or rediss://');
+  const database = url.pathname.length > 1 ? Number(url.pathname.slice(1)) : 0;
+  if (!Number.isInteger(database) || database < 0) throw new Error('REDIS_URL database path must be a non-negative integer');
+  return {
+    host: url.hostname,
+    port: Number(url.port || 6379),
+    ...(url.username ? { username: decodeURIComponent(url.username) } : {}),
+    ...(url.password ? { password: decodeURIComponent(url.password) } : {}),
+    db: database,
+    ...(url.protocol === 'rediss:' ? { tls: {} } : {}),
+    maxRetriesPerRequest: null,
+  };
+}
+const productionQueueConnection = redisUrl ? redisConnectionFromUrl(redisUrl) : undefined;
+const productionQueue = productionQueueConnection
+  ? new Queue('cineflow-production', { connection: productionQueueConnection })
+  : undefined;
+async function executeProductionPipeline(organizationId: string, productionId: string) {
+  const engineModPath = '../workers/engine.mjs';
+  const { runCineFlowPipeline } = await import(engineModPath) as {
+    runCineFlowPipeline: (args: {
+      db: Database;
+      repositories: PostgresRepositories;
+      artifacts: ArtifactStore;
+      organizationId: string;
+      productionId: string;
+    }) => Promise<unknown>;
+  };
+  await runCineFlowPipeline({ db, repositories: repo, artifacts, organizationId, productionId });
+}
+const productionWorker = productionQueueConnection
+  ? new Worker('cineflow-production', async (job) => {
+      const data = job.data as { organizationId: string; productionId: string };
+      if (!data.organizationId || !data.productionId) throw new Error('production queue payload is missing tenant or production ID');
+      await executeProductionPipeline(data.organizationId, data.productionId);
+    }, {
+      connection: productionQueueConnection,
+      concurrency: Math.max(1, Math.min(4, Number(process.env.CINEFLOW_PRODUCTION_CONCURRENCY ?? 1))),
+      lockDuration: 60 * 60 * 1000,
+      stalledInterval: 30_000,
+    })
+  : undefined;
+productionWorker?.on('error', (error) => console.error('CINEFLOW production worker error', error));
+productionWorker?.on('failed', (job, error) => {
+  if (!job || job.attemptsMade < Number(job.opts.attempts ?? 1)) return;
+  const data = job.data as { organizationId?: string; productionId?: string };
+  if (data.organizationId && data.productionId) {
+    void repo.runs.markFailed(data.organizationId, data.productionId, error.message);
+  }
+});
+
 
 const permission = new PermissionModel();
 const controlPlane = new ControlPlane({
@@ -79,20 +134,17 @@ const productionService = new ProductionService({
   artifacts,
   engine: {
     run: async (organizationId, productionId) => {
-      // Real engine: delegates to the deterministic CineFlow pipeline stages
-      // via the driver script, then stores the final artifact. In a full worker
-      // deployment this runs in a background queue; here it's the same process.
-      const engineModPath = '../workers/engine.mjs';
-      const { runCineFlowPipeline } = await import(engineModPath) as {
-        runCineFlowPipeline: (args: {
-          db: Database;
-          repositories: PostgresRepositories;
-          artifacts: ArtifactStore;
-          organizationId: string;
-          productionId: string;
-        }) => Promise<unknown>;
-      };
-      await runCineFlowPipeline({ db, repositories: repo, artifacts, organizationId, productionId });
+      if (productionQueue) {
+        await productionQueue.add('run-production', { organizationId, productionId }, {
+          jobId: `production-${productionId}-${crypto.randomUUID()}`,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 2_000 },
+          removeOnComplete: { age: 3_600, count: 100 },
+          removeOnFail: { age: 7 * 86_400, count: 1_000 },
+        });
+        return;
+      }
+      await executeProductionPipeline(organizationId, productionId);
     },
   },
 });
