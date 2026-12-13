@@ -113,7 +113,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ { status: 'awaiting_approval', researchRunId: $('Prepare Collection').first().json.researchRunId, report: $json.body?.result?.structuredContent ?? $json.result?.structuredContent ?? $json, nextStep: 'Review the evidence-backed niche candidates in CINEFLOW and explicitly approve one. The active channel niche will remain unchanged until approval.' } }}",
+        "responseBody": "={{ { status: 'evidence_collected', researchRunId: $('Prepare Collection').first().json.researchRunId, evidence: $json.body?.result?.structuredContent ?? $json.result?.structuredContent ?? $json, nextStep: 'Review the collected sources, prepare candidate objects with evidence-backed signals, submit them with cineflow_submit_niche_candidates, then approve the selected candidate explicitly.' } }}",
         "options": {
           "responseCode": 200
         }

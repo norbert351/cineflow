@@ -718,6 +718,66 @@ export function startServer(port = 8080) {
   const server = createServer(async (req, res) => {
 
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
+    if (url.pathname.startsWith('/api/channel-intelligence/')) {
+      const bearer = req.headers.authorization?.match(/^Bearer\\s+(.+)$/i)?.[1] ?? '';
+      const session = bearer ? await webSessions.validate(bearer) : undefined;
+      if (!session) {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ message: 'Authentication required' }));
+        return;
+      }
+      const send = (status: number, payload: unknown) => {
+        res.writeHead(status, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(payload));
+      };
+      const readBody = async () => {
+        let raw = '';
+        for await (const chunk of req) {
+          raw += chunk;
+          if (raw.length > 100_000) throw new Error('Request body too large');
+        }
+        return raw ? JSON.parse(raw) as Record<string, unknown> : {};
+      };
+      try {
+        if (req.method === 'GET' && url.pathname === '/api/channel-intelligence/strategies') {
+          const channelId = url.searchParams.get('channelId') ?? '';
+          if (!channelId) throw new Error('channelId is required');
+          const strategies = await channelIntelligence.listStrategies(session.organizationId, session.userId, channelId);
+          send(200, { strategies, active: strategies.find(strategy => strategy.status === 'active') ?? null });
+          return;
+        }
+        if (req.method === 'GET' && url.pathname === '/api/channel-intelligence/run') {
+          const runId = url.searchParams.get('runId') ?? '';
+          if (!runId) throw new Error('runId is required');
+          const run = await channelIntelligence.getRun(session.organizationId, session.userId, runId);
+          if (!run) { send(404, { message: 'Research run not found' }); return; }
+          send(200, { run });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/channel-intelligence/research') {
+          const input = await readBody();
+          const channelId = String(input.channelId ?? '');
+          const mode = String(input.mode ?? '');
+          if (!channelId || !['new_channel','niche_review'].includes(mode)) throw new Error('channelId and a valid research mode are required');
+          const run = await channelIntelligence.start({ organizationId: session.organizationId, userId: session.userId, channelId, mode: mode as 'new_channel'|'niche_review' });
+          send(201, { run, nextStep: 'Run the CINEFLOW channel-intelligence n8n workflow with this channel and mode. The workflow will synthesize candidates for this research run.' });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/channel-intelligence/approve') {
+          const input = await readBody();
+          const runId = String(input.researchRunId ?? '');
+          const candidateId = String(input.candidateId ?? '');
+          if (!runId || !candidateId) throw new Error('researchRunId and candidateId are required');
+          const approved = await channelIntelligence.approve({ organizationId: session.organizationId, userId: session.userId, runId, candidateId });
+          send(200, { approved });
+          return;
+        }
+        send(404, { message: 'Unknown channel-intelligence endpoint' });
+      } catch (error) {
+        send(400, { message: error instanceof Error ? error.message : 'Channel intelligence request failed' });
+      }
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/healthz') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ status: 'ok' }));
@@ -1182,6 +1242,7 @@ export function startServer(port = 8080) {
         } else if (name === 'cineflow_get_usage_summary') {
           value = await agentBackend.usageSummary(organizationId);
         } else if (name === 'cineflow_create_production') {
+          await requireApprovedChannelStrategy(organizationId, userId, String(args.channelId));
           value = await productionService.create({
             organizationId, userId, channelId: String(args.channelId), projectId: pid,
             topic: String(args.topic),
