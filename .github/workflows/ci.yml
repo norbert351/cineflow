@@ -20,6 +20,11 @@ jobs:
       DATABASE_URL: postgres://cineflow:cineflow@localhost:5434/cineflow
       MIGRATIONS_DATABASE_URL: postgres://cineflow:cineflow@localhost:5434/cineflow
       REDIS_URL: redis://localhost:6379
+      CINEFLOW_PG_HOST: 127.0.0.1
+      CINEFLOW_PG_PORT: 5434
+      CINEFLOW_PG_DATABASE: cineflow
+      CINEFLOW_PG_USER: cineflow_app
+      CINEFLOW_PG_PASSWORD: cineflow_app_2026
     services:
       postgres:
         image: postgres:16-alpine
@@ -58,8 +63,10 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Apply and verify PostgreSQL migrations
         run: pnpm db:migrate && pnpm db:migrate
+      - name: Prepare non-superuser tenant role
+        run: node packages/platform/scripts/prepare-ci-runtime-role.mjs
       - name: Check API bootstrap syntax
-        run: node --experimental-strip-types --check apps/api/server.ts && node --check apps/api/sound-library.mjs && node --check apps/workers/engine.mjs && node --check apps/workers/generation-stores.mjs && node --check packages/platform/scripts/apply-migrations.mjs && node --check scripts/apply-neon-migrations.cjs && node --experimental-strip-types --check apps/workers/production-worker.ts && node --check scripts/lib/authoritative-plan.mjs
+        run: node --experimental-strip-types --check apps/api/server.ts && node --check apps/api/sound-library.mjs && node --check apps/workers/engine.mjs && node --check apps/workers/generation-stores.mjs && node --check packages/platform/scripts/apply-migrations.mjs && node --check packages/platform/scripts/prepare-ci-runtime-role.mjs && node --check scripts/apply-neon-migrations.cjs && node --experimental-strip-types --check apps/workers/production-worker.ts && node --check scripts/lib/authoritative-plan.mjs
       - name: Build
         run: pnpm build
       - name: Typecheck
