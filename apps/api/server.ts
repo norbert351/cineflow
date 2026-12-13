@@ -9,12 +9,11 @@
  *
  * Run:  node apps/api/server.mjs   (or via the platform build below)
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { Queue } from 'bullmq';
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
 import { FalProvider, BytePlusProvider, DeepSeekProvider, FirecrawlProvider, SearxngProvider, ProviderRegistry, type VideoGenProvider } from '@cineflow/providers';
 import { searchLocalSoundEffects, importLocalSoundEffect } from './sound-library.mjs';
 import { ImageGenerationService, ImageGenerationWorker, InMemoryImageGenerationStore, VideoGenerationService, InMemoryVideoGenerationStore } from '@cineflow/media-generation';
@@ -231,65 +230,165 @@ const artifactStorageAdapter = {
     return record;
   },
 };
-// --- Creative Studio services (local in-memory draft stores; PostgreSQL activation is deferred to VPS deployment) ---
-const studioDataRoot = resolve(process.env.CINEFLOW_STUDIO_DATA_DIR ?? '.cineflow/studio-data');
-class FileProfileStore implements ProfileStore {
-  private directory(organizationId: string) {
-    const organizationKey = createHash('sha256').update(organizationId).digest('hex');
-    return join(studioDataRoot, organizationKey, 'profiles-by-id');
-  }
-  private path(organizationId: string, id: string) {
-    const organizationKey = createHash('sha256').update(organizationId).digest('hex');
-    const profileKey = createHash('sha256').update(id).digest('hex');
-    return join(studioDataRoot, organizationKey, 'profiles-by-id', profileKey + '.json');
-  }
-  private save(profile: ContinuityProfile) {
-    const path = this.path(profile.organizationId, profile.id);
-    mkdirSync(dirname(path), { recursive: true });
-    const temporary = path + '.' + randomUUID() + '.tmp';
-    writeFileSync(temporary, JSON.stringify(profile), { encoding: 'utf8', mode: 0o600 });
-    renameSync(temporary, path);
-  }
+// --- Creative Studio continuity profiles use tenant-scoped PostgreSQL storage. ---
+interface ProfileRow {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  kind: ProfileKind;
+  name: string;
+  description: string;
+  canonical_traits: ContinuityProfile['canonicalTraits'];
+  reference_asset_ids: string[];
+  version: number;
+  created_at: Date | string;
+  updated_at: Date | string;
+  archived_at: Date | string | null;
+}
+
+function profileFromRow(row: ProfileRow): ContinuityProfile {
+  return {
+    id: row.id,
+    organizationId: row.organization_id,
+    projectId: row.project_id,
+    kind: row.kind,
+    name: row.name,
+    description: row.description,
+    canonicalTraits: row.canonical_traits ?? {},
+    referenceAssetIds: row.reference_asset_ids ?? [],
+    version: row.version,
+    createdAt: new Date(row.created_at).toISOString(),
+    updatedAt: new Date(row.updated_at).toISOString(),
+    ...(row.archived_at ? { archivedAt: new Date(row.archived_at).toISOString() } : {}),
+  };
+}
+
+class PostgresProfileStore implements ProfileStore {
   async create(profile: ContinuityProfile) {
-    const path = this.path(profile.organizationId, profile.id);
-    if (existsSync(path)) throw new Error('profile already exists');
-    this.save(profile);
-    return structuredClone(profile);
+    const result = await db.tx({ organizationId: profile.organizationId }, async (q) => {
+      if (profile.kind === 'character') {
+        return q<ProfileRow[]>\`
+          INSERT INTO saas.character_profiles
+            (character_id, organization_id, project_id, name, description, canonical_traits, reference_asset_ids, version, created_at, updated_at)
+          VALUES
+            (\${profile.id}, \${profile.organizationId}, \${profile.projectId}, \${profile.name}, \${profile.description},
+             \${JSON.stringify(profile.canonicalTraits)}::jsonb, \${JSON.stringify(profile.referenceAssetIds)}::jsonb,
+             \${profile.version}, \${profile.createdAt}, \${profile.updatedAt})
+          RETURNING character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
+            canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+        \`;
+      }
+      return q<ProfileRow[]>\`
+        INSERT INTO saas.environment_profiles
+          (environment_id, organization_id, project_id, name, description, canonical_traits, reference_asset_ids, version, created_at, updated_at)
+        VALUES
+          (\${profile.id}, \${profile.organizationId}, \${profile.projectId}, \${profile.name}, \${profile.description},
+           \${JSON.stringify(profile.canonicalTraits)}::jsonb, \${JSON.stringify(profile.referenceAssetIds)}::jsonb,
+           \${profile.version}, \${profile.createdAt}, \${profile.updatedAt})
+        RETURNING environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
+          canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+      \`;
+    });
+    return profileFromRow(result[0]!);
   }
+
   async get(organizationId: string, id: string) {
-    const path = this.path(organizationId, id);
-    if (!existsSync(path)) return undefined;
-    return JSON.parse(readFileSync(path, 'utf8')) as ContinuityProfile;
+    const rows = await db.tx({ organizationId }, (q) => q<ProfileRow[]>\`
+      SELECT character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
+        canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+      FROM saas.character_profiles WHERE organization_id = \${organizationId} AND character_id = \${id}
+      UNION ALL
+      SELECT environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
+        canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+      FROM saas.environment_profiles WHERE organization_id = \${organizationId} AND environment_id = \${id}
+      LIMIT 1
+    \`);
+    return rows[0] ? profileFromRow(rows[0]) : undefined;
   }
+
   async list(organizationId: string, projectId: string, kind?: ProfileKind) {
-    const directory = this.directory(organizationId);
-    if (!existsSync(directory)) return [];
-    return readdirSync(directory).filter((name) => name.endsWith('.json')).flatMap((name) => {
-      try {
-        const profile = JSON.parse(readFileSync(join(directory, name), 'utf8')) as ContinuityProfile;
-        return profile.organizationId === organizationId && profile.projectId === projectId
-          && (!kind || profile.kind === kind) && !profile.archivedAt ? [profile] : [];
-      } catch { return []; }
-    }).sort((left, right) => left.name.localeCompare(right.name)).map((profile) => structuredClone(profile));
+    const rows = await db.tx({ organizationId }, (q) => q<ProfileRow[]>\`
+      SELECT * FROM (
+        SELECT character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
+          canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+        FROM saas.character_profiles
+        UNION ALL
+        SELECT environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
+          canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+        FROM saas.environment_profiles
+      ) profiles
+      WHERE organization_id = \${organizationId} AND project_id = \${projectId}
+        AND archived_at IS NULL AND (\${kind ?? null}::text IS NULL OR kind = \${kind ?? null})
+      ORDER BY name
+    \`);
+    return rows.map(profileFromRow);
   }
+
   async update(organizationId: string, id: string, expectedVersion: number, patch: Parameters<ProfileStore['update']>[3]) {
     const current = await this.get(organizationId, id);
     if (!current) throw new Error('profile not found');
     if (current.version !== expectedVersion) throw new Error('profile version conflict');
     if (current.archivedAt) throw new Error('archived profile cannot be changed');
-    const next: ContinuityProfile = { ...current, ...structuredClone(patch), version: current.version + 1, updatedAt: new Date().toISOString() };
-    this.save(next);
-    return structuredClone(next);
+
+    const rows = await db.tx({ organizationId }, async (q) => {
+      const values = [
+        patch.name ?? null,
+        patch.description ?? null,
+        patch.canonicalTraits ? JSON.stringify(patch.canonicalTraits) : null,
+        patch.referenceAssetIds ? JSON.stringify(patch.referenceAssetIds) : null,
+      ];
+      if (current.kind === 'character') {
+        return q<ProfileRow[]>\`
+          UPDATE saas.character_profiles SET
+            name = COALESCE(\${values[0]}, name),
+            description = COALESCE(\${values[1]}, description),
+            canonical_traits = COALESCE(\${values[2]}::jsonb, canonical_traits),
+            reference_asset_ids = COALESCE(\${values[3]}::jsonb, reference_asset_ids),
+            version = version + 1, updated_at = now()
+          WHERE organization_id = \${organizationId} AND character_id = \${id}
+            AND version = \${expectedVersion} AND archived_at IS NULL
+          RETURNING character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
+            canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+        \`;
+      }
+      return q<ProfileRow[]>\`
+        UPDATE saas.environment_profiles SET
+          name = COALESCE(\${values[0]}, name),
+          description = COALESCE(\${values[1]}, description),
+          canonical_traits = COALESCE(\${values[2]}::jsonb, canonical_traits),
+          reference_asset_ids = COALESCE(\${values[3]}::jsonb, reference_asset_ids),
+          version = version + 1, updated_at = now()
+        WHERE organization_id = \${organizationId} AND environment_id = \${id}
+          AND version = \${expectedVersion} AND archived_at IS NULL
+        RETURNING environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
+          canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+      \`;
+    });
+    if (!rows[0]) throw new Error('profile version conflict');
+    return profileFromRow(rows[0]);
   }
+
   async archive(organizationId: string, id: string) {
     const current = await this.get(organizationId, id);
     if (!current) throw new Error('profile not found');
-    const now = new Date().toISOString();
-    const next = { ...current, archivedAt: now, updatedAt: now };
-    this.save(next);
-    return structuredClone(next);
+    const rows = await db.tx({ organizationId }, (q) => current.kind === 'character'
+      ? q<ProfileRow[]>\`
+          UPDATE saas.character_profiles SET archived_at = now(), updated_at = now()
+          WHERE organization_id = \${organizationId} AND character_id = \${id}
+          RETURNING character_id AS id, organization_id, project_id, 'character'::text AS kind, name, description,
+            canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+        \`
+      : q<ProfileRow[]>\`
+          UPDATE saas.environment_profiles SET archived_at = now(), updated_at = now()
+          WHERE organization_id = \${organizationId} AND environment_id = \${id}
+          RETURNING environment_id AS id, organization_id, project_id, 'environment'::text AS kind, name, description,
+            canonical_traits, reference_asset_ids, version, created_at, updated_at, archived_at
+        \`);
+    if (!rows[0]) throw new Error('profile not found');
+    return profileFromRow(rows[0]);
   }
 }
+const profileService = new ContinuityProfileService(new PostgresProfileStore());
 const imageJobStore = new InMemoryImageGenerationStore();
 const profileService = new ContinuityProfileService(new FileProfileStore());
 const falVideo = (process.env.FAL_KEY ?? env.FAL_KEY)
