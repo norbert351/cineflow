@@ -53,13 +53,13 @@ export class PostgresChannelIntelligenceRepository {
         FROM saas.channel_research_runs WHERE organization_id = ${organizationId} AND research_run_id = ${runId}`;
       const r = runs[0];
       if (!r) return undefined;
-      const candidates = await q<Array<{ candidate_id: string; niche: string; sub_niche: string; audience: string; rationale: string; signals: NicheCandidate['signals']; evidence: NicheCandidate['evidence']; risks: string[]; content_angles: string[] }>>`
-        SELECT candidate_id, niche, sub_niche, audience, rationale, signals, evidence, risks, content_angles
+      const candidates = await q<Array<{ candidate_id: string; niche: string; sub_niche: string; audience: string; rationale: string; signals: NicheCandidate['signals']; evidence: NicheCandidate['evidence']; risks: string[]; content_angles: string[]; score: number; evidence_ready: boolean }>>`
+        SELECT candidate_id, niche, sub_niche, audience, rationale, signals, evidence, risks, content_angles, score, evidence_ready
         FROM saas.niche_candidates WHERE organization_id = ${organizationId} AND research_run_id = ${runId} ORDER BY score DESC`;
       return channelResearchRunSchema.parse({
         id: r.research_run_id, organizationId: r.organization_id, channelId: r.channel_id, mode: r.research_mode, status: r.status,
         startedAt: r.started_at.toISOString(), ...(r.completed_at ? { completedAt: r.completed_at.toISOString() } : {}),
-        candidates: candidates.map(c => nicheCandidateSchema.parse({ id: c.candidate_id, niche: c.niche, subNiche: c.sub_niche, audience: c.audience, rationale: c.rationale, signals: c.signals, evidence: c.evidence, risks: c.risks, contentAngles: c.content_angles })),
+        candidates: candidates.map(c => nicheCandidateSchema.parse({ id: c.candidate_id, niche: c.niche, subNiche: c.sub_niche, audience: c.audience, rationale: c.rationale, signals: c.signals, evidence: c.evidence, risks: c.risks, contentAngles: c.content_angles, score: Number(c.score), evidenceReady: c.evidence_ready })),
         ...(r.approved_candidate_id ? { approvedCandidateId: r.approved_candidate_id } : {}),
         ...(r.replaces_strategy_version ? { replacesStrategyVersion: r.replaces_strategy_version } : {}),
       });

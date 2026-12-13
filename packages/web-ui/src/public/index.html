@@ -23,7 +23,6 @@
         <button class="nav-item" data-view="storyboard">Storyboard</button>
         <button class="nav-item" data-view="timeline">Timeline editor</button>
         <div class="nav-group">MANAGE</div>
-        <button class="nav-item" data-view="channel-intelligence">Channel intelligence</button>
         <button class="nav-item" data-view="assets">Assets</button>
         <button class="nav-item" data-view="jobs">Generation jobs</button>
       </nav>
@@ -88,23 +87,6 @@
         </section>
 
         <section class="view" id="view-assets"><div class="page-heading"><div><p class="eyebrow">PROJECT MEDIA</p><h1>Assets</h1><p class="muted">Generated outputs and reusable references.</p></div></div><div class="panel"><div id="asset-list" class="empty-state">Assets are attached to the project when generation and artifact storage are connected.</div></div></section>
-        <section class="view" id="view-channel-intelligence">
-          <div class="page-heading"><div><p class="eyebrow">CHANNEL STRATEGY</p><h1>Channel intelligence</h1><p class="muted">Review public evidence, compare niche candidates and approve a channel strategy. Routine research and production are restricted to the approved niche.</p></div></div>
-          <div class="split-layout">
-            <div class="panel form-panel">
-              <h2>Channel strategy</h2>
-              <label>Channel ID<input id="ci-channel-id" required placeholder="Paste the CINEFLOW channel ID"></label>
-              <button class="button button-primary" id="ci-load-strategy" type="button">Load strategy history</button>
-              <div id="ci-strategy" class="empty-state">Enter a channel ID to view its approved strategy.</div>
-            </div>
-            <div class="panel form-panel">
-              <h2>Research report</h2>
-              <label>Research run ID<input id="ci-run-id" placeholder="Paste the run ID returned by n8n"></label>
-              <button class="button button-primary" id="ci-load-run" type="button">Load candidate report</button>
-              <div id="ci-report" class="empty-state">Completed reports and candidates will appear here.</div>
-            </div>
-          </div>
-        </section>
         <section class="view" id="view-jobs"><div class="page-heading"><div><p class="eyebrow">BACKGROUND WORK</p><h1>Generation jobs</h1><p class="muted">View pending, running, completed, and failed image jobs.</p></div></div><div class="panel"><div id="all-jobs" class="empty-state">No generation jobs yet.</div></div></section>
       </div>
     </main>

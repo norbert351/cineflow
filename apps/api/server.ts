@@ -718,66 +718,6 @@ export function startServer(port = 8080) {
   const server = createServer(async (req, res) => {
 
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
-    if (url.pathname.startsWith('/api/channel-intelligence/')) {
-      const bearer = req.headers.authorization?.match(/^Bearer\\s+(.+)$/i)?.[1] ?? '';
-      const session = bearer ? await webSessions.validate(bearer) : undefined;
-      if (!session) {
-        res.writeHead(401, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ message: 'Authentication required' }));
-        return;
-      }
-      const send = (status: number, payload: unknown) => {
-        res.writeHead(status, { 'content-type': 'application/json' });
-        res.end(JSON.stringify(payload));
-      };
-      const readBody = async () => {
-        let raw = '';
-        for await (const chunk of req) {
-          raw += chunk;
-          if (raw.length > 100_000) throw new Error('Request body too large');
-        }
-        return raw ? JSON.parse(raw) as Record<string, unknown> : {};
-      };
-      try {
-        if (req.method === 'GET' && url.pathname === '/api/channel-intelligence/strategies') {
-          const channelId = url.searchParams.get('channelId') ?? '';
-          if (!channelId) throw new Error('channelId is required');
-          const strategies = await channelIntelligence.listStrategies(session.organizationId, session.userId, channelId);
-          send(200, { strategies, active: strategies.find(strategy => strategy.status === 'active') ?? null });
-          return;
-        }
-        if (req.method === 'GET' && url.pathname === '/api/channel-intelligence/run') {
-          const runId = url.searchParams.get('runId') ?? '';
-          if (!runId) throw new Error('runId is required');
-          const run = await channelIntelligence.getRun(session.organizationId, session.userId, runId);
-          if (!run) { send(404, { message: 'Research run not found' }); return; }
-          send(200, { run });
-          return;
-        }
-        if (req.method === 'POST' && url.pathname === '/api/channel-intelligence/research') {
-          const input = await readBody();
-          const channelId = String(input.channelId ?? '');
-          const mode = String(input.mode ?? '');
-          if (!channelId || !['new_channel','niche_review'].includes(mode)) throw new Error('channelId and a valid research mode are required');
-          const run = await channelIntelligence.start({ organizationId: session.organizationId, userId: session.userId, channelId, mode: mode as 'new_channel'|'niche_review' });
-          send(201, { run, nextStep: 'Run the CINEFLOW channel-intelligence n8n workflow with this channel and mode. The workflow will synthesize candidates for this research run.' });
-          return;
-        }
-        if (req.method === 'POST' && url.pathname === '/api/channel-intelligence/approve') {
-          const input = await readBody();
-          const runId = String(input.researchRunId ?? '');
-          const candidateId = String(input.candidateId ?? '');
-          if (!runId || !candidateId) throw new Error('researchRunId and candidateId are required');
-          const approved = await channelIntelligence.approve({ organizationId: session.organizationId, userId: session.userId, runId, candidateId });
-          send(200, { approved });
-          return;
-        }
-        send(404, { message: 'Unknown channel-intelligence endpoint' });
-      } catch (error) {
-        send(400, { message: error instanceof Error ? error.message : 'Channel intelligence request failed' });
-      }
-      return;
-    }
     if (req.method === 'GET' && url.pathname === '/healthz') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ status: 'ok' }));
@@ -1030,71 +970,7 @@ export function startServer(port = 8080) {
           const videos = await youtubeData.getVideos(videoIds);
           const channelIds = [...new Set([...searches.flatMap(result => result.channelIds), ...videos.map(video => video.channelId)])];
           const channels = await youtubeData.getChannels(channelIds);
-          if (!deepseek) throw new Error('DEEPSEEK_API_KEY is required to synthesize channel candidates from collected evidence.');
-          const webResults = await Promise.all(queries.map(query => researchService.research(query)));
-          const sourcePool: Array<{ id: string; sourceType: 'youtube_video'|'youtube_channel'|'web'; sourceUrl: string; observedAt: string; claim: string; metricName?: string; metricValue?: number }> = [];
-          for (const video of videos) sourcePool.push({
-            id: 'video:' + video.videoId, sourceType: 'youtube_video', sourceUrl: video.url, observedAt: video.collectedAt,
-            claim: `Video title: ${video.title}. Channel: ${video.channelTitle}. Description: ${video.description.slice(0, 1200)}`,
-            ...(video.viewCount !== undefined ? { metricName: 'public_view_count', metricValue: video.viewCount } : {}),
-          });
-          for (const channel of channels) sourcePool.push({
-            id: 'channel:' + channel.channelId, sourceType: 'youtube_channel', sourceUrl: channel.url, observedAt: channel.collectedAt,
-            claim: `Channel: ${channel.title}. Description: ${channel.description.slice(0, 1200)}. Public video count: ${channel.videoCount ?? 'not available'}.`,
-            ...(channel.subscriberCount !== undefined ? { metricName: 'public_subscriber_count', metricValue: channel.subscriberCount } : {}),
-          });
-          for (const group of webResults) for (const source of group) {
-            const item = source as { title?: string; url?: string; markdown?: string; description?: string; snippet?: string };
-            if (!item.url || !/^https?:\/\//i.test(item.url)) continue;
-            sourcePool.push({
-              id: 'web:' + sourcePool.length, sourceType: 'web', sourceUrl: item.url, observedAt: new Date().toISOString(),
-              claim: `Title: ${item.title ?? 'Untitled'}. ${(item.markdown ?? item.description ?? item.snippet ?? '').slice(0, 1800)}`,
-            });
-          }
-          const uniqueSources = [...new Map(sourcePool.map(source => [source.sourceUrl, source])).values()].slice(0, 80);
-          if (uniqueSources.length < 3) throw new Error('Not enough independent public sources were collected to synthesize a reliable niche report. Add more search queries or configure web research.');
-          const schema = {
-            type: 'object', additionalProperties: false, required: ['candidates'],
-            properties: { candidates: { type: 'array', minItems: 1, maxItems: 5, items: {
-              type: 'object', additionalProperties: false,
-              required: ['niche','subNiche','audience','rationale','signals','evidenceSourceIds','risks','contentAngles'],
-              properties: {
-                niche: { type: 'string' }, subNiche: { type: 'string' }, audience: { type: 'string' }, rationale: { type: 'string' },
-                signals: { type: 'object', additionalProperties: false, required: ['audienceDemand','competitorGap','momentum','engagement','monetizationFit','productionFeasibility'], properties: {
-                  audienceDemand: { type: 'number' }, competitorGap: { type: 'number' }, momentum: { type: 'number' }, engagement: { type: 'number' }, monetizationFit: { type: 'number' }, productionFeasibility: { type: 'number' },
-                } },
-                evidenceSourceIds: { type: 'array', minItems: 1, items: { type: 'string' } },
-                risks: { type: 'array', items: { type: 'string' } }, contentAngles: { type: 'array', items: { type: 'string' } },
-              },
-            } } },
-          };
-          const synthesis = await deepseek.complete({
-            model: process.env.DEEPSEEK_MODEL ?? env.DEEPSEEK_MODEL ?? 'deepseek-chat',
-            messages: [
-              { role: 'system', content: 'You are CINEFLOW channel research analyst. Recommend distinct, commercially viable YouTube niches using only the supplied public evidence. Never invent metrics, sources, URLs or private analytics. Scores must be conservative and evidence-backed. Use evidenceSourceIds exactly as supplied. A channel-level niche decision is a human approval decision, never an automatic change.' },
-              { role: 'user', content: `Research mode: ${run.mode}. Search queries: ${queries.join(' | ')}. Produce up to five genuinely distinct niche candidates. Assess demand, competitor gaps, momentum, engagement, monetization fit and production feasibility from the evidence. Cite at least three source IDs per candidate where possible, spanning YouTube and independent web domains. If evidence is weak, reflect that in the scores and risks.\n\nSOURCES:\n${JSON.stringify(uniqueSources)}\n\nYOUTUBE SNAPSHOTS:\n${JSON.stringify({ searches, videos, channels })}` },
-            ],
-            temperature: 0.2, maxTokens: 7000, jsonSchema: schema,
-          });
-          const raw = synthesis.structured ?? JSON.parse(synthesis.text);
-          const proposed = (raw as { candidates?: Array<Record<string, unknown>> }).candidates;
-          if (!Array.isArray(proposed) || proposed.length === 0) throw new Error('The channel research model returned no candidate report.');
-          const candidates = proposed.map((candidate) => {
-            const evidenceSourceIds = Array.isArray(candidate.evidenceSourceIds) ? candidate.evidenceSourceIds.map(String) : [];
-            const evidence = evidenceSourceIds.map(sourceId => uniqueSources.find(source => source.id === sourceId)).filter((source): source is typeof uniqueSources[number] => Boolean(source));
-            return nicheCandidateSchema.parse({
-              id: crypto.randomUUID(), niche: candidate.niche, subNiche: candidate.subNiche, audience: candidate.audience,
-              rationale: candidate.rationale, signals: candidate.signals, evidence,
-              risks: candidate.risks, contentAngles: candidate.contentAngles,
-            });
-          });
-          const rankedCandidates = await channelIntelligence.saveCandidates({ organizationId, userId, runId: run.id, candidates });
-          value = {
-            researchRunId: run.id, status: 'awaiting_approval', candidates: rankedCandidates,
-            sourceCount: uniqueSources.length, quota: youtubeData.quota(),
-            limitations: ['Competitor retention, impressions, revenue and traffic sources are private YouTube Analytics data and are not available here.','Candidate scores are model-assisted estimates based on public evidence, not guaranteed outcomes.'],
-            approvalRequired: true,
-          };
+          value = { researchRunId: run.id, searches, videos, channels, quota: youtubeData.quota(), limitations: ['Competitor retention, impressions, revenue and traffic sources are private YouTube Analytics data and are not available here.'] };
         } else if (name === 'cineflow_get_channel_research') {
           value = await channelIntelligence.getRun(organizationId, userId, String(args.researchRunId));
         } else if (name === 'cineflow_submit_niche_candidates') {
@@ -1242,7 +1118,6 @@ export function startServer(port = 8080) {
         } else if (name === 'cineflow_get_usage_summary') {
           value = await agentBackend.usageSummary(organizationId);
         } else if (name === 'cineflow_create_production') {
-          await requireApprovedChannelStrategy(organizationId, userId, String(args.channelId));
           value = await productionService.create({
             organizationId, userId, channelId: String(args.channelId), projectId: pid,
             topic: String(args.topic),
