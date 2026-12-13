@@ -69,7 +69,8 @@ export class ProjectAssetStore {
       throw new Error('asset ownership and provider identity fields are required');
     }
 
-    const identity = digest([input.organizationId, input.provider, input.providerAssetId].join(':'));
+    const safeProviderAssetId = digest(input.providerAssetId);
+    const identity = digest([input.organizationId, input.provider, safeProviderAssetId].join(':'));
     const assetId = 'ast_' + identity.slice(0, 32);
     const storageKey = `generated/${digest(input.organizationId).slice(0, 20)}/${digest(input.projectId).slice(0, 20)}/${assetId}-${randomUUID()}`;
     const existing = await this.db.tx({ organizationId: input.organizationId }, async (q) => {
@@ -78,7 +79,7 @@ export class ProjectAssetStore {
                storage_key, mime_type, size_bytes, checksum, width, height, duration_ms, created_at
         FROM saas.project_assets
         WHERE organization_id = ${input.organizationId} AND provider = ${input.provider}
-          AND provider_asset_id = ${input.providerAssetId}
+          AND provider_asset_id = ${safeProviderAssetId}
       `;
       return rows[0] as Record<string, unknown> | undefined;
     });
@@ -89,7 +90,10 @@ export class ProjectAssetStore {
       : this.options.defaultMaxVideoBytes ?? 250 * 1024 * 1024);
     const response = await fetch(source, { redirect: 'error', signal: AbortSignal.timeout(45_000) });
     if (!response.ok) throw new Error(`asset provider returned HTTP ${response.status}`);
-    const mimeType = (response.headers.get('content-type') ?? input.mimeType ?? '').split(';')[0]!.trim().toLowerCase();
+    const responseMimeType = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+    const mimeType = !responseMimeType || responseMimeType === 'application/octet-stream'
+      ? (input.mimeType ?? responseMimeType)
+      : responseMimeType;
     const allowedMime = input.assetType === 'image'
       ? /^image\/(png|jpeg|webp|avif)$/.test(mimeType)
       : /^video\/(mp4|webm|quicktime)$/.test(mimeType);
@@ -126,7 +130,7 @@ export class ProjectAssetStore {
              source_url, storage_key, mime_type, size_bytes, checksum, width, height, duration_ms, created_by)
           VALUES
             (${input.organizationId}, ${input.projectId}, ${assetId}, ${input.assetType}, ${input.provider},
-             ${input.providerAssetId}, ${source.origin + source.pathname}, ${storageKey}, ${mimeType}, ${bytes.byteLength},
+             ${safeProviderAssetId}, ${source.origin + source.pathname}, ${storageKey}, ${mimeType}, ${bytes.byteLength},
              ${checksum}, ${input.width ?? null}, ${input.height ?? null}, ${input.durationMs ?? null}, ${input.createdBy})
           ON CONFLICT (organization_id, provider, provider_asset_id) DO NOTHING
           RETURNING organization_id, project_id, asset_id, asset_type, provider, provider_asset_id,
