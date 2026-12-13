@@ -1,6 +1,5 @@
 /* CINEFLOW Studio client. The editor owns drafts only. Provider calls and credentials stay server-side. */
 let token = localStorage.getItem('cf_token') || '';
-let activeView = 'overview';
 let selectedSceneId = null;
 let scenes = JSON.parse(localStorage.getItem('cf_scenes') || '[]');
 let timelineOrder = JSON.parse(localStorage.getItem('cf_timeline_order') || '[]');
@@ -22,12 +21,11 @@ function toast(message, error = false) {
   setTimeout(() => node.classList.remove('show'), 3200);
 }
 function show(view) {
-  activeView = view;
   document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.id === 'view-' + view));
   document.querySelectorAll('.nav-item').forEach((el) => el.classList.toggle('active', el.dataset.view === view));
   $('current-section').textContent = ({overview:'Overview','image-lab':'Image generation',characters:'Characters',environments:'Environments',storyboard:'Storyboard',timeline:'Timeline editor',assets:'Assets',jobs:'Generation jobs'})[view] || view;
-  if (view === 'characters') renderProfiles('character');
-  if (view === 'environments') renderProfiles('environment');
+  if (view === 'characters') { renderProfiles('character'); void loadProfiles('character'); }
+  if (view === 'environments') { renderProfiles('environment'); void loadProfiles('environment'); }
   if (view === 'storyboard') renderScenes();
   if (view === 'timeline') renderTimeline();
   if (view === 'jobs') { renderJobs(); void loadJobs(); }
@@ -62,7 +60,6 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 function estimateImage() {
-  const resolution = $('image-form').elements.resolution.value;
   $('image-estimate').textContent = '$0.045';
 }
 function parseTraits(text) {
@@ -82,7 +79,7 @@ async function loadProfiles(kind) {
     if (kind === 'character') characters = received;
     else environments = received;
     persist(); renderProfiles(kind); renderSceneSelectors(); updateOverview();
-  } catch(error) {
+  } catch {
     // Keep local drafts usable when the API is not configured.
   }
 }
@@ -140,7 +137,7 @@ async function loadDocument(type) {
       scenes = Array.isArray(content.scenes) ? content.scenes : scenes;
       timelineOrder = content.order; persist(); renderTimeline();
     }
-  } catch(error) { /* retain browser draft */ }
+  } catch { /* retain browser draft */ }
 }
 function renderScenes() {
   const list = $('scene-list');
@@ -221,7 +218,7 @@ async function loadJobs() {
       url: job.output?.url,
     }));
     persist(); updateOverview(); renderJobs(); renderAssets();
-  } catch(error) { /* local drafts remain available */ }
+  } catch { /* local drafts remain available */ }
 }
 function renderJobs() {
   $('all-jobs').classList.toggle('empty-state', jobs.length === 0);
