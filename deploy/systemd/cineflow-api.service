@@ -1,0 +1,26 @@
+[Unit]
+Description=CINEFLOW API, Studio and MCP server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cineflow
+Group=cineflow
+WorkingDirectory=/opt/cineflow
+EnvironmentFile=/etc/cineflow/cineflow.env
+Environment=NODE_ENV=production
+Environment=NODE_OPTIONS=--max-old-space-size=768
+ExecStart=/usr/bin/node --experimental-strip-types apps/api/server.ts
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/cineflow
+
+[Install]
+WantedBy=multi-user.target
