@@ -6,8 +6,7 @@
  * scaled/restarted independently without coupling render work to HTTP uptime.
  */
 import { readFileSync } from 'node:fs';
-import { Queue, Worker } from 'bullmq';
-import { FalProvider, BytePlusProvider, ProviderRegistry } from '@cineflow/providers';
+import { Worker } from 'bullmq';
 import { LocalStorageDriver } from '@cineflow/storage';
 import { Database, PostgresRepositories, ArtifactStore, generateSigningSecret } from '@cineflow/platform';
 
