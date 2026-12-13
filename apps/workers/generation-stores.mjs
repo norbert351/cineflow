@@ -74,8 +74,8 @@ export class PostgresImageGenerationStore {
         RETURNING *
       `;
       if (inserted[0]) {
-        await q\`INSERT INTO saas.usage_reservations (organization_id, job_id, reserved_usd, status)
-          VALUES (\${input.organizationId}, \${jobId}, \${input.estimatedCostUsd}, 'reserved')\`;
+        await q`INSERT INTO saas.usage_reservations (organization_id, job_id, reserved_usd, status)
+          VALUES (\${input.organizationId}, \${jobId}, \${input.estimatedCostUsd}, 'reserved')`;
         return { row: inserted[0], replayed: false };
       }
       const existing = await q`
@@ -137,9 +137,9 @@ export class PostgresImageGenerationStore {
       RETURNING *
     `);
     if (rows[0]) {
-      await this.db.tx({ organizationId }, (q) => q\`UPDATE saas.usage_reservations
+      await this.db.tx({ organizationId }, (q) => q`UPDATE saas.usage_reservations
         SET settled_usd = COALESCE(\${actualCostUsd ?? null}, \${rows[0].estimated_cost_usd}), status = 'settled', settled_at = now()
-        WHERE organization_id = \${organizationId} AND job_id = \${jobId} AND status = 'reserved'\`);
+        WHERE organization_id = \${organizationId} AND job_id = \${jobId} AND status = 'reserved'`);
       return imageFromRow(rows[0]);
     }
     const current = await this.get(organizationId, jobId);
@@ -157,8 +157,8 @@ export class PostgresImageGenerationStore {
       RETURNING *
     `);
     if (rows[0]) {
-      await this.db.tx({ organizationId }, (q) => q\`UPDATE saas.usage_reservations SET settled_usd = 0, status = 'released', settled_at = now()
-        WHERE organization_id = \${organizationId} AND job_id = \${jobId} AND status = 'reserved'\`);
+      await this.db.tx({ organizationId }, (q) => q`UPDATE saas.usage_reservations SET settled_usd = 0, status = 'released', settled_at = now()
+        WHERE organization_id = \${organizationId} AND job_id = \${jobId} AND status = 'reserved'`);
       return imageFromRow(rows[0]);
     }
     const current = await this.get(organizationId, jobId);
@@ -176,8 +176,8 @@ export class PostgresImageGenerationStore {
       RETURNING *
     `);
     if (rows[0]) {
-      await this.db.tx({ organizationId }, (q) => q\`UPDATE saas.usage_reservations SET settled_usd = 0, status = 'released', settled_at = now()
-        WHERE organization_id = \${organizationId} AND job_id = \${jobId} AND status = 'reserved'\`);
+      await this.db.tx({ organizationId }, (q) => q`UPDATE saas.usage_reservations SET settled_usd = 0, status = 'released', settled_at = now()
+        WHERE organization_id = \${organizationId} AND job_id = \${jobId} AND status = 'reserved'`);
       return imageFromRow(rows[0]);
     }
     const current = await this.get(organizationId, jobId);
@@ -212,7 +212,11 @@ export class PostgresVideoGenerationStore {
         ON CONFLICT (organization_id, idempotency_key) DO NOTHING
         RETURNING *
       `;
-      if (inserted[0]) return { row: inserted[0], replayed: false };
+      if (inserted[0]) {
+        await q`INSERT INTO saas.usage_reservations (organization_id, job_id, reserved_usd, status)
+          VALUES (${input.organizationId}, ${jobId}, ${input.estimatedCostUsd}, 'reserved')`;
+        return { row: inserted[0], replayed: false };
+      }
       const existing = await q`
         SELECT * FROM saas.generation_jobs
         WHERE organization_id = ${input.organizationId} AND idempotency_key = ${'video:' + input.idempotencyKey}
@@ -278,10 +282,10 @@ export class PostgresVideoGenerationStore {
     if (!rows[0]) throw new Error('video generation job not found');
     if (terminal) {
       const settled = next.status === 'succeeded';
-      await this.db.tx({ organizationId }, (q) => q\`UPDATE saas.usage_reservations
+      await this.db.tx({ organizationId }, (q) => q`UPDATE saas.usage_reservations
         SET settled_usd = CASE WHEN \${settled} THEN \${next.estimatedCostUsd} ELSE 0 END,
             status = CASE WHEN \${settled} THEN 'settled' ELSE 'released' END, settled_at = now()
-        WHERE organization_id = \${organizationId} AND job_id = \${jobId} AND status = 'reserved'\`);
+        WHERE organization_id = \${organizationId} AND job_id = \${jobId} AND status = 'reserved'`);
     }
     return videoFromRow(rows[0]);
   }
