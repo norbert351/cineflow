@@ -56,6 +56,14 @@ describe('YouTube channel intelligence', () => {
     expect(hasMinimumNicheEvidence({ ...candidate, evidence: candidate.evidence.slice(0, 2) })).toBe(false);
   });
 
+  it('rejects evidence records that reuse one source domain across source classes', () => {
+    const repeatedDomain = {
+      ...candidate,
+      evidence: candidate.evidence.map((item) => ({ ...item, sourceUrl: 'https://youtube.com/' + item.id })),
+    };
+    expect(hasMinimumNicheEvidence(repeatedDomain)).toBe(false);
+  });
+
   it('ranks candidates by score and marks evidence readiness separately', () => {
     const ranked = rankNicheCandidates([
       { ...candidate, id: 'weak', signals: { ...candidate.signals, audienceDemand: 10 } },

@@ -106,7 +106,11 @@ export function scoreNiche(signalsInput: NicheSignals): number {
 export function hasMinimumNicheEvidence(candidateInput: NicheCandidate): boolean {
   const candidate = nicheCandidateSchema.parse(candidateInput);
   const sourceTypes = new Set(candidate.evidence.map((item) => item.sourceType));
-  return candidate.evidence.length >= 3 && sourceTypes.size >= 2;
+  const sourceHosts = new Set(candidate.evidence.map((item) => {
+    try { return new URL(item.sourceUrl).hostname.toLowerCase().replace(/^www\\./, ''); }
+    catch { return ''; }
+  }).filter(Boolean));
+  return candidate.evidence.length >= 3 && sourceTypes.size >= 2 && sourceHosts.size >= 2;
 }
 
 export function rankNicheCandidates(candidatesInput: readonly NicheCandidate[]): Array<NicheCandidate & {
