@@ -18,6 +18,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileS
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildTimelinePlan } from '../../packages/timeline/dist/index.js';
+import { timelinePlanSchema } from '../../packages/shared/dist/index.js';
 import { buildEditPlan } from '../../packages/editing/dist/index.js';
 import { compileRenderPlan, hashObject } from '../../packages/render-plan/dist/index.js';
 import { renderRenderPlan } from '../../packages/renderer/dist/index.js';
@@ -439,7 +440,7 @@ export function buildAuthoritativePipelineArtifacts(options = {}) {
   };
 
   // 5. Build the authoritative TimelinePlan (@cineflow/timeline)
-  const timelinePlan = buildTimelinePlan({
+  const generatedTimelinePlan = buildTimelinePlan({
     channel,
     script: scriptReport,
     creativeBlueprint,
@@ -450,6 +451,11 @@ export function buildAuthoritativePipelineArtifacts(options = {}) {
       durationMs: narrationDurMs[i],
     })),
   });
+  const savedTimeline = readJsonIfExists(join(workDir, 'timeline-draft.json'));
+  const savedTimelinePlan = savedTimeline?.timelinePlan ?? savedTimeline;
+  const timelinePlan = savedTimelinePlan?.schemaVersion === '1.0.0'
+    ? timelinePlanSchema.parse(savedTimelinePlan)
+    : generatedTimelinePlan;
 
   // 6. Build the authoritative EditPlan (@cineflow/editing)
   const editPlan = buildEditPlan({
