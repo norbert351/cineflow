@@ -127,59 +127,64 @@ export class PostgresImageGenerationStore {
   }
 
   async complete(organizationId, jobId, output, actualCostUsd) {
-    const rows = await this.db.tx({ organizationId }, (q) => q`
-      UPDATE saas.generation_jobs
-      SET status = 'succeeded', result = ${JSON.stringify({ output })}::jsonb,
-          actual_cost_usd = ${actualCostUsd ?? null}, completed_at = now(), updated_at = now(),
-          lease_owner = NULL, lease_expires_at = NULL
-      WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND mode = 'image'
-        AND status = 'running'
-      RETURNING *
-    `);
-    if (rows[0]) {
-      await this.db.tx({ organizationId }, (q) => q`UPDATE saas.usage_reservations
-        SET settled_usd = COALESCE(${actualCostUsd ?? null}, ${rows[0].estimated_cost_usd}), status = 'settled', settled_at = now()
-        WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND status = 'reserved'`);
-      return imageFromRow(rows[0]);
-    }
+    const rows = await this.db.tx({ organizationId }, async (q) => {
+      const updated = await q`
+        UPDATE saas.generation_jobs
+        SET status = 'succeeded', result = ${JSON.stringify({ output })}::jsonb,
+            actual_cost_usd = ${actualCostUsd ?? null}, completed_at = now(), updated_at = now(),
+            lease_owner = NULL, lease_expires_at = NULL
+        WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND mode = 'image'
+          AND status = 'running'
+        RETURNING *
+      `;
+      if (updated[0]) {
+        await q`UPDATE saas.usage_reservations
+          SET settled_usd = COALESCE(${actualCostUsd ?? null}, ${updated[0].estimated_cost_usd}), status = 'settled', settled_at = now()
+          WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND status = 'reserved'`;
+      }
+      return updated;
+    });
+    if (rows[0]) return imageFromRow(rows[0]);
     const current = await this.get(organizationId, jobId);
     if (!current) throw new Error('image generation job not found');
     return current;
   }
 
   async fail(organizationId, jobId, error) {
-    const rows = await this.db.tx({ organizationId }, (q) => q`
-      UPDATE saas.generation_jobs
-      SET status = 'failed', error = ${JSON.stringify(error)}::jsonb,
-          completed_at = now(), updated_at = now(), lease_owner = NULL, lease_expires_at = NULL
-      WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND mode = 'image'
-        AND status = 'running'
-      RETURNING *
-    `);
-    if (rows[0]) {
-      await this.db.tx({ organizationId }, (q) => q`UPDATE saas.usage_reservations SET settled_usd = 0, status = 'released', settled_at = now()
-        WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND status = 'reserved'`);
-      return imageFromRow(rows[0]);
-    }
+    const rows = await this.db.tx({ organizationId }, async (q) => {
+      const updated = await q`
+        UPDATE saas.generation_jobs
+        SET status = 'failed', error = ${JSON.stringify(error)}::jsonb,
+            completed_at = now(), updated_at = now(), lease_owner = NULL, lease_expires_at = NULL
+        WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND mode = 'image'
+          AND status = 'running'
+        RETURNING *
+      `;
+      if (updated[0]) await q`UPDATE saas.usage_reservations SET settled_usd = 0, status = 'released', settled_at = now()
+        WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND status = 'reserved'`;
+      return updated;
+    });
+    if (rows[0]) return imageFromRow(rows[0]);
     const current = await this.get(organizationId, jobId);
     if (!current) throw new Error('image generation job not found');
     return current;
   }
 
   async cancel(organizationId, jobId) {
-    const rows = await this.db.tx({ organizationId }, (q) => q`
-      UPDATE saas.generation_jobs
-      SET status = 'cancelled', completed_at = now(), updated_at = now(),
-          lease_owner = NULL, lease_expires_at = NULL
-      WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND mode = 'image'
-        AND status IN ('queued', 'running')
-      RETURNING *
-    `);
-    if (rows[0]) {
-      await this.db.tx({ organizationId }, (q) => q`UPDATE saas.usage_reservations SET settled_usd = 0, status = 'released', settled_at = now()
-        WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND status = 'reserved'`);
-      return imageFromRow(rows[0]);
-    }
+    const rows = await this.db.tx({ organizationId }, async (q) => {
+      const updated = await q`
+        UPDATE saas.generation_jobs
+        SET status = 'cancelled', completed_at = now(), updated_at = now(),
+            lease_owner = NULL, lease_expires_at = NULL
+        WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND mode = 'image'
+          AND status IN ('queued', 'running')
+        RETURNING *
+      `;
+      if (updated[0]) await q`UPDATE saas.usage_reservations SET settled_usd = 0, status = 'released', settled_at = now()
+        WHERE organization_id = ${organizationId} AND job_id = ${jobId} AND status = 'reserved'`;
+      return updated;
+    });
+    if (rows[0]) return imageFromRow(rows[0]);
     const current = await this.get(organizationId, jobId);
     if (!current) throw new Error('image generation job not found');
     return current;
