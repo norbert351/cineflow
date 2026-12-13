@@ -15,7 +15,7 @@ export interface ImageGenerationJob {
   status: ImageJobStatus;
   estimatedCostUsd: number;
   actualCostUsd?: number;
-  output?: { url: string; mimeType?: string; width?: number; height?: number; providerItemId: string };
+  output?: { url: string; mimeType?: string; width?: number; height?: number; providerItemId: string; assetId?: string };
   error?: { code: string; message: string; retryable: boolean };
   createdAt: string;
   updatedAt: string;
