@@ -692,6 +692,25 @@ export function startServer(port = 8080) {
   const server = createServer(async (req, res) => {
 
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
+    if (req.method === 'GET' && url.pathname === '/healthz') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok' }));
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/readyz') {
+      try {
+        await db.tx({}, (q) => q`SELECT 1`);
+        if (productionMode && (!productionQueue || !imageQueueTransport)) throw new Error('queue transport unavailable');
+        if (productionQueue) await productionQueue.getJobCounts('waiting', 'active');
+        if (imageQueueTransport) await imageQueueTransport.getJobCounts('waiting', 'active');
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ status: 'ready', database: 'ok', queues: productionQueueConnection ? 'ok' : 'development-inline' }));
+      } catch {
+        res.writeHead(503, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ status: 'not_ready' }));
+      }
+      return;
+    }
     // Stateless Streamable HTTP MCP endpoint. All tools call the same application services as REST and Studio.
     if (url.pathname === '/mcp' && req.method === 'POST') {
       const expected = process.env.CINEFLOW_MCP_TOKEN ?? env.CINEFLOW_MCP_TOKEN;
