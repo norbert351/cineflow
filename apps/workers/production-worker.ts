@@ -52,14 +52,24 @@ function redisConnectionFromUrl(value: string) {
 loadLocalEnv();
 
 const production = process.env.NODE_ENV === 'production';
+const databaseUrlValue = process.env.DATABASE_URL;
+const databaseUrl = databaseUrlValue ? new URL(databaseUrlValue) : undefined;
+if (databaseUrl && !['postgres:', 'postgresql:'].includes(databaseUrl.protocol)) {
+  throw new Error('DATABASE_URL must use postgres:// or postgresql://');
+}
+function pgSetting(name: string, fromUrl: string | undefined, fallback: string): string {
+  const value = process.env[name] ?? fromUrl ?? (production ? required(name) : fallback);
+  return value;
+}
+const pgSslMode = process.env.CINEFLOW_PG_SSL ?? databaseUrl?.searchParams.get('sslmode');
 const db = new Database({
-  host: production ? required('CINEFLOW_PG_HOST') : process.env.CINEFLOW_PG_HOST ?? '127.0.0.1',
-  port: Number(process.env.CINEFLOW_PG_PORT ?? 5434),
-  database: production ? required('CINEFLOW_PG_DATABASE') : process.env.CINEFLOW_PG_DATABASE ?? 'cineflow',
-  user: production ? required('CINEFLOW_PG_USER') : process.env.CINEFLOW_PG_USER ?? 'cineflow_app',
-  password: production ? required('CINEFLOW_PG_PASSWORD') : process.env.CINEFLOW_PG_PASSWORD ?? 'cineflow_app_2026',
+  host: pgSetting('CINEFLOW_PG_HOST', databaseUrl?.hostname, '127.0.0.1'),
+  port: Number(pgSetting('CINEFLOW_PG_PORT', databaseUrl?.port || undefined, '5432')),
+  database: pgSetting('CINEFLOW_PG_DATABASE', databaseUrl?.pathname.slice(1) ? decodeURIComponent(databaseUrl.pathname.slice(1)) : undefined, 'cineflow'),
+  user: pgSetting('CINEFLOW_PG_USER', databaseUrl?.username ? decodeURIComponent(databaseUrl.username) : undefined, 'cineflow'),
+  password: pgSetting('CINEFLOW_PG_PASSWORD', databaseUrl?.password ? decodeURIComponent(databaseUrl.password) : undefined, production ? required('CINEFLOW_PG_PASSWORD') : 'cineflow'),
   max: Math.max(1, Math.min(4, Number(process.env.CINEFLOW_PG_POOL_MAX ?? 2))),
-  ssl: process.env.CINEFLOW_PG_SSL === 'true' ? 'require' : undefined,
+  ssl: pgSslMode === 'true' || ['require', 'verify-ca', 'verify-full'].includes(pgSslMode ?? '') ? 'require' : undefined,
 });
 const repositories = new PostgresRepositories(db);
 const storage = new LocalStorageDriver(process.env.CINEFLOW_STORAGE_DIR ?? './var/artifacts');
