@@ -26,7 +26,7 @@ import { ControlPlane, InMemoryStatusStream, TokenBucketRateLimiter } from '@cin
 import { AgentApi, createAgentRoutes } from '@cineflow/agent-api';
 import { WebApi, createCineflowServer } from '@cineflow/web-api';
 import {
-  Database, PostgresRepositories, ArtifactStore, ProductionService, PostgresAgentKeyStore, generateSigningSecret,
+  Database, PostgresRepositories, ArtifactStore, ProjectAssetStore, ProductionService, PostgresAgentKeyStore, generateSigningSecret,
 } from '@cineflow/platform';
 
 // --- load env ---
@@ -69,6 +69,7 @@ const db = new Database({
 const repo = new PostgresRepositories(db);
 const agentKeys = new PostgresAgentKeyStore(db);
 const storage = new LocalStorageDriver(process.env.CINEFLOW_STORAGE_DIR ?? env.CINEFLOW_STORAGE_DIR ?? './var/artifacts');
+const projectAssets = new ProjectAssetStore(db, storage, { allowedHosts: (process.env.CINEFLOW_ASSET_SOURCE_HOSTS ?? env.CINEFLOW_ASSET_SOURCE_HOSTS ?? 'fal.media,volces.com,bytepluses.com').split(',').map((host) => host.trim()).filter(Boolean) });
 const artifacts = new ArtifactStore(db, storage, {
   bucket: 'private',
   signingSecret: productionMode ? requiredProductionEnv('CINEFLOW_SIGNING_SECRET') : process.env.CINEFLOW_SIGNING_SECRET ?? env.CINEFLOW_SIGNING_SECRET ?? generateSigningSecret(),
@@ -686,7 +687,7 @@ const agentApi = new AgentApi({
   artifacts: artifactStorageAdapter as never,
 });
 
-export { db, repo, agentKeys, artifacts, controlPlane, productionService, agentApi, imageGeneration, studioBackend, falVideo };
+export { db, repo, agentKeys, artifacts, projectAssets, controlPlane, productionService, agentApi, imageGeneration, studioBackend, falVideo };
 
 // --- HTTP server ---
 export function startServer(port = 8080) {
@@ -787,6 +788,7 @@ export function startServer(port = 8080) {
         { name: 'cineflow_estimate_generation_cost', description: 'Estimate image or video generation cost before submitting a paid job.', inputSchema: objectSchema({ kind: { type: 'string', enum: ['image','video'] }, model: stringField, durationSeconds: { type: 'number', minimum: 1 }, resolution: stringField }, ['kind','model']) },
         { name: 'cineflow_generate_image', description: 'Generate a Seedream image through BytePlus ModelArk. Returns an asynchronous CINEFLOW image job.', inputSchema: objectSchema({ prompt: stringField, projectId: project, aspectRatio: { type: 'string', enum: ['landscape','portrait','square'] }, resolution: { type: 'string', enum: ['1k','1.5k','2k'] }, referenceImageUrls: { type: 'array', items: stringField, maxItems: 10 }, maxCostUsd: { type: 'number', minimum: 0 }, idempotencyKey: idempotency }, ['prompt','idempotencyKey']) },
         { name: 'cineflow_list_image_jobs', description: 'List image generation jobs for a project.', inputSchema: objectSchema({ projectId: project }) },
+        { name: 'cineflow_list_project_assets', description: 'List generated media assets stored in the tenant-scoped project asset catalog.', inputSchema: objectSchema({ projectId: project }) },
         { name: 'cineflow_get_image_job', description: 'Get an image generation job and its output.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
         { name: 'cineflow_cancel_image_job', description: 'Cancel an image generation job.', inputSchema: objectSchema({ jobId: stringField }, ['jobId']) },
         { name: 'cineflow_submit_video_generation', description: 'Submit an asynchronous MiniMax H3 Max Turbo text-to-video or image-to-video job through fal.ai.', inputSchema: objectSchema({ mode: { type: 'string', enum: ['text-to-video','image-to-video'] }, prompt: stringField, imageUrl: stringField, durationSeconds: { type: 'number', minimum: 2, maximum: 30 }, resolution: { type: 'string', enum: ['480P','768P','1080P'] }, projectId: project, maxCostUsd: { type: 'number', minimum: 0 }, idempotencyKey: idempotency }, ['mode','prompt','durationSeconds','idempotencyKey']) },
@@ -900,7 +902,7 @@ export function startServer(port = 8080) {
           : name === 'cineflow_list_production_artifacts' || name === 'cineflow_get_artifact_download' ? 'artifact:read'
           : name === 'cineflow_get_production' || name === 'cineflow_list_productions' ? 'production:read'
           : name === 'cineflow_start_production' || name === 'cineflow_pause_production' || name === 'cineflow_resume_production' || name === 'cineflow_cancel_production' || name === 'cineflow_retry_production' ? 'production:control'
-          : name === 'cineflow_get_document' || name === 'cineflow_get_storyboard' || name === 'cineflow_get_timeline' || name === 'cineflow_list_characters' || name === 'cineflow_list_environments' ? 'studio:read'
+          : name === 'cineflow_list_project_assets' || name === 'cineflow_get_document' || name === 'cineflow_get_storyboard' || name === 'cineflow_get_timeline' || name === 'cineflow_list_characters' || name === 'cineflow_list_environments' ? 'studio:read'
           : name === 'cineflow_create_story_brief' || name === 'cineflow_generate_script' || name === 'cineflow_create_creative_blueprint' || name === 'cineflow_create_scene_plan' || name === 'cineflow_generate_storyboard' || name === 'cineflow_update_document' || name === 'cineflow_create_character' || name === 'cineflow_update_character' || name === 'cineflow_archive_character' || name === 'cineflow_create_environment' || name === 'cineflow_update_environment' || name === 'cineflow_archive_environment' || name === 'cineflow_update_storyboard' || name === 'cineflow_update_timeline' ? 'studio:write' : undefined;
         if (scopedAgentContext && !requiredScope) throw new Error(`MCP tool ${name} has no configured agent scope and is denied by default`);
         if (scopedAgentContext && !scopedAgentContext.key.scopes.includes(requiredScope as never)) {
@@ -1000,6 +1002,8 @@ export function startServer(port = 8080) {
           value = created;
         } else if (name === 'cineflow_list_image_jobs') {
           value = await imageGeneration.list(organizationId, pid);
+        } else if (name === 'cineflow_list_project_assets') {
+          value = await projectAssets.list(organizationId, pid);
         } else if (name === 'cineflow_get_image_job' || name === 'cineflow_cancel_image_job') {
           const jobId = String(args.jobId);
           value = name === 'cineflow_get_image_job' ? await imageGeneration.get(organizationId, jobId) : await imageGeneration.cancel(organizationId, jobId);
