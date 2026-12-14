@@ -388,7 +388,7 @@ export class PostgresRepositories {
     decideApproval: async (organizationId: string, productionId: string, _decision: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED', nextStatus: string): Promise<ProductionRun> => {
       const dbStatus = nextStatus === 'AWAITING_APPROVAL' ? 'WAITING_APPROVAL' : nextStatus;
       await this.db.tx(this.ctx(organizationId), (q) =>
-        q`UPDATE productions SET status = ${dbStatus}, updated_at = now() WHERE organization_id = ${organizationId} AND production_id = ${productionId}`);
+        q`UPDATE productions SET status = ${dbStatus}, current_stage = CASE WHEN ${dbStatus} = 'VIDEO_READY' THEN 'final' ELSE current_stage END, completed_at = CASE WHEN ${dbStatus} = 'VIDEO_READY' THEN now() ELSE completed_at END, updated_at = now() WHERE organization_id = ${organizationId} AND production_id = ${productionId}`);
       return await this.runs.get(organizationId, productionId);
     },
     /** Advance the production's current stage (keeps status RUNNING). */
@@ -406,7 +406,7 @@ export class PostgresRepositories {
     /** QA gate failed → production enters REVISION_REQUIRED with the findings. */
     markRevisionRequired: async (organizationId: string, productionId: string, reason: string): Promise<ProductionRun> => {
       await this.db.tx(this.ctx(organizationId), (q) =>
-        q`UPDATE productions SET status = 'REVISION_REQUIRED', current_stage = 'qa', error_message = ${reason}, updated_at = now() WHERE organization_id = ${organizationId} AND production_id = ${productionId}`);
+        q`UPDATE productions SET status = 'REVISION_REQUIRED', current_stage = 'quality_review', error_message = ${reason}, updated_at = now() WHERE organization_id = ${organizationId} AND production_id = ${productionId}`);
       return await this.runs.get(organizationId, productionId);
     },
     /** Hard failure → FAILED with the error. */
