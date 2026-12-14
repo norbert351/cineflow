@@ -360,9 +360,9 @@ export class PostgresRepositories {
         q`UPDATE productions SET status = 'PAUSED', updated_at = now() WHERE organization_id = ${organizationId} AND production_id = ${productionId}`);
       return await this.runs.get(organizationId, productionId);
     },
-    startRevision: async (organizationId: string, productionId: string): Promise<ProductionRun> => {
+    startRevision: async (organizationId: string, productionId: string, stage: 'asset_selection' | 'timeline_planning' = 'timeline_planning'): Promise<ProductionRun> => {
       await this.db.tx(this.ctx(organizationId), (q) =>
-        q`UPDATE productions SET status = 'RUNNING', current_stage = 'timeline_planning', error_code = NULL, error_message = NULL, completed_at = NULL, updated_at = now() WHERE organization_id = ${organizationId} AND production_id = ${productionId}`);
+        q`UPDATE productions SET status = 'RUNNING', current_stage = ${stage}, error_code = NULL, error_message = NULL, completed_at = NULL, updated_at = now() WHERE organization_id = ${organizationId} AND production_id = ${productionId}`);
       return await this.runs.get(organizationId, productionId);
     },
     resume: async (organizationId: string, productionId: string): Promise<ProductionRun> => {

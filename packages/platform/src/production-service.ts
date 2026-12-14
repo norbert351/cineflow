@@ -168,7 +168,7 @@ export class ProductionService {
     if (pending) {
       await this.deps.repositories.approvals.decide(organizationId, pending.approvalId, 'REVISION_REQUESTED', userId, reason, current.status, 'REVISION_REQUIRED');
     }
-    const run = await this.deps.repositories.runs.startRevision(organizationId, productionId);
+    const run = await this.deps.repositories.runs.startRevision(organizationId, productionId, sceneIds.length > 0 ? 'asset_selection' : 'timeline_planning');
     await this.deps.repositories.events.record({ organizationId, productionId, event: 'quality.human_revision_requested', stage: 'quality_review', payload: { reason, sceneIds } });
     await this.deps.repositories.audit.record({
       organizationId, userId, action: 'production.human_revision_requested',
