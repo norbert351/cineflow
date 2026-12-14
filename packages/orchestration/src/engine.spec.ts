@@ -612,8 +612,9 @@ describe('longform end to end', () => {
     expect(snapshot.stages['asset-collection']!.executions).toBe(2);
     expect(snapshot.stages['thumbnail']!.executions).toBe(2);
     expect(snapshot.stages['quality-review']!.executions).toBe(2);
-    // export is downstream of render, so it runs again with the revised output.
-    expect(snapshot.stages['export']!.executions).toBe(2);
+    // export had not started when the review verdict arrived. It runs once,
+    // after the revised render, and is tagged with the new revision.
+    expect(snapshot.stages['export']!.executions).toBe(1);
     expect(snapshot.stages['export']!.revision).toBe(1);
     // upstream and the seo parallel lane were untouched
     expect(snapshot.stages['research']!.executions).toBe(1);
