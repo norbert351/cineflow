@@ -84,7 +84,7 @@ export interface ProductionRunOptions {
 
 const DEFAULT_STAGES = [
   'research', 'script', 'creative', 'scenes', 'assets', 'timeline', 'editing',
-  'render', 'qa', 'approval', 'publishing', 'analytics', 'learning',
+  'render', 'qa', 'human_review', 'export', 'analytics', 'learning',
 ];
 
 export class ProductionRunService {
@@ -121,7 +121,6 @@ export class ProductionRunService {
       updatedAt: now,
       revision: input.revision ?? 0,
       qualityStatus: 'UNKNOWN',
-      publicationStatus: 'UNPUBLISHED',
       stages: (this.options.stages ?? DEFAULT_STAGES).map((stage) => this.newStage(stage)),
       tenantOwner: input.tenantOwner,
     });

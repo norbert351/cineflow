@@ -14,13 +14,13 @@ function mockWorkflow(log: string[]): WorkflowCommandPort {
 async function setup() {
   const store = new InMemoryProductionRunStore();
   const log: string[] = [];
-  const service = new ProductionRunService(store, mockWorkflow(log), { stages: ['research', 'qa', 'publishing'] });
+  const service = new ProductionRunService(store, mockWorkflow(log), { stages: ['research', 'qa', 'human_review'] });
   const run = await service.create({ productionId: 'pr1', organizationId: 'org1', channelId: 'c1', projectId: 'p1', topic: 'bioluminescence', workflow: 'default', tenantOwner: 'org1' });
   return { store, service, log, run };
 }
 
 describe('production runs', () => {
-  it('walks the legal lifecycle to PUBLISHED', async () => {
+  it('walks the legal lifecycle to VIDEO_READY', async () => {
     const { service, run } = await setup();
     const started = await service.start('org1', run.productionId);
     expect(started.status).toBe('RUNNING');
@@ -28,23 +28,19 @@ describe('production runs', () => {
     expect(paused.status).toBe('PAUSED');
     const resumed = await service.resume('org1', run.productionId);
     expect(resumed.status).toBe('RUNNING');
-    const awaiting = await service.awaitApproval('org1', run.productionId, 'qa');
-    expect(awaiting.status).toBe('AWAITING_APPROVAL');
-    const approved = await service.decideApproval('org1', run.productionId, 'APPROVED', 'APPROVED');
-    expect(approved.status).toBe('APPROVED');
     await service.advance('org1', run.productionId, 'RENDERING');
     await service.advance('org1', run.productionId, 'QUALITY_CHECK');
-    await service.advance('org1', run.productionId, 'READY_TO_PUBLISH');
-    await service.advance('org1', run.productionId, 'PUBLISHING');
-    const published = await service.advance('org1', run.productionId, 'PUBLISHED');
-    expect(published.status).toBe('PUBLISHED');
-    expect(published.completedAt).toBeDefined();
+    const awaiting = await service.awaitApproval('org1', run.productionId, 'human_review');
+    expect(awaiting.status).toBe('AWAITING_APPROVAL');
+    const approved = await service.decideApproval('org1', run.productionId, 'APPROVED', 'VIDEO_READY');
+    expect(approved.status).toBe('VIDEO_READY');
+    expect(approved.completedAt).toBeDefined();
   });
 
   it('forbids illegal transitions', async () => {
     const { service, run } = await setup();
     await expect(service.pause('org1', run.productionId)).rejects.toThrow(IllegalTransitionError);
-    await expect(service.decideApproval('org1', run.productionId, 'APPROVED', 'PUBLISHED')).rejects.toThrow(IllegalTransitionError);
+    await expect(service.decideApproval('org1', run.productionId, 'APPROVED', 'DRAFT')).rejects.toThrow(IllegalTransitionError);
   });
 
   it('retries failed runs through the workflow port', async () => {
