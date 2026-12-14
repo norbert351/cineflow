@@ -42,7 +42,7 @@ export interface ProductionServiceDeps {
   artifacts: ArtifactStore;
   /** Engine runner: executes the CineFlow pipeline for a production id. */
   engine: {
-    run(organizationId: string, productionId: string): Promise<void>;
+    run(organizationId: string, productionId: string, options?: { revisionRequest?: { reason: string; sceneIds?: string[] } }): Promise<void>;
   };
 }
 
