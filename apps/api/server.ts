@@ -204,7 +204,7 @@ const agentBackend = {
     const approval = approvals.find((entry) => entry.approvalId === approvalId);
     if (!approval) throw new Error(`pending approval ${approvalId} not found in this organization`);
     const before = await productionService.get(organizationId, approval.productionId);
-    const nextStatus = decision === 'APPROVED' ? 'VIDEO_READY' : 'REVISION_REQUIRED';
+    const nextStatus = decision !== 'APPROVED' ? 'REVISION_REQUIRED' : approval.action === 'PRODUCTION_CONTINUE' ? 'VIDEO_READY' : 'APPROVED';
     const decided = await repo.approvals.decide(
       organizationId, approvalId, decision, 'agent-api', undefined,
       approval.previousStatus ?? before.status, nextStatus,
