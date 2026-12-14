@@ -24,7 +24,7 @@ CINEFLOW owns research, scripting, creative planning, asset selection, editing, 
 - List pending approvals with the production approval tools.
 - Download the latest video and QA report from the production artifacts.
 - Approve only after reviewing the video.
-- Save timeline changes in Studio before requesting a revision.
+- Save timeline changes in Studio before requesting a revision. A free-text reason is recorded for the audit trail. Timeline changes are applied from the saved Studio draft, while sceneIds trigger targeted stock-footage replacement.
 - Request a revision with a clear reason and optional scene IDs.
 
 ## Delivery
