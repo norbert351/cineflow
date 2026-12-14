@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { LocalStorageDriver } from '@cineflow/storage';
 import { ControlPlane, InMemoryStatusStream, TokenBucketRateLimiter } from '@cineflow/control-plane';
 import { AgentApi, InMemoryAgentKeyStore } from '@cineflow/agent-api';
-import { Database, PostgresRepositories, ArtifactStore, ProductionService, PostgresAgentKeyStore, generateAgentKey } from './index.js';
+import { Database, PostgresRepositories, ArtifactStore, ProductionService, PostgresAgentKeyStore, PostgresChannelIntelligenceRepository, generateAgentKey } from './index.js';
 
 const DB_CONFIG = {
   host: process.env.CINEFLOW_PG_HOST ?? '127.0.0.1',
@@ -171,6 +171,35 @@ describe('Phase 17 platform end-to-end', () => {
     await db.end();
   });
 
+  it('persists channel niche reports, enforces approval and isolates tenants', async () => {
+    const intelligence = new PostgresChannelIntelligenceRepository(db);
+    const run = await intelligence.start({ organizationId: orgId, userId, channelId, mode: 'new_channel' });
+    const candidate = {
+      id: 'candidate-' + stamp,
+      niche: 'Practical marine science',
+      subNiche: 'Everyday ocean science explained through real-world questions',
+      audience: 'Curious adults and students who enjoy accessible science',
+      rationale: 'Public interest in ocean questions can support a repeatable educational series with clear source material.',
+      signals: { audienceDemand: 78, competitorGap: 72, momentum: 68, engagement: 74, monetizationFit: 61, productionFeasibility: 88 },
+      evidence: [
+        { id: 'ev-youtube', sourceType: 'youtube_video' as const, sourceUrl: 'https://www.youtube.com/watch?v=sample123', observedAt: new Date().toISOString(), claim: 'Public video coverage shows recurring audience interest in ocean science.' },
+        { id: 'ev-community', sourceType: 'community' as const, sourceUrl: 'https://www.reddit.com/r/oceanography/', observedAt: new Date().toISOString(), claim: 'Community discussions surface repeated questions about ocean processes.' },
+        { id: 'ev-web', sourceType: 'web' as const, sourceUrl: 'https://oceanservice.noaa.gov/facts/', observedAt: new Date().toISOString(), claim: 'An independent public science source provides verifiable subject matter.' },
+      ],
+      risks: ['Scientific claims require expert source checks.'],
+      contentAngles: ['Why the ocean changes color', 'How deep-sea pressure works'],
+    };
+    const saved = await intelligence.saveCandidates({ organizationId: orgId, userId, runId: run.id, candidates: [candidate] });
+    expect(saved[0]?.evidenceReady).toBe(true);
+    const report = await intelligence.getRun(orgId, userId, run.id);
+    expect(report?.candidates[0]?.score).toBe(saved[0]?.score);
+    expect(report?.candidates[0]?.evidenceReady).toBe(true);
+    expect(await intelligence.getRun('other-org-' + stamp, userId, run.id)).toBeUndefined();
+    const approved = await intelligence.approve({ organizationId: orgId, userId, runId: run.id, candidateId: candidate.id });
+    expect(approved.strategy.status).toBe('active');
+    expect((await intelligence.getActiveStrategy(orgId, userId, channelId))?.niche).toBe(candidate.niche);
+    await expect(intelligence.start({ organizationId: orgId, userId, channelId, mode: 'new_channel' })).rejects.toThrow(/niche_review/);
+  });
   it('persists production state (survives a "restart" = new repository instance)', async () => {
     const created = await productionService.create({
       organizationId: orgId, userId, channelId, projectId, topic: 'Why Humans Could Never Live Like Sharks',

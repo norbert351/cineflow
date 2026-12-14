@@ -1,0 +1,249 @@
+{
+  "name": "CINEFLOW - Start Channel Research and Collect Evidence",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cineflow/channel-intelligence",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "8c2f3a9e-1a4d-4ef3-98a1-3f3b1c10a001",
+      "name": "Research Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "cineflow-channel-intelligence"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body ?? $json;\nif (!body.channelId || !['new_channel','niche_review'].includes(body.mode)) throw new Error('channelId and mode=new_channel|niche_review are required');\nif (!Array.isArray(body.queries) || body.queries.length < 1 || body.queries.length > 5 || body.queries.some(q => typeof q !== 'string' || q.trim().length < 2)) throw new Error('Provide 1 to 5 YouTube search queries');\nif (body.researchRunId !== undefined && (typeof body.researchRunId !== 'string' || body.researchRunId.trim().length < 8)) throw new Error('researchRunId must be a valid CINEFLOW research run ID');\nreturn [{ json: { channelId: String(body.channelId), mode: body.mode, queries: body.queries.slice(0,5).map(q => q.trim()), ...(body.researchRunId ? { researchRunId: body.researchRunId.trim() } : {}) } }];"
+      },
+      "id": "8c2f3a9e-1a4d-4ef3-98a1-3f3b1c10a002",
+      "name": "Validate Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.CINEFLOW_MCP_URL || 'http://cineflow-api:8080/mcp'}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{'Bearer ' + $env.CINEFLOW_MCP_TOKEN}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { jsonrpc: '2.0', id: 'n8n-start', method: 'tools/call', params: { name: 'cineflow_start_channel_research', arguments: { channelId: $json.channelId, mode: $json.mode } } } }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "8c2f3a9e-1a4d-4ef3-98a1-3f3b1c10a003",
+      "name": "Start Research Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const request = $('Validate Request').first().json;\nif (request.researchRunId) return [{ json: { ...request, researchRunId: request.researchRunId } }];\nconst result = $json.body?.result ?? $json.result ?? $json;\nconst run = result.structuredContent ?? result.content?.[0]?.text;\nconst parsed = typeof run === 'string' ? JSON.parse(run) : run;\nif (!parsed?.id) throw new Error('CINEFLOW did not return a research run ID');\nreturn [{ json: { ...request, researchRunId: parsed.id } }];"
+      },
+      "id": "8c2f3a9e-1a4d-4ef3-98a1-3f3b1c10a004",
+      "name": "Prepare Collection",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.CINEFLOW_MCP_URL || 'http://cineflow-api:8080/mcp'}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{'Bearer ' + $env.CINEFLOW_MCP_TOKEN}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { jsonrpc: '2.0', id: 'n8n-collect', method: 'tools/call', params: { name: 'cineflow_collect_channel_evidence', arguments: { researchRunId: $json.researchRunId, queries: $json.queries } } } }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "8c2f3a9e-1a4d-4ef3-98a1-3f3b1c10a005",
+      "name": "Collect Public YouTube Evidence",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'awaiting_approval', researchRunId: $('Prepare Collection').first().json.researchRunId, report: $json.body?.result?.structuredContent ?? $json.result?.structuredContent ?? $json, nextStep: 'Review the evidence-backed candidates in CINEFLOW and explicitly approve one. The active channel niche remains unchanged until approval.' } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "8c2f3a9e-1a4d-4ef3-98a1-3f3b1c10a006",
+      "name": "Return Synthesized Candidate Report",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1340,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6a9e2d1c-1f1a-4e66-a001-000000000001",
+              "leftValue": "={{ !!$json.researchRunId }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8c2f3a9e-1a4d-4ef3-98a1-3f3b1c10a008",
+      "name": "Use Existing Research Run?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        570,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Research Request": {
+      "main": [
+        [
+          {
+            "node": "Validate Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Request": {
+      "main": [
+        [
+          {
+            "node": "Use Existing Research Run?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Research Run": {
+      "main": [
+        [
+          {
+            "node": "Prepare Collection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Collection": {
+      "main": [
+        [
+          {
+            "node": "Collect Public YouTube Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Public YouTube Evidence": {
+      "main": [
+        [
+          {
+            "node": "Return Synthesized Candidate Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Existing Research Run?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Collection",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Start Research Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "8c2f3a9e-1a4d-4ef3-98a1-3f3b1c10a007",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
