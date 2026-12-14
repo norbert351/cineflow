@@ -22,7 +22,6 @@ export const PIPELINE_STAGES = [
   'quality-review',
   'render',
   'export',
-  'publish',
 ] as const;
 
 export type PipelineStage = (typeof PIPELINE_STAGES)[number];
@@ -41,7 +40,6 @@ export const AGENTS = [
   'thumbnail',
   'seo',
   'quality-review',
-  'publisher',
   'editing-executor',
   'render-engine',
   'export-engine',
@@ -63,7 +61,6 @@ export const LLM_AGENT_STAGES: readonly PipelineStage[] = [
   'audio-planning',
   'motion-graphics',
   'quality-review',
-  'publish',
 ];
 
 export const EXECUTOR_STAGES: readonly PipelineStage[] = ['editing', 'render', 'export'];

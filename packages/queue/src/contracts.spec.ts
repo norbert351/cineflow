@@ -45,7 +45,6 @@ describe('contract lockstep', () => {
     expect(STAGE_INPUT_CONTRACTS['quality-review']).toBe('quality-review.v1');
     expect(STAGE_INPUT_CONTRACTS['render']).toBe('edit-planning-output.v1');
     expect(STAGE_INPUT_CONTRACTS['export']).toBe('export.v1');
-    expect(STAGE_INPUT_CONTRACTS['publish']).toBe('publish.v1');
   });
 
   it('every stage has an agent in lockstep with the agent specs', () => {
@@ -63,6 +62,6 @@ describe('contract lockstep', () => {
 
   it('KNOWN_CONTRACTS is a superset of the shared registry', () => {
     expect(KNOWN_CONTRACTS.has('channel-config.v1')).toBe(true);
-    expect(KNOWN_CONTRACTS.has('publish-output.v1')).toBe(true);
+    expect(KNOWN_CONTRACTS.has('publish-output.v1')).toBe(false);
   });
 });

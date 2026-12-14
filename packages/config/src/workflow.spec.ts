@@ -10,7 +10,7 @@ const configRoot = resolve(repoRoot, 'configs');
 describe('workflow loader', () => {
   it('loads and validates the committed longform workflow', () => {
     const wf = loadWorkflow('longform.v1', configRoot);
-    expect(wf.stages).toHaveLength(16);
+    expect(wf.stages).toHaveLength(15);
     expect(wf.maxRevisions).toBe(3);
     expect(wf.revisionTargets['visual-planning']).toEqual([
       'visual-planning',

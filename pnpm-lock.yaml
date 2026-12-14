@@ -1336,8 +1336,7 @@ importers:
         specifier: ^2.0.0
         version: 2.1.9(@types/node@26.2.0)(lightningcss@1.33.0)(supports-color@8.1.1)(terser@5.49.2)
 
-  packages/platforms:
-    dependencies:
+
       '@cineflow/shared':
         specifier: workspace:*
         version: link:../shared
@@ -1424,8 +1423,7 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
 
-  packages/publication:
-    dependencies:
+
       '@cineflow/platforms':
         specifier: workspace:*
         version: link:../platforms
@@ -1440,8 +1438,7 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
 
-  packages/publishing:
-    dependencies:
+
       '@cineflow/analytics':
         specifier: workspace:*
         version: link:../analytics
@@ -1483,8 +1480,7 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
 
-  packages/publishing-qa:
-    dependencies:
+
       '@cineflow/ffmpeg':
         specifier: workspace:*
         version: link:../ffmpeg
@@ -1933,8 +1929,7 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
 
-  packages/scheduling:
-    dependencies:
+
       '@cineflow/shared':
         specifier: workspace:*
         version: link:../shared
@@ -2318,8 +2313,7 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
 
-  packages/upload:
-    dependencies:
+
       '@cineflow/platforms':
         specifier: workspace:*
         version: link:../platforms
@@ -2531,8 +2525,7 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.2))
 
-  packages/youtube:
-    dependencies:
+
       '@cineflow/platforms':
         specifier: workspace:*
         version: link:../platforms

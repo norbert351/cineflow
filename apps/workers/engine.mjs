@@ -15,7 +15,6 @@
 import { readFileSync, writeFileSync, mkdirSync, statSync, existsSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const CINEFLOW_ROOT = process.env.CINEFLOW_ROOT || resolve(dirname(fileURLToPath(import.meta.url)), '../..');

@@ -77,7 +77,6 @@ export const saasChannelSchema = z
     audience: z.string().max(400).optional(),
     brandConfigRef: z.string().min(1).optional(),
     productionConfigRef: z.string().min(1).optional(),
-    publishingPolicyRef: z.string().min(1).optional(),
     learningProfileId: z.string().min(1).optional(),
     status: z.enum(['ACTIVE', 'PAUSED', 'ARCHIVED']),
     createdAt: z.string().datetime({ offset: true }),
@@ -143,7 +142,7 @@ export const productionRunSchema = z
   })
   .strict();
 
-export const approvalActionSchema = z.enum(['PUBLISH', 'PRODUCTION_START', 'PRODUCTION_CONTINUE', 'PRODUCTION_REVISION', 'CREDENTIAL_USE']);
+export const approvalActionSchema = z.enum(['PRODUCTION_START', 'PRODUCTION_CONTINUE', 'PRODUCTION_REVISION', 'CREDENTIAL_USE']);
 export const approvalDecisionSchema = z.enum(['APPROVED', 'REJECTED', 'REVISION_REQUESTED']);
 
 export const saasApprovalSchema = z

@@ -28,7 +28,6 @@ export const STAGE_OUTPUT_CONTRACTS: Record<PipelineStage, string> = {
   'quality-review': 'quality-verdict.v1',
   render: 'render-output.v1',
   export: 'export-output.v1',
-  publish: 'publish-output.v1',
 };
 
 /** Input contract for each pipeline stage, mirrors the output minus -output. */
@@ -48,7 +47,6 @@ export const STAGE_INPUT_CONTRACTS: Record<PipelineStage, string> = {
   'quality-review': 'quality-review.v1',
   render: 'edit-planning-output.v1',
   export: 'export.v1',
-  publish: 'publish.v1',
 };
 
 /** Agent that runs each stage, in lockstep with docs/05 agent specifications. */
@@ -68,7 +66,6 @@ export const STAGE_AGENTS: Record<PipelineStage, string> = {
   'quality-review': 'quality-review',
   render: 'render-engine',
   export: 'export-engine',
-  publish: 'publisher',
 };
 
 /**

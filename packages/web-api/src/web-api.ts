@@ -91,10 +91,9 @@ export class WebApi {
     return this.deps.backend.getProduction(ctx.organizationId, productionId);
   }
 
-  /** Finished video: player URL, download reference, metadata. VIDEO_READY is
-   * only reachable when the production QA gate PASSED (run status VIDEO_READY)
-   * AND the artifact exists and passed deterministic validation; a thumbnail,
-   * a manifest or a revision-required production is never reported as ready. */
+  /** Reviewable video: draft artifacts are available during AWAITING_APPROVAL
+   * and REVISION_REQUIRED. VIDEO_READY is reserved for human-approved output.
+   * Every returned video is still checked against its stored bytes. */
   async getResult(token: string, productionId: string): Promise<{ result: unknown }> {
     const ctx = await this.context(token);
     const run = await this.deps.backend.getProduction(ctx.organizationId, productionId) as { run?: { status?: string } };

@@ -64,7 +64,7 @@ describe('saas contracts', () => {
   it('records approvals with decision trail', () => {
     const approval = saasApprovalSchema.parse({
       schemaVersion: '1.0.0', approvalId: 'ap1', organizationId: 'org1', productionId: 'pr1',
-      channelId: 'c1', action: 'PUBLISH', status: 'DECIDED', requestedBy: 'u1', createdAt: iso,
+      channelId: 'c1', action: 'PRODUCTION_CONTINUE', status: 'DECIDED', requestedBy: 'u1', createdAt: iso,
       decision: 'APPROVED', decidedBy: 'u2', decidedAt: iso, previousStatus: 'READY_TO_PUBLISH', newStatus: 'PUBLISHING',
     });
     expect(approval.decision).toBe('APPROVED');
