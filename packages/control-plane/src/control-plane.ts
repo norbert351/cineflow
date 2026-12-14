@@ -661,9 +661,8 @@ export class ControlPlane {
       this.deps.usage.list(organizationId),
       this.deps.notifications.countUnread(organizationId, user.userId),
     ]);
-    const active = runs.filter((run) => ['QUEUED', 'RUNNING', 'PAUSED', 'AWAITING_APPROVAL', 'RENDERING', 'QUALITY_CHECK', 'READY_TO_PUBLISH', 'PUBLISHING'].includes(run.status));
-    const published = runs.filter((run) => run.status === 'PUBLISHED');
-    const passing = runs.filter((run) => run.qualityStatus === 'PASSING' || run.status === 'PUBLISHED');
+    const active = runs.filter((run) => ['QUEUED', 'RUNNING', 'PAUSED', 'AWAITING_APPROVAL', 'REVISION_REQUIRED', 'RENDERING', 'QUALITY_CHECK'].includes(run.status));
+    const passing = runs.filter((run) => run.qualityStatus === 'PASSING' || run.status === 'VIDEO_READY');
     const usageThisMonth: Record<string, number> = {};
     for (const event of usage) {
       usageThisMonth[event.operation] = (usageThisMonth[event.operation] ?? 0) + event.units;
@@ -673,9 +672,8 @@ export class ControlPlane {
       channels: channels.length,
       activeProductions: active.length,
       pendingApprovals: approvals.length,
-      recentPublications: published.length,
+      recentPublications: 0, // CINEFLOW never publishes. Manual uploads are tracked separately by analytics.
       passingQuality: passing.length,
-      publishingStatus: countBy(runs, 'status'),
       usageThisMonth,
       unreadNotifications: unread,
     });
@@ -683,11 +681,3 @@ export class ControlPlane {
   }
 }
 
-function countBy(runs: ProductionRun[], key: keyof ProductionRun): Record<string, number> {
-  const counts: Record<string, number> = {};
-  for (const run of runs) {
-    const value = String(run[key]);
-    counts[value] = (counts[value] ?? 0) + 1;
-  }
-  return counts;
-}

@@ -153,7 +153,7 @@ describe('control plane', () => {
     await expect(world.plane.authenticate('bogus')).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
   });
 
-  it('RBAC: viewer cannot approve or publish, editor cannot manage credentials', async () => {
+  it('RBAC: viewer cannot approve, editor cannot manage credentials', async () => {
     const world = await createWorld();
     await memberRole(world, 'org1', 'u-viewer', 'VIEWER');
     await memberRole(world, 'org1', 'u-editor', 'EDITOR');
@@ -171,7 +171,7 @@ describe('control plane', () => {
     await expect(world.plane.createCredential(editorToken, 'org1', { credentialRef: 'cred:org1:youtube', provider: 'youtube', label: 'Main', source: 'environment' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
     // Editor CAN start and request approval.
     await world.plane.startProduction(editorToken, 'org1', 'pr1');
-    await world.plane.requestApproval(editorToken, 'org1', 'pr1', { approvalId: 'ap1', action: 'PUBLISH', reason: 'ready' });
+    await world.plane.requestApproval(editorToken, 'org1', 'pr1', { approvalId: 'ap1', action: 'PRODUCTION_CONTINUE', reason: 'ready' });
     // Editor cannot approve (only ADMIN/OWNER).
     await expect(world.plane.decideApproval(editorToken, 'org1', 'ap1', { decision: 'APPROVED' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
@@ -234,7 +234,10 @@ describe('control plane', () => {
     await world.plane.createProject(ownerToken, 'org1', { projectId: 'p1', channelId: 'c1', name: 'P', kind: 'ONE_OFF' });
     await world.plane.createProduction(ownerToken, 'org1', { productionId: 'pr1', channelId: 'c1', projectId: 'p1', topic: 't' });
     await world.plane.startProduction(ownerToken, 'org1', 'pr1');
-    await world.plane.requestApproval(ownerToken, 'org1', 'pr1', { approvalId: 'ap1', action: 'PUBLISH' });
+    await world.runService.advance('org1', 'pr1', 'RENDERING');
+    await world.runService.advance('org1', 'pr1', 'QUALITY_CHECK');
+    await world.runService.advance('org1', 'pr1', 'AWAITING_APPROVAL');
+    await world.plane.requestApproval(ownerToken, 'org1', 'pr1', { approvalId: 'ap1', action: 'PRODUCTION_CONTINUE' });
 
     const approve = world.plane.decideApproval(ownerToken, 'org1', 'ap1', { decision: 'APPROVED' });
     const reject = world.plane.decideApproval(editorToken, 'org1', 'ap1', { decision: 'REJECTED' });
@@ -261,20 +264,16 @@ describe('control plane', () => {
 
     const started = await world.plane.startProduction(editorToken, 'org1', 'pr1');
     expect(started.run.status).toBe('RUNNING');
-    await world.plane.requestApproval(editorToken, 'org1', 'pr1', { approvalId: 'ap1', action: 'PUBLISH', reason: 'ready for publish' });
+    await world.runService.advance('org1', 'pr1', 'RENDERING');
+    await world.runService.advance('org1', 'pr1', 'QUALITY_CHECK');
+    await world.runService.advance('org1', 'pr1', 'AWAITING_APPROVAL');
+    await world.plane.requestApproval(editorToken, 'org1', 'pr1', { approvalId: 'ap1', action: 'PRODUCTION_CONTINUE', reason: 'ready for human review' });
     const pending = await world.plane.listPendingApprovals(ownerToken, 'org1');
     expect(pending.approvals.length).toBe(1);
     const decided = await world.plane.decideApproval(ownerToken, 'org1', 'ap1', { decision: 'APPROVED', reason: 'looks good' });
-    expect(decided.run.status).toBe('APPROVED');
-
-    // The engine advances the approved run through the remaining stages.
-    await world.runService.advance('org1', 'pr1', 'RENDERING');
-    await world.runService.advance('org1', 'pr1', 'QUALITY_CHECK');
-    await world.runService.advance('org1', 'pr1', 'READY_TO_PUBLISH');
-    await world.runService.advance('org1', 'pr1', 'PUBLISHING');
-    await world.runService.advance('org1', 'pr1', 'PUBLISHED');
+    expect(decided.run.status).toBe('VIDEO_READY');
     const detail = await world.plane.productionDetail(ownerToken, 'org1', 'pr1');
-    expect(detail.detail.run.status).toBe('PUBLISHED');
+    expect(detail.detail.run.status).toBe('VIDEO_READY');
     expect(detail.detail.timeline.length).toBeGreaterThan(0);
 
     // Audit trail records the whole journey.
@@ -288,14 +287,14 @@ describe('control plane', () => {
     // Real-time stream received events.
     expect(events.some((entry) => entry.startsWith('RUNNING'))).toBe(true);
     expect(events.some((entry) => entry.startsWith('AWAITING_APPROVAL'))).toBe(true);
-    expect(events.some((entry) => entry.startsWith('APPROVED'))).toBe(true);
+    expect(events.some((entry) => entry.startsWith('VIDEO_READY'))).toBe(true);
 
     // Dashboard reflects state without duplicating analytics.
     const dashboard = await world.plane.dashboard(ownerToken, 'org1');
     expect(dashboard.summary.channels).toBe(1);
-    expect(dashboard.summary.activeProductions).toBe(0); // PUBLISHED is terminal
+    expect(dashboard.summary.activeProductions).toBe(0); // VIDEO_READY is terminal
     expect(dashboard.summary.pendingApprovals).toBe(0);
-    expect(dashboard.summary.publishingStatus.PUBLISHED).toBe(1);
+    expect(dashboard.summary.recentPublications).toBe(0); // Uploads are manual and are not counted as CINEFLOW publications.
   });
 
   it('invalid organization ids cannot bypass tenant filtering', async () => {
