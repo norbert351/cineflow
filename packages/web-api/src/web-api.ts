@@ -98,10 +98,10 @@ export class WebApi {
     const ctx = await this.context(token);
     const run = await this.deps.backend.getProduction(ctx.organizationId, productionId) as { run?: { status?: string } };
     const status = (run as { run?: { status?: string } })?.run?.status ?? (run as { status?: string })?.status;
-    if (status !== 'VIDEO_READY') {
+    if (!['VIDEO_READY', 'AWAITING_APPROVAL', 'REVISION_REQUIRED'].includes(String(status))) {
       throw new WebApiError('NOT_READY', `the production is not ready (status ${status ?? 'unknown'})`, true);
     }
-    const videos = (await this.deps.artifacts.listForProduction(ctx.organizationId, productionId)).filter((artifact) => artifact.type === 'VIDEO');
+    const videos = (await this.deps.artifacts.listForProduction(ctx.organizationId, productionId)).filter((artifact) => artifact.type === 'VIDEO').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     if (videos.length === 0) throw new WebApiError('NOT_READY', 'your video is still being made', true);
     const video = videos[0]!;
     const validated = await this.ensureValidated(ctx.organizationId, video);
