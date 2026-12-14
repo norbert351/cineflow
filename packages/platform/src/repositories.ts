@@ -105,7 +105,6 @@ function runFromRow(row: RunRow): ProductionRun {
     tenantOwner: row.tenant_owner,
     stages: [],
     qualityStatus: 'UNKNOWN',
-    publicationStatus: 'UNPUBLISHED',
     error: row.error_message ?? undefined,
   };
 }
