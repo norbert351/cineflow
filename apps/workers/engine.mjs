@@ -5,9 +5,9 @@
  * production) against the REAL providers (LLM → Voicebox → Pexels → ffmpeg →
  * Video QA), PERSISTS each stage into `production_stages` and appends a
  * durable `production_events` audit trail, then gates delivery on the REAL
- * QA result: a passing MP4 is stored as a platform artifact and the
- * production reaches VIDEO_READY; a failing MP4 NEVER becomes an artifact and
- * the production enters REVISION_REQUIRED with the actual findings.
+ * QA result. Every rendered MP4 and its QA report are stored for human
+ * inspection. Passing output waits for explicit human approval; failing
+ * output remains reviewable in REVISION_REQUIRED.
  *
  * This is the ONE engine used by both Web and Agent. It writes through the
  * platform repositories (never raw SQL against random tables).
