@@ -1,53 +1,44 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import type { PublishingPackage } from '@cineflow/shared';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { validateChapters, validateCaptions, validatePublishingPackage, validateThumbnailRef, validateVideoFile, YOUTUBE_CONSTRAINTS } from './validation.js';
-import type { CaptionFile } from '@cineflow/shared';
+import { validateChapters, validateCaptions, validateManualUploadMetadata, validateThumbnailRef, validateVideoFile, YOUTUBE_CONSTRAINTS, type ManualCaptionFile, type ManualUploadMetadata } from './validation.js';
 
-const base = {
-  schemaVersion: '1.0.0', packageId: 'pkg-1', productionId: 'prod-1', platform: 'youtube',
-  channelName: 'C', channelId: 'UC1', videoRef: '/v.mp4', qualityReportRef: '/q.json',
-  title: 'Bioluminescence: Light in the Dark Ocean', description: 'How deep sea creatures make their own light.',
-  tags: ['ocean', 'biology'], category: '22', language: 'en', visibility: 'unlisted',
-  playlistIds: [], chapters: [{ title: 'Intro', startMs: 0 }], hashtags: [], madeForKids: false,
-  license: 'standard', metadataVersion: '1.0.0', approvalState: 'AUTO_PUBLISH', state: 'DRAFT',
-} as PublishingPackage;
+const base: ManualUploadMetadata = {
+  title: 'Bioluminescence: Light in the Dark Ocean',
+  description: 'How deep sea creatures make their own light.',
+  tags: ['ocean', 'biology'], category: '22', language: 'en', qualityReportRef: '/q.json',
+  chapters: [{ title: 'Intro', startMs: 0 }],
+};
 
 describe('metadata validation', () => {
   it('accepts a valid package', () => {
-    const result = validatePublishingPackage(base);
+    const result = validateManualUploadMetadata(base);
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
   });
 
   it('rejects an overlong title and description', () => {
-    const result = validatePublishingPackage({ ...base, title: 'x'.repeat(YOUTUBE_CONSTRAINTS.maxTitleLength + 1) });
+    const result = validateManualUploadMetadata({ ...base, title: 'x'.repeat(YOUTUBE_CONSTRAINTS.maxTitleLength + 1) });
     expect(result.errors.some((e) => e.code === 'TOO_LONG' && e.field === 'title')).toBe(true);
-    const long = validatePublishingPackage({ ...base, description: 'y'.repeat(YOUTUBE_CONSTRAINTS.maxDescriptionLength + 1) });
+    const long = validateManualUploadMetadata({ ...base, description: 'y'.repeat(YOUTUBE_CONSTRAINTS.maxDescriptionLength + 1) });
     expect(long.errors.some((e) => e.code === 'TOO_LONG' && e.field === 'description')).toBe(true);
   });
 
   it('rejects duplicate tags and too many tags', () => {
-    const dup = validatePublishingPackage({ ...base, tags: ['ocean', 'OCEAN'] });
+    const dup = validateManualUploadMetadata({ ...base, tags: ['ocean', 'OCEAN'] });
     expect(dup.errors.some((e) => e.code === 'DUPLICATE')).toBe(true);
-    const many = validatePublishingPackage({ ...base, tags: Array.from({ length: 61 }, (_, i) => `tag-${i}`) });
+    const many = validateManualUploadMetadata({ ...base, tags: Array.from({ length: 61 }, (_, i) => `tag-${i}`) });
     expect(many.errors.some((e) => e.code === 'TOO_MANY')).toBe(true);
   });
 
   it('rejects control characters in the title', () => {
-    const result = validatePublishingPackage({ ...base, title: 'bad\u0000title' });
+    const result = validateManualUploadMetadata({ ...base, title: 'bad\u0000title' });
     expect(result.errors.some((e) => e.code === 'INVALID_CHARS')).toBe(true);
   });
 
-  it('rejects a naive publish time', () => {
-    const result = validatePublishingPackage({ ...base, publishTime: '2026-08-10T09:00:00' });
-    expect(result.errors.some((e) => e.code === 'NAIVE_TIME')).toBe(true);
-  });
-
   it('rejects an empty category', () => {
-    const result = validatePublishingPackage({ ...base, category: '' });
+    const result = validateManualUploadMetadata({ ...base, category: '' });
     expect(result.errors.some((e) => e.code === 'EMPTY' && e.field === 'category')).toBe(true);
   });
 
@@ -62,7 +53,7 @@ describe('metadata validation', () => {
   });
 
   it('validates captions for sync, order and overflow', () => {
-    const captions: CaptionFile = { language: 'en', format: 'vtt', sourceRef: '/c.vtt', entries: [{ startMs: 0, endMs: 4000, text: 'hello world' }] };
+    const captions: ManualCaptionFile = { language: 'en', format: 'vtt', sourceRef: '/c.vtt', entries: [{ startMs: 0, endMs: 4000, text: 'hello world' }] };
     expect(validateCaptions(captions, 60000, 42)).toEqual([]);
     const inverted = validateCaptions({ ...captions, entries: [{ startMs: 4000, endMs: 1000, text: 'x' }] }, 60000);
     expect(inverted.some((e) => e.code === 'INVERTED_TIME')).toBe(true);
