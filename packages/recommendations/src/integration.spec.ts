@@ -9,34 +9,41 @@ import { buildChannelLearningProfile, generateLearningSignals } from '@cineflow/
 import { ChannelBaselineCalculator, InMemorySnapshotStore, makeSnapshot } from '@cineflow/performance';
 import { assessSnapshot } from '@cineflow/analytics';
 import { CHANNEL_A, NICHE_A, featuresOf, snapshot, strongVideos, topicOf, weakVideos } from '@cineflow/learning';
-import type { PublishedArtifact } from '@cineflow/shared';
+import type { AnalyticsIdentity, PlatformId } from '@cineflow/shared';
+
+type ManualPublishedVideoArtifact = {
+  schemaVersion: string;
+  artifactId: string;
+  videoId: string;
+  channelId: string;
+  platform: PlatformId;
+  publishedAt: string;
+  url: string;
+  title: string;
+  description: string;
+  tags: string[];
+  analytics: AnalyticsIdentity;
+};
 
 /**
  * Phase 14 integration test. Complete mocked flow:
- * PublishedArtifact -> Analytics Provider -> PerformanceSnapshot ->
+ * Manually published video -> Analytics Provider -> PerformanceSnapshot ->
  * Retention Analysis -> CTR Analysis -> Topic Analysis -> Learning Signals ->
  * Channel Learning Profile -> Recommendations.
  * Final recommendations must carry evidence and confidence.
  */
 
-const artifact: PublishedArtifact = {
+const artifact: ManualPublishedVideoArtifact = {
   schemaVersion: '1.0.0',
   artifactId: 'art-1',
-  packageId: 'pkg-1',
-  publicationId: 'pub-1',
   videoId: 'vid-strong-1',
   channelId: CHANNEL_A,
   platform: 'youtube',
   publishedAt: '2026-06-01T10:00:00Z',
   url: 'https://youtube.com/watch?v=vid-strong-1',
-  state: 'PUBLISHED',
-  visibility: 'public',
   title: 'Bioluminescence in the deep sea',
   description: 'A deep dive into deep sea bioluminescence.',
   tags: [],
-  playlistIds: [],
-  providerResponse: {},
-  verification: { verified: true, checkedAt: '2026-06-01T10:05:00Z', checks: [] },
   analytics: {
     schemaVersion: '1.0.0',
     platform: 'youtube',
