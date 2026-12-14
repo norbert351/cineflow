@@ -236,7 +236,6 @@ describe('control plane', () => {
     await world.plane.startProduction(ownerToken, 'org1', 'pr1');
     await world.runService.advance('org1', 'pr1', 'RENDERING');
     await world.runService.advance('org1', 'pr1', 'QUALITY_CHECK');
-    await world.runService.advance('org1', 'pr1', 'AWAITING_APPROVAL');
     await world.plane.requestApproval(ownerToken, 'org1', 'pr1', { approvalId: 'ap1', action: 'PRODUCTION_CONTINUE' });
 
     const approve = world.plane.decideApproval(ownerToken, 'org1', 'ap1', { decision: 'APPROVED' });
@@ -266,7 +265,6 @@ describe('control plane', () => {
     expect(started.run.status).toBe('RUNNING');
     await world.runService.advance('org1', 'pr1', 'RENDERING');
     await world.runService.advance('org1', 'pr1', 'QUALITY_CHECK');
-    await world.runService.advance('org1', 'pr1', 'AWAITING_APPROVAL');
     await world.plane.requestApproval(editorToken, 'org1', 'pr1', { approvalId: 'ap1', action: 'PRODUCTION_CONTINUE', reason: 'ready for human review' });
     const pending = await world.plane.listPendingApprovals(ownerToken, 'org1');
     expect(pending.approvals.length).toBe(1);
