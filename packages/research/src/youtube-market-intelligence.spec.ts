@@ -65,7 +65,12 @@ describe('YouTube market intelligence', () => {
     expect(compareMarketSnapshots(current).baseline).toBe(true);
     const comparison=compareMarketSnapshots(current,previous);
     expect(comparison.baseline).toBe(false);
-    if(!comparison.baseline) expect(comparison.medianViews.percent).toBe(100);
+    if (!comparison.baseline) {
+      const medianViews = comparison.medianViews;
+      expect(medianViews).toBeDefined();
+      if (!medianViews) throw new Error('Expected median view comparison for a non-baseline snapshot');
+      expect(medianViews.percent).toBe(100);
+    }
   });
 
   it('returns all nine intelligence workstreams in one report', () => {
