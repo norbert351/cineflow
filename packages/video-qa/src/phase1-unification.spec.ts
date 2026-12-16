@@ -380,7 +380,7 @@ describe('Phase 1: Production Pipeline Unification', () => {
     expect(() => mod.assertNotStaleRevision(workDir, 0)).toThrow(/STALE_REVISION/);
   });
 
-  it('orchestrates full production lifecycle in runCineFlowPipeline: QA revision loop -> approval -> VIDEO_READY', async () => {
+  it('runs QA once and waits for explicit human approval before VIDEO_READY', async () => {
     const mod = (await import(authoritativePlanUrl)) as AuthoritativePlanModule;
     const engineMod = (await import(workerEngineUrl)) as WorkerEngineModule;
     const { state, repositories } = makeMockRepositories();
@@ -431,22 +431,21 @@ describe('Phase 1: Production Pipeline Unification', () => {
           expect(activePlan.timelineId).toBe(timelinePlan.planId);
 
           if (qaAttempts === 1) {
-            // First QA attempt flags scene s3 for revision
+            // The initial QA pass succeeds. The engine must stop for human review.
             writeFileSync(join(workRoot, 'qa-report.json'), JSON.stringify({
               report: {
                 renderPlanId: activePlan.renderPlanId,
                 editPlanId: editPlan.editPlanId,
                 timelineId: timelinePlan.planId,
-                approval: 'REVISION_REQUIRED',
-                decision: 'REVISION_REQUIRED',
+                approval: 'AUTO_APPROVED',
+                decision: 'PASS',
                 scores: { overall: 5.4 },
-                gates: [{ gate: 'visual', passed: false, score: 0.45 }],
-                revision: { targetScenes: ['vt-region-s3'], summary: 'replace s3 asset' },
-                issues: [{ category: 'visual', severity: 'high', description: 'scene s3 mismatch', affectedSceneIds: ['vt-region-s3'] }],
+                gates: [{ gate: 'visual', passed: true, score: 0.9 }],
+                issues: [],
               },
             }));
           } else {
-            // Second QA attempt (post-revision) passes
+            // No automatic retry or asset revision is allowed after this passing QA result.
             writeFileSync(join(workRoot, 'qa-report.json'), JSON.stringify({
               report: {
                 renderPlanId: activePlan.renderPlanId,
@@ -464,15 +463,15 @@ describe('Phase 1: Production Pipeline Unification', () => {
       },
     });
 
-    expect(result.delivered).toBe(true);
-    expect(qaAttempts).toBe(2);
-    expect(state.status).toBe('VIDEO_READY');
-    expect(state.events.some((e) => e.event === 'quality.revision')).toBe(true);
-    expect(state.events.some((e) => e.event === 'video.ready')).toBe(true);
+    expect(result.delivered).toBe(false);
+    expect(result.reason).toBe('AWAITING_HUMAN_REVIEW');
+    expect(qaAttempts).toBe(1);
+    expect(state.status).toBe('AWAITING_APPROVAL');
+    expect(state.events.some((e) => e.event === 'video.awaiting_human_review')).toBe(true);
 
-    // Verify all 4 platform artifacts (video, qa_report, editorial_report, metadata) were saved
+    // Only the draft video and QA report are saved before explicit approval.
     const artifactTypes = savedArtifacts.map((a) => a.artifactType);
-    expect(artifactTypes).toEqual(['video', 'qa_report', 'editorial_report', 'metadata']);
+    expect(artifactTypes).toEqual(['video', 'qa_report']);
   });
 
   it('blocks VIDEO_READY and marks REVISION_REQUIRED when QA rejects a production', async () => {
@@ -511,8 +510,8 @@ describe('Phase 1: Production Pipeline Unification', () => {
     expect(result.delivered).toBe(false);
     expect(result.reason).toBe('QA_FAILED');
     expect(state.status).toBe('REVISION_REQUIRED');
-    // No video artifact may be saved when QA fails
-    expect(savedArtifacts.length).toBe(0);
+    // The failed draft and QA report remain available for human inspection.
+    expect(savedArtifacts.map((artifact) => artifact.artifactType)).toEqual(['video', 'qa_report']);
   });
 
   it('records stage failure, marks production FAILED, and recovers on retry', async () => {
@@ -554,7 +553,7 @@ describe('Phase 1: Production Pipeline Unification', () => {
     expect(state.stages.some((s) => s.stage === 'rendering' && s.status === 'FAILED')).toBe(true);
     expect(savedArtifacts.length).toBe(0);
 
-    // Retry: transient error cleared -> pipeline recovers and reaches VIDEO_READY
+    // Retry: transient error cleared -> pipeline recovers and waits for human approval
     shouldFailRender = false;
     const retryResult = await engineMod.runCineFlowPipeline({
       repositories,
@@ -565,8 +564,9 @@ describe('Phase 1: Production Pipeline Unification', () => {
       scriptRunner: runner,
     });
 
-    expect(retryResult.delivered).toBe(true);
-    expect(state.status).toBe('VIDEO_READY');
+    expect(retryResult.delivered).toBe(false);
+    expect(retryResult.reason).toBe('AWAITING_HUMAN_REVIEW');
+    expect(state.status).toBe('AWAITING_APPROVAL');
     expect(savedArtifacts.some((a) => a.artifactType === 'video')).toBe(true);
   });
 
@@ -614,8 +614,10 @@ describe('Phase 1: Production Pipeline Unification', () => {
       }),
     ]);
 
-    expect(resA.delivered).toBe(true);
-    expect(resB.delivered).toBe(true);
+    expect(resA.delivered).toBe(false);
+    expect(resB.delivered).toBe(false);
+    expect(mockA.state.status).toBe('AWAITING_APPROVAL');
+    expect(mockB.state.status).toBe('AWAITING_APPROVAL');
     expect(workRoots.size).toBe(2);
 
     const videoBytesA = new TextDecoder().decode(artifactsA.find((a) => a.artifactType === 'video')?.bytes as Uint8Array);
