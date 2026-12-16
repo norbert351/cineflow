@@ -1112,6 +1112,8 @@ export function startServer(port = 8080) {
           if (query.length < 2) throw new Error('A YouTube niche or competitor topic query is required.');
           const channelId = String(args.channelId ?? '').trim();
           const publishedAfter = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString();
+          const searchQuotaRequired = channelId ? 300 : 200;
+          if (youtubeData.quota().remaining < searchQuotaRequired) throw new Error('YouTube quota guard: this report needs at least ' + searchQuotaRequired + ' units for its search sample. Check the quota before retrying.');
           const searchResults = await Promise.all([
             youtubeData.searchVideos(query, { maxResults: 50, order: 'viewCount', publishedAfter }),
             youtubeData.searchVideos(query, { maxResults: 50, order: 'date', publishedAfter }),
@@ -1127,7 +1129,12 @@ export function startServer(port = 8080) {
           const commentVideoIds = [...new Set(ranked.slice(0, commentLimit).map(video => video.videoId))];
           const comments: YouTubeComment[] = [];
           const collectionWarnings: Array<{ videoId: string; reason: string }> = [];
-          for (const videoId of commentVideoIds) {
+          for (let commentIndex = 0; commentIndex < commentVideoIds.length; commentIndex++) {
+            const videoId = commentVideoIds[commentIndex]!;
+            if (youtubeData.quota().remaining < 1) {
+              collectionWarnings.push({ videoId, reason: 'Comment collection stopped because the YouTube API quota budget was exhausted. Remaining videos were skipped.' });
+              break;
+            }
             try {
               const result = await youtubeData.getComments(videoId, { maxResults: 100 });
               comments.push(...result.comments);
