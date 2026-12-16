@@ -544,9 +544,11 @@ export class ControlPlane {
     const pending = await this.deps.approvals.listPending(organizationId);
     const approval = pending.find((entry) => entry.approvalId === approvalId);
     if (!approval) throw new ControlPlaneError('NOT_FOUND', `pending approval ${approvalId} not found in this organization`, false);
-    await this.tenantRun(ctx, approval.productionId);
+    const currentRun = await this.tenantRun(ctx, approval.productionId);
     return this.idempotent(ctx, idempotencyKey, async () => {
-      const nextStatus = nextStatusFor(approval.action, input.decision, approval.previousStatus ?? 'RUNNING');
+      // Decide against the live gated state. approval.previousStatus records the
+      // state before the gate was entered and must not drive the transition.
+      const nextStatus = nextStatusFor(approval.action, input.decision, currentRun.status);
       const decided = await this.deps.approvals.decide(organizationId, approvalId, input.decision, user.userId, input.reason, approval.previousStatus ?? '', nextStatus);
       const run = await this.deps.runs.decideApproval(organizationId, approval.productionId, input.decision, nextStatus as ProductionRun['status']);
       await this.audit(
