@@ -474,9 +474,9 @@ describe('Phase 1: Production Pipeline Unification', () => {
     expect(state.events.some((e) => e.event === 'video.awaiting_human_review')).toBe(true);
 
     // A passing render is saved as a draft with its QA report for human review.
-    // Editorial and final metadata artifacts are created only after approval.
+    // Editorial and final metadata are stored with the draft for human review.
     const artifactTypes = savedArtifacts.map((a) => a.artifactType);
-    expect(artifactTypes).toEqual(['video', 'qa_report']);
+    expect(artifactTypes).toEqual(['video', 'qa_report', 'editorial_report', 'metadata']);
   });
 
   it('blocks VIDEO_READY and marks REVISION_REQUIRED when QA rejects a production', async () => {
