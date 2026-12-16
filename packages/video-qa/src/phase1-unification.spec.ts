@@ -210,6 +210,7 @@ function makeMockRepositories() {
         }),
         advanceStage: async (_orgId: string, _prodId: string, _stage: string) => {},
         markVideoReady: async () => { currentStatus = 'VIDEO_READY'; statusHistory.push('VIDEO_READY'); },
+        awaitApproval: async () => { currentStatus = 'AWAITING_APPROVAL'; statusHistory.push('AWAITING_APPROVAL'); },
         markRevisionRequired: async (_orgId: string, _prodId: string, reason: string) => {
           currentStatus = 'REVISION_REQUIRED';
           lastError = reason;
@@ -229,6 +230,9 @@ function makeMockRepositories() {
       },
       events: {
         record: async (entry: Record<string, unknown>) => { events.push(entry); },
+      },
+      approvals: {
+        create: async (_entry: Record<string, unknown>) => ({ approvalId: 'approval-test' }),
       },
     },
   };
@@ -464,15 +468,16 @@ describe('Phase 1: Production Pipeline Unification', () => {
       },
     });
 
-    expect(result.delivered).toBe(true);
+    expect(result.delivered).toBe(false);
+    expect(result.reason).toBe('AWAITING_HUMAN_REVIEW');
     expect(qaAttempts).toBe(2);
-    expect(state.status).toBe('VIDEO_READY');
-    expect(state.events.some((e) => e.event === 'quality.revision')).toBe(true);
-    expect(state.events.some((e) => e.event === 'video.ready')).toBe(true);
+    expect(state.status).toBe('AWAITING_APPROVAL');
+    expect(state.events.some((e) => e.event === 'video.awaiting_human_review')).toBe(true);
 
-    // Verify all 4 platform artifacts (video, qa_report, editorial_report, metadata) were saved
+    // A passing render is saved as a draft with its QA report for human review.
+    // Editorial and final metadata artifacts are created only after approval.
     const artifactTypes = savedArtifacts.map((a) => a.artifactType);
-    expect(artifactTypes).toEqual(['video', 'qa_report', 'editorial_report', 'metadata']);
+    expect(artifactTypes).toEqual(['video', 'qa_report']);
   });
 
   it('blocks VIDEO_READY and marks REVISION_REQUIRED when QA rejects a production', async () => {
@@ -511,8 +516,8 @@ describe('Phase 1: Production Pipeline Unification', () => {
     expect(result.delivered).toBe(false);
     expect(result.reason).toBe('QA_FAILED');
     expect(state.status).toBe('REVISION_REQUIRED');
-    // No video artifact may be saved when QA fails
-    expect(savedArtifacts.length).toBe(0);
+    // The failed draft and QA report remain available for human inspection.
+    expect(savedArtifacts.map((artifact) => artifact.artifactType)).toEqual(['video', 'qa_report']);
   });
 
   it('records stage failure, marks production FAILED, and recovers on retry', async () => {
@@ -565,8 +570,9 @@ describe('Phase 1: Production Pipeline Unification', () => {
       scriptRunner: runner,
     });
 
-    expect(retryResult.delivered).toBe(true);
-    expect(state.status).toBe('VIDEO_READY');
+    expect(retryResult.delivered).toBe(false);
+    expect(retryResult.reason).toBe('AWAITING_HUMAN_REVIEW');
+    expect(state.status).toBe('AWAITING_APPROVAL');
     expect(savedArtifacts.some((a) => a.artifactType === 'video')).toBe(true);
   });
 
