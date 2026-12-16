@@ -196,7 +196,7 @@ export function detectSponsorEvidence(videos: YouTubeVideoSnapshot[], sponsorRes
     const urls = video.description.match(/https?:\/\/[^\s)]+/g) ?? [];
     for (const url of urls) {
       let host = '';
-      try { host = new URL(url).hostname.replace(/^www\./,'').split('.')[0].toLowerCase(); } catch { continue; }
+      try { host = new URL(url).hostname.replace(/^www\./,'').split('.')[0]?.toLowerCase() ?? ''; } catch { continue; }
       if (!host || stop.has(host) || host.length < 3) continue;
       const brand = host.charAt(0).toUpperCase()+host.slice(1);
       const entry = brands.get(host) ?? {brand,mentions:0,channels:new Set<string>(),videoExamples:[],evidenceUrls:new Set<string>()};
