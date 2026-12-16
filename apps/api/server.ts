@@ -1143,7 +1143,7 @@ export function startServer(port = 8080) {
               return item.url ? [{ title: item.title ?? 'Unlabelled sponsor lead', url: item.url, snippet: (item.markdown ?? item.description ?? item.snippet ?? '').slice(0, 1200) }] : [];
             });
           } catch (error) {
-            commentCollectionErrors.push({ videoId: 'sponsor-research', reason: error instanceof Error ? error.message : 'sponsor research unavailable' });
+            collectionWarnings.push({ videoId: 'sponsor-research', reason: error instanceof Error ? error.message : 'sponsor research unavailable' });
           }
           const queryKey = query.toLowerCase().replace(/\s+/g, ' ').trim() + ':last365d:viewcount+recent';
           const scopeChannel = channelId;
