@@ -972,7 +972,7 @@ export function startServer(port = 8080) {
         const pid = String(args.projectId ?? 'default');
         const requiredScope = name === 'cineflow_import_sound_effect' ? 'audio:import'
           : name === 'cineflow_search_sound_effects' ? 'audio:search'
-          : ['cineflow_research_topic','cineflow_start_channel_research','cineflow_collect_channel_evidence','cineflow_get_channel_research','cineflow_get_channel_strategies','cineflow_get_youtube_quota'].includes(name) ? 'research:read'
+          : ['cineflow_research_topic','cineflow_start_channel_research','cineflow_collect_channel_evidence','cineflow_get_channel_research','cineflow_get_channel_strategies','cineflow_get_youtube_quota','cineflow_youtube_market_intelligence'].includes(name) ? 'research:read'
           : name === 'cineflow_submit_niche_candidates' ? 'studio:write'
           : name === 'cineflow_approve_niche_selection' ? undefined
           : name === 'cineflow_generate_image' ? 'generation:image'
