@@ -79,5 +79,7 @@ describe('YouTube market intelligence', () => {
     expect(result.thumbnailResearch).toBeDefined();
     expect(result.sponsorIntelligence).toBeDefined();
     expect(result.revenueIntelligence).toBeDefined();
+    expect(result.revenueIntelligence.channelComparisons).toHaveLength(2);
+    expect(result.revenueIntelligence.channelComparisons[0]?.score).toBeTypeOf('number');
   });
 });

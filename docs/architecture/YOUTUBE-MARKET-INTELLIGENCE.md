@@ -16,7 +16,7 @@ The report combines nine workstreams:
 6. Title formulas derive reusable title patterns from sampled outlier videos.
 7. Thumbnail research returns source thumbnails and performance context. Composition claims are only produced from explicit visual observations. The caller can pass observations on a later run after inspecting the returned images.
 8. Sponsor intelligence separates external brands linked in descriptions from unverified web research leads. A description link alone is not proof of a paid sponsorship.
-9. Revenue intelligence scores visible signals for sponsors, affiliate offers, audience capture, own products and long-form ad readiness. It does not estimate private revenue or RPM.
+9. Revenue intelligence scores visible signals for sponsors, affiliate offers, audience capture, own products and long-form ad suitability, both across the sample and per channel. It does not estimate private revenue or RPM.
 
 ## Persistence and tenancy
 
