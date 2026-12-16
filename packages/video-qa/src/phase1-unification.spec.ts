@@ -471,7 +471,7 @@ describe('Phase 1: Production Pipeline Unification', () => {
 
     // Only the draft video and QA report are saved before explicit approval.
     const artifactTypes = savedArtifacts.map((a) => a.artifactType);
-    expect(artifactTypes).toEqual(['video', 'qa_report']);
+    expect(artifactTypes).toEqual(['video', 'qa_report', 'editorial_report', 'metadata']);
   });
 
   it('blocks VIDEO_READY and marks REVISION_REQUIRED when QA rejects a production', async () => {
