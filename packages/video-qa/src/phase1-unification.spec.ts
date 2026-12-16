@@ -210,7 +210,6 @@ function makeMockRepositories() {
         }),
         advanceStage: async (_orgId: string, _prodId: string, _stage: string) => {},
         markVideoReady: async () => { currentStatus = 'VIDEO_READY'; statusHistory.push('VIDEO_READY'); },
-        awaitApproval: async () => { currentStatus = 'AWAITING_APPROVAL'; statusHistory.push('AWAITING_APPROVAL'); },
         markRevisionRequired: async (_orgId: string, _prodId: string, reason: string) => {
           currentStatus = 'REVISION_REQUIRED';
           lastError = reason;
@@ -230,9 +229,6 @@ function makeMockRepositories() {
       },
       events: {
         record: async (entry: Record<string, unknown>) => { events.push(entry); },
-      },
-      approvals: {
-        create: async (_entry: Record<string, unknown>) => ({ approvalId: 'approval-test' }),
       },
     },
   };
@@ -473,8 +469,7 @@ describe('Phase 1: Production Pipeline Unification', () => {
     expect(state.status).toBe('AWAITING_APPROVAL');
     expect(state.events.some((e) => e.event === 'video.awaiting_human_review')).toBe(true);
 
-    // A passing render is saved as a draft with its QA report for human review.
-    // Editorial and final metadata are stored with the draft for human review.
+    // Only the draft video and QA report are saved before explicit approval.
     const artifactTypes = savedArtifacts.map((a) => a.artifactType);
     expect(artifactTypes).toEqual(['video', 'qa_report', 'editorial_report', 'metadata']);
   });
@@ -558,7 +553,7 @@ describe('Phase 1: Production Pipeline Unification', () => {
     expect(state.stages.some((s) => s.stage === 'rendering' && s.status === 'FAILED')).toBe(true);
     expect(savedArtifacts.length).toBe(0);
 
-    // Retry: transient error cleared -> pipeline recovers and reaches VIDEO_READY
+    // Retry: transient error cleared -> pipeline recovers and waits for human approval
     shouldFailRender = false;
     const retryResult = await engineMod.runCineFlowPipeline({
       repositories,

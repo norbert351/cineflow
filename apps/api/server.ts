@@ -28,7 +28,7 @@ import { WebApi, createCineflowServer } from '@cineflow/web-api';
 import {
   Database, PostgresRepositories, ArtifactStore, ProjectAssetStore, ProductionService, PostgresAgentKeyStore, PostgresChannelIntelligenceRepository, generateSigningSecret,
 } from '@cineflow/platform';
-import { YouTubeDataApi, nicheCandidateSchema } from '@cineflow/research';
+import { YouTubeDataApi, nicheCandidateSchema, buildYoutubeMarketIntelligence, analyzeOutliers, type YouTubeMarketSnapshot, type ThumbnailObservation, type YouTubeComment } from '@cineflow/research';
 
 // --- load env ---
 const env: Record<string, string> = {};
@@ -856,6 +856,7 @@ export function startServer(port = 8080) {
         { name: 'cineflow_approve_niche_selection', description: 'Explicitly approve one candidate and create a new versioned active channel strategy. Master token only.', inputSchema: objectSchema({ researchRunId: stringField, candidateId: stringField }, ['researchRunId','candidateId']) },
         { name: 'cineflow_get_channel_strategies', description: 'Read the current active channel strategy and its version history.', inputSchema: objectSchema({ channelId: stringField }, ['channelId']) },
         { name: 'cineflow_get_youtube_quota', description: 'Read the YouTube Data API quota budget and remaining units for this server process.', inputSchema: objectSchema({}) },
+        { name: 'cineflow_youtube_market_intelligence', description: 'Run evidence-based YouTube market intelligence using the existing official Data API and research services. Covers channel outliers, small-channel discovery, competitor formats, audience comments, historical trends, title formulas, thumbnail candidates, sponsor leads and visible revenue signals. Stores comparable snapshots per organization. Comment collection is quota-limited. Thumbnail composition claims require visual observations.', inputSchema: objectSchema({ query: stringField, channelId: stringField, commentLimit: { type: 'integer', minimum: 0, maximum: 10 }, thumbnailObservations: { type: 'array', maxItems: 30, items: { type: 'object', additionalProperties: false, required: ['videoId','composition'], properties: { videoId: stringField, composition: stringField, subjectCount: { type: 'integer', minimum: 0 }, textWords: { type: 'integer', minimum: 0 }, facePresent: { type: 'boolean' }, dominantColors: { type: 'array', items: stringField }, visualDevice: stringField } } } }, ['query']) },
         { name: 'cineflow_research_topic', description: 'Research a topic inside the channel’s approved niche. Requires channelId and an active approved channel strategy.', inputSchema: objectSchema({ projectId: project, channelId: stringField, query: stringField }, ['projectId','channelId','query']) },
         { name: 'cineflow_search_sound_effects', description: 'Search the locally installed, license-accepted sound-effects library by filename, folder and metadata. No external API key or recurring provider fee is required.', inputSchema: objectSchema({ projectId: project, query: stringField, limit: { type: 'integer', minimum: 1, maximum: 50 } }, ['query']) },
         { name: 'cineflow_import_sound_effect', description: 'Select a sound from the local licensed library, copy it into the renderer working audio directory and return a timeline synchronization cue. Sound files remain local and are only used synchronized in the user’s video projects.', inputSchema: objectSchema({ projectId: project, soundId: stringField, startMs: { type: 'integer', minimum: 0 }, sceneId: stringField }, ['soundId','startMs']) },
@@ -971,7 +972,7 @@ export function startServer(port = 8080) {
         const pid = String(args.projectId ?? 'default');
         const requiredScope = name === 'cineflow_import_sound_effect' ? 'audio:import'
           : name === 'cineflow_search_sound_effects' ? 'audio:search'
-          : ['cineflow_research_topic','cineflow_start_channel_research','cineflow_collect_channel_evidence','cineflow_get_channel_research','cineflow_get_channel_strategies','cineflow_get_youtube_quota'].includes(name) ? 'research:read'
+          : ['cineflow_research_topic','cineflow_start_channel_research','cineflow_collect_channel_evidence','cineflow_get_channel_research','cineflow_get_channel_strategies','cineflow_get_youtube_quota','cineflow_youtube_market_intelligence'].includes(name) ? 'research:read'
           : name === 'cineflow_submit_niche_candidates' ? 'studio:write'
           : name === 'cineflow_approve_niche_selection' ? undefined
           : name === 'cineflow_generate_image' ? 'generation:image'
@@ -1105,6 +1106,66 @@ export function startServer(port = 8080) {
         } else if (name === 'cineflow_get_youtube_quota') {
           if (!youtubeData) throw new Error('YOUTUBE_DATA_API_KEY is not configured on the CINEFLOW server');
           value = youtubeData.quota();
+        } else if (name === 'cineflow_youtube_market_intelligence') {
+          if (!youtubeData) throw new Error('YOUTUBE_DATA_API_KEY is not configured on the CINEFLOW server');
+          const query = String(args.query ?? '').trim();
+          if (query.length < 2) throw new Error('A YouTube niche or competitor topic query is required.');
+          const channelId = String(args.channelId ?? '').trim();
+          const publishedAfter = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString();
+          const searchQuotaRequired = channelId ? 300 : 200;
+          if (youtubeData.quota().remaining < searchQuotaRequired) throw new Error('YouTube quota guard: this report needs at least ' + searchQuotaRequired + ' units for its search sample. Check the quota before retrying.');
+          const searchResults = await Promise.all([
+            youtubeData.searchVideos(query, { maxResults: 50, order: 'viewCount', publishedAfter }),
+            youtubeData.searchVideos(query, { maxResults: 50, order: 'date', publishedAfter }),
+            ...(channelId ? [youtubeData.searchVideos(query, { maxResults: 50, order: 'date', publishedAfter, channelId })] : []),
+          ]);
+          const videoIds = [...new Set(searchResults.flatMap(result => result.videoIds))];
+          if (videoIds.length === 0) throw new Error('YouTube returned no videos for this query and time window.');
+          const videos = await youtubeData.getVideos(videoIds);
+          const channelIds = [...new Set([...searchResults.flatMap(result => result.channelIds), ...videos.map(video => video.channelId), ...(channelId ? [channelId] : [])])];
+          const channels = await youtubeData.getChannels(channelIds);
+          const commentLimit = Math.max(0, Math.min(10, Number(args.commentLimit ?? 5)));
+          const ranked = analyzeOutliers(videos, channels);
+          const commentVideoIds = [...new Set(ranked.slice(0, commentLimit).map(video => video.videoId))];
+          const comments: YouTubeComment[] = [];
+          const collectionWarnings: Array<{ videoId: string; reason: string }> = [];
+          for (let commentIndex = 0; commentIndex < commentVideoIds.length; commentIndex++) {
+            const videoId = commentVideoIds[commentIndex]!;
+            if (youtubeData.quota().remaining < 1) {
+              collectionWarnings.push({ videoId, reason: 'Comment collection stopped because the YouTube API quota budget was exhausted. Remaining videos were skipped.' });
+              break;
+            }
+            try {
+              const result = await youtubeData.getComments(videoId, { maxResults: 100 });
+              comments.push(...result.comments);
+            } catch (error) {
+              collectionWarnings.push({ videoId, reason: error instanceof Error ? error.message : 'comments unavailable' });
+            }
+          }
+          let sponsorResearch = [];
+          try {
+            const research = await researchService.research('brands, affiliate programs and products sponsoring or serving YouTube channels in the ' + query + ' niche');
+            sponsorResearch = research.slice(0, 15).flatMap(source => {
+              const item = source as { title?: string; url?: string; markdown?: string; description?: string; snippet?: string };
+              return item.url ? [{ title: item.title ?? 'Unlabelled sponsor lead', url: item.url, snippet: (item.markdown ?? item.description ?? item.snippet ?? '').slice(0, 1200) }] : [];
+            });
+          } catch (error) {
+            collectionWarnings.push({ videoId: 'sponsor-research', reason: error instanceof Error ? error.message : 'sponsor research unavailable' });
+          }
+          const queryKey = query.toLowerCase().replace(/\s+/g, ' ').trim() + ':last365d:viewcount+recent';
+          const scopeChannel = channelId;
+          const previousRows = await db.tx({ organizationId, userId }, async q => q<Array<{ snapshot: unknown }>>`
+            SELECT snapshot FROM saas.youtube_market_snapshots
+            WHERE organization_id = ${organizationId} AND query_key = ${queryKey} AND channel_id = ${scopeChannel}
+            ORDER BY captured_at DESC LIMIT 1
+          `);
+          const previousSnapshot = previousRows[0]?.snapshot as YouTubeMarketSnapshot | undefined;
+          const report = buildYoutubeMarketIntelligence({ query, videos, channels, comments, previousSnapshot, sponsorResearch, thumbnailObservations: Array.isArray(args.thumbnailObservations) ? args.thumbnailObservations as ThumbnailObservation[] : [] });
+          await db.tx({ organizationId, userId }, q => q`
+            INSERT INTO saas.youtube_market_snapshots (snapshot_id, organization_id, channel_id, query_key, snapshot, captured_at)
+            VALUES (${crypto.randomUUID()}, ${organizationId}, ${scopeChannel}, ${queryKey}, ${q.json(report.snapshot)}, ${report.snapshot.capturedAt})
+          `);
+          value = { ...report, collectionWarnings, youtubeQuota: youtubeData.quota(), dataWindow: { publishedAfter, channelScope: channelId || 'niche-wide' }, thumbnailReview: { candidates: report.thumbnailResearch.candidates, instruction: 'Inspect the returned thumbnail URLs visually before describing composition. Submit labelled thumbnail observations on a later analysis run to compare winning patterns.' } };
         } else if (name === 'cineflow_research_topic') {
           const strategy = await requireApprovedChannelStrategy(organizationId, userId, String(args.channelId));
           const projectRecord = await repo.projects.get(organizationId, pid);
