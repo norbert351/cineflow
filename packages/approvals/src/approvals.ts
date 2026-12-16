@@ -75,11 +75,11 @@ export interface ApprovalServiceOptions {
   requiresPendingRun?: boolean;
 }
 
-/** Decision -> next production status mapping per approval action. The
- * state machine only allows AWAITING_APPROVAL -> APPROVED, so an APPROVED
- * decision lands the run in APPROVED and the engine advances it through
- * RENDERING -> QUALITY_CHECK -> READY_TO_PUBLISH -> PUBLISHING. */
-export function nextStatusFor(action: ApprovalAction, decision: ApprovalDecision, _currentStatus: string): string {
+/** Decision -> next production status mapping. A passing production continue
+ * approval releases the already-reviewed video as VIDEO_READY. A start
+ * approval only authorizes the production workflow to proceed. */
+export function nextStatusFor(action: ApprovalAction, decision: ApprovalDecision, currentStatus: string): string {
   if (decision === 'REJECTED' || decision === 'REVISION_REQUESTED') return 'REVISION_REQUIRED';
+  if (action === 'PRODUCTION_CONTINUE' && currentStatus === 'AWAITING_APPROVAL') return 'VIDEO_READY';
   return 'APPROVED';
 }

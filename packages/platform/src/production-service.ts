@@ -42,7 +42,7 @@ export interface ProductionServiceDeps {
   artifacts: ArtifactStore;
   /** Engine runner: executes the CineFlow pipeline for a production id. */
   engine: {
-    run(organizationId: string, productionId: string): Promise<void>;
+    run(organizationId: string, productionId: string, options?: { revisionRequest?: { reason: string; sceneIds?: string[] } }): Promise<void>;
   };
 }
 
@@ -156,6 +156,30 @@ export class ProductionService {
     const run = await this.deps.repositories.runs.retry(organizationId, productionId);
     await this.deps.repositories.audit.record({ organizationId, userId, action: 'production.retried', resource: 'production', resourceId: productionId });
     return run;
+  }
+
+  async revise(organizationId: string, productionId: string, userId: string, reason: string, sceneIds: string[] = []): Promise<{ productionId: string; status: string; revisionQueued: true }> {
+    const current = await this.deps.repositories.runs.get(organizationId, productionId);
+    if (!['REVISION_REQUIRED', 'AWAITING_APPROVAL'].includes(current.status)) {
+      throw new ProductionServiceError('REVISION_NOT_ALLOWED', `production must be awaiting review or revision, current status is ${current.status}`);
+    }
+    const pendingApprovals = await this.deps.repositories.approvals.listPending(organizationId);
+    const pending = pendingApprovals.find((approval) => approval.productionId === productionId);
+    if (pending) {
+      await this.deps.repositories.approvals.decide(organizationId, pending.approvalId, 'REVISION_REQUESTED', userId, reason, current.status, 'REVISION_REQUIRED');
+    }
+    const run = await this.deps.repositories.runs.startRevision(organizationId, productionId, sceneIds.length > 0 ? 'asset_selection' : 'timeline_planning');
+    await this.deps.repositories.events.record({ organizationId, productionId, event: 'quality.human_revision_requested', stage: 'quality_review', payload: { reason, sceneIds } });
+    await this.deps.repositories.audit.record({
+      organizationId, userId, action: 'production.human_revision_requested',
+      resource: 'production', resourceId: productionId,
+      previousState: { status: current.status },
+      newState: { status: run.status, reason, sceneIds },
+    });
+    void this.deps.engine.run(organizationId, productionId, { revisionRequest: { reason, sceneIds } }).catch(async (error: unknown) => {
+      await this.deps.repositories.runs.markFailed(organizationId, productionId, error instanceof Error ? error.message : 'targeted revision failed');
+    });
+    return { productionId, status: run.status, revisionQueued: true };
   }
 
   async get(organizationId: string, productionId: string): Promise<ProductionRun> {

@@ -7,6 +7,27 @@ import { z } from 'zod';
  * downstream systems consume structured LearningProfiles, never raw tables.
  */
 
+/** Read-only platform identity used to analyze videos uploaded manually by the channel owner. */
+export const platformIdSchema = z.enum(['youtube', 'tiktok', 'instagram', 'x', 'facebook', 'podcast']);
+export type PlatformId = z.infer<typeof platformIdSchema>;
+
+export const analyticsIdentitySchema = z
+  .object({
+    schemaVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
+    platform: platformIdSchema,
+    videoId: z.string().min(1),
+    url: z.string().url(),
+    publishedAt: z.string().datetime({ offset: true }).optional(),
+    channel: z.string().min(1),
+    title: z.string().min(1),
+    thumbnailRef: z.string().optional(),
+    durationMs: z.number().int().positive(),
+    state: z.enum(['PUBLISHED', 'UNKNOWN']),
+  })
+  .strict();
+
+export type AnalyticsIdentity = z.infer<typeof analyticsIdentitySchema>;
+
 export const metricsWindowSchema = z.enum(['24h', '48h', '7d', '28d', '90d', 'lifetime']);
 
 export const METRIC_IDS = [

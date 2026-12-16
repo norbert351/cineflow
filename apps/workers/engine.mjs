@@ -5,9 +5,9 @@
  * production) against the REAL providers (LLM → Voicebox → Pexels → ffmpeg →
  * Video QA), PERSISTS each stage into `production_stages` and appends a
  * durable `production_events` audit trail, then gates delivery on the REAL
- * QA result: a passing MP4 is stored as a platform artifact and the
- * production reaches VIDEO_READY; a failing MP4 NEVER becomes an artifact and
- * the production enters REVISION_REQUIRED with the actual findings.
+ * QA result. Every rendered MP4 and its QA report are stored for human
+ * inspection. Passing output waits for explicit human approval; failing
+ * output remains reviewable in REVISION_REQUIRED.
  *
  * This is the ONE engine used by both Web and Agent. It writes through the
  * platform repositories (never raw SQL against random tables).
@@ -15,11 +15,10 @@
 import { readFileSync, writeFileSync, mkdirSync, statSync, existsSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const CINEFLOW_ROOT = process.env.CINEFLOW_ROOT || resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const WORK = join(tmpdir(), 'cineflow-platform-prod');
+const WORK = resolve(process.env.CINEFLOW_PRODUCTION_WORK_DIR || join(CINEFLOW_ROOT, 'var', 'production-work'));
 mkdirSync(WORK, { recursive: true });
 
 /** Stage names map to the platform lifecycle (persisted verbatim). */
@@ -28,7 +27,7 @@ const STAGES = [
   'timeline_planning', 'editing', 'rendering', 'quality_review', 'final',
 ];
 
-export async function runCineFlowPipeline({ db, repositories, artifacts, organizationId, productionId, scriptRunner, probeRunner }) {
+export async function runCineFlowPipeline({ db, repositories, artifacts, organizationId, productionId, scriptRunner, probeRunner, revisionRequest }) {
   const report = {};
   const execScript = (rel, args = [], wRoot) =>
     typeof scriptRunner === 'function' ? scriptRunner(rel, args, wRoot) : runNodeScript(rel, args, wRoot);
@@ -97,28 +96,56 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
   }
 
   try {
-    await stage('researching', async () => { await execScript('scripts/prod-stage1-research-script.mjs', [], workRoot); });
-    await stage('scripting', async () => { /* research+script combined above */ });
-    await stage('scene_planning', async () => {
-      await execScript('scripts/prod-stage3-generic-scenes.mjs', [], workRoot);
-      await execScript('scripts/prod-stage3b-tts.mjs', [], workRoot);
-    });
-    await stage('asset_selection', async () => {
-      await execScript('scripts/prod-stage5-visuals.mjs', [], workRoot);
-      await execScript('scripts/prod-stage6-download.mjs', [], workRoot);
-      await execScript('scripts/prod-stage6b-normalize.mjs', [], workRoot);
-    });
-    await stage('timeline_planning', async () => {
-      await execScript('scripts/prod-stage7-timeline-edit.mjs', ['--revision', '0'], workRoot);
-    });
-    await stage('editing', async () => {
-      if (!existsSync(join(workRoot, 'edit-plan.json')) || !existsSync(join(workRoot, 'renderplan-active.json'))) {
-        await execScript('scripts/prod-stage7-timeline-edit.mjs', ['--revision', '0'], workRoot);
+    const MAX_REVISIONS = Number(process.env.CINEFLOW_MAX_REVISIONS ?? 3);
+    let revisionCount = 0;
+    if (revisionRequest) {
+      const lineagePath = join(workRoot, 'plan-lineage.json');
+      if (!existsSync(lineagePath) || !existsSync(join(workRoot, 'visual.json')) || !existsSync(join(workRoot, 'narration.json'))) {
+        throw new Error('REVISION_CONTEXT_MISSING: saved production assets are unavailable. Paid generation stages will not be restarted.');
       }
-    });
-    await stage('rendering', async () => {
-      await execScript('scripts/prod-stage7-render.mjs', ['--revision', '0'], workRoot);
-    });
+      const lineage = JSON.parse(readFileSync(lineagePath, 'utf8'));
+      revisionCount = Number(lineage.revision ?? 0) + 1;
+      if (revisionCount > MAX_REVISIONS) throw new Error(`REVISION_LIMIT_REACHED: maximum of ${MAX_REVISIONS} targeted revisions has been reached`);
+      const sceneIds = Array.isArray(revisionRequest.sceneIds) ? revisionRequest.sceneIds.filter((id) => typeof id === 'string' && id.trim()) : [];
+      if (sceneIds.length) {
+        writeFileSync(join(workRoot, 'rejected-scenes.json'), JSON.stringify(sceneIds.map((sceneId) => ({ sceneId, reason: String(revisionRequest.reason ?? 'human review requested a visual replacement').slice(0, 300) })), null, 2));
+        await stage('asset_selection', async () => {
+          await execScript('scripts/prod-stage6c-revise.mjs', ['--rejected', join(workRoot, 'rejected-scenes.json')], workRoot);
+        });
+      }
+      // Revisions reuse research, script, narration and all approved assets.
+      // The latest saved Studio timeline draft is consumed by the planner.
+      await stage('timeline_planning', async () => {
+        await execScript('scripts/prod-stage7-timeline-edit.mjs', ['--revision', String(revisionCount)], workRoot);
+      });
+      await stage('editing', async () => { /* authoritative edit plan rebuilt from saved plans */ });
+      await stage('rendering', async () => {
+        await execScript('scripts/prod-stage7-render.mjs', ['--revision', String(revisionCount)], workRoot);
+      });
+    } else {
+          await stage('researching', async () => { await execScript('scripts/prod-stage1-research-script.mjs', [], workRoot); });
+          await stage('scripting', async () => { /* research+script combined above */ });
+          await stage('scene_planning', async () => {
+            await execScript('scripts/prod-stage3-generic-scenes.mjs', [], workRoot);
+            await execScript('scripts/prod-stage3b-tts.mjs', [], workRoot);
+          });
+          await stage('asset_selection', async () => {
+            await execScript('scripts/prod-stage5-visuals.mjs', [], workRoot);
+            await execScript('scripts/prod-stage6-download.mjs', [], workRoot);
+            await execScript('scripts/prod-stage6b-normalize.mjs', [], workRoot);
+          });
+          await stage('timeline_planning', async () => {
+            await execScript('scripts/prod-stage7-timeline-edit.mjs', ['--revision', '0'], workRoot);
+          });
+          await stage('editing', async () => {
+            if (!existsSync(join(workRoot, 'edit-plan.json')) || !existsSync(join(workRoot, 'renderplan-active.json'))) {
+              await execScript('scripts/prod-stage7-timeline-edit.mjs', ['--revision', '0'], workRoot);
+            }
+          });
+          await stage('rendering', async () => {
+            await execScript('scripts/prod-stage7-render.mjs', ['--revision', '0'], workRoot);
+          });
+    }
 
     // ---- QA gate against the ACTUAL MP4 (real Video QA, never faked). ----
     // The artifact path is this production's own work-dir final.mp4 (each
@@ -127,48 +154,19 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
     // re-render replaces final.mp4.
     const mp4Path = finalMp4;
 
-    // ---- Bounded revision loop: reject bad scene assets -> re-render -> re-QA.
-    // Runs INSIDE one forward-only 'quality_review' stage (the run state
-    // machine never regresses). When the QA or creative/vision gate fails on
-    // specific scenes, those scene assets are rejected and re-selected
-    // (prod-stage6c-revise -> Pexels replacement), then stage7-render rebuilds
-    // the authoritative TimelinePlan -> EditPlan -> RenderPlan for the new
-    // revision and re-renders — the render cache keys on file CONTENT, so only
-    // the changed scenes re-encode, kept scenes stay cached — then stage8
-    // re-runs QA. Bounded by CINEFLOW_MAX_REVISIONS, so a run always terminates.
-    const MAX_REVISIONS = Number(process.env.CINEFLOW_MAX_REVISIONS ?? 3);
-    let revisionCount = 0;
+    // Run the comprehensive QA orchestrator once, then stop for human review.
+    // Automatic asset replacement is disabled. Revisions happen only after a
+    // person reviews the draft and asks for a targeted correction.
     await stage('quality_review', async () => {
-      for (let rev = 0; rev <= MAX_REVISIONS; rev++) {
-        await execScript('scripts/prod-stage8-qa.mjs', [], workRoot);
-
-        // Creative-alignment vision QA (NARRATION ↔ IMAGERY) — the layer the
-        // deterministic QA cannot see. Gated behind CINEFLOW_VISION_QA=1.
-        if (process.env.CINEFLOW_VISION_QA === '1' && existsSync(join(workRoot, 'vision-scenes.json'))) {
-          await execScript('scripts/remotion-vision-qa.mjs', [
-            '--video', finalMp4,
-            '--narration', join(workRoot, 'vision-scenes.json'),
-            '--out', join(workRoot, 'vision-qa-report.json'),
-          ], workRoot);
-        }
-
-        if (qaGatePasses(workRoot)) break;
-        report.revisionsExhausted = rev >= MAX_REVISIONS;
-        if (rev >= MAX_REVISIONS) break;
-
-        const rejected = collectRejectedScenes(workRoot);
-        if (rejected.length === 0) { report.noRejectableScenes = true; break; }
-
-        revisionCount++;
-        await repositories.events.record({ organizationId, productionId, event: 'quality.revision', stage: 'quality_review', payload: { revision: revisionCount, rejected } });
-        writeFileSync(join(workRoot, 'rejected-scenes.json'), JSON.stringify(rejected, null, 2));
-        await execScript('scripts/prod-stage6c-revise.mjs', ['--rejected', join(workRoot, 'rejected-scenes.json')], workRoot);
-        await execScript('scripts/prod-stage7-render.mjs', ['--revision', String(revisionCount)], workRoot); // rebuild authoritative plans & re-render; cache reuses kept scenes
+      await execScript('scripts/prod-stage8-qa.mjs', [], workRoot);
+      if (process.env.CINEFLOW_VISION_QA === '1' && existsSync(join(workRoot, 'vision-scenes.json'))) {
+        await execScript('scripts/remotion-vision-qa.mjs', [
+          '--video', finalMp4,
+          '--narration', join(workRoot, 'vision-scenes.json'),
+          '--out', join(workRoot, 'vision-qa-report.json'),
+        ], workRoot);
       }
     });
-    if (revisionCount > 0) {
-      await repositories.events.record({ organizationId, productionId, event: 'quality.revision.loop', stage: 'quality_review', payload: { revisions: revisionCount } });
-    }
     report.revisionCount = revisionCount;
 
     // ---- Probe the FINAL artifact (post-revision) and read the final QA. ----
@@ -197,6 +195,21 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
     const creativeBlocks = Boolean(creativeAlignment && creativeAlignment.decision && creativeAlignment.decision !== 'PASS');
     const qaGatePassed = qaPassed && !creativeBlocks;
 
+    const revisionSuffix = revisionCount > 0 ? `-r${revisionCount}` : '';
+    const videoArtifactId = `${productionId}-video${revisionSuffix}`;
+    const qaArtifactId = `${productionId}-qa${revisionSuffix}`;
+    // The draft and its QA report remain available even when quality blocks it.
+    await artifacts.save({
+      organizationId, productionId, artifactId: videoArtifactId,
+      artifactType: 'video', format: 'mp4', bytes: readFileSync(mp4Path),
+      contentType: 'video/mp4', durationMs: probe.durationMs, resolution: probe.resolution,
+    });
+    await artifacts.save({
+      organizationId, productionId, artifactId: qaArtifactId,
+      artifactType: 'qa_report', format: 'json', bytes: new TextEncoder().encode(JSON.stringify(qaResult)),
+      contentType: 'application/json',
+    });
+
     if (!qaGatePassed) {
       const findings = summarizeFindings(qaReport);
       if (creativeBlocks && creativeAlignment?.perScene) {
@@ -208,26 +221,16 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
       }
       await repositories.events.record({ organizationId, productionId, event: 'quality.gate.failed', stage: 'quality_review', payload: { findings, approval: qaApproval, decision: qaDecision, creative: creativeAlignment?.decision } });
       await repositories.runs.markRevisionRequired(organizationId, productionId, `QA gate: approval=${qaApproval} decision=${qaDecision}: ${qfList(findings)}`);
-      report.delivery = 'BLOCKED';
+      report.delivery = 'REVISION_REQUIRED';
       report.findings = findings;
       // NOTE: do NOT call stage('final') here — advanceStage would clobber the
       // REVISION_REQUIRED terminal status back to RUNNING (the Phase-18 hang).
       // The failing stage is recorded by the QA step itself; the production is
       // already terminal at REVISION_REQUIRED.
-      return { delivered: false, reason: 'QA_FAILED' };
+      return { delivered: false, reason: 'QA_FAILED', videoArtifactId, qaArtifactId };
     }
 
     // ---- QA passed: store the real MP4 and authoritative plans as platform artifacts. ----
-    await artifacts.save({
-      organizationId, productionId, artifactId: `${productionId}-video`,
-      artifactType: 'video', format: 'mp4', bytes: readFileSync(mp4Path),
-      contentType: 'video/mp4', durationMs: probe.durationMs, resolution: probe.resolution,
-    });
-    await artifacts.save({
-      organizationId, productionId, artifactId: `${productionId}-qa`,
-      artifactType: 'qa_report', format: 'json', bytes: new TextEncoder().encode(JSON.stringify(qaResult)),
-      contentType: 'application/json',
-    });
     let editorialPayload = { scores: qaReport.scores ?? {} };
     try {
       const editPlan = existsSync(join(workRoot, 'edit-plan.json')) ? JSON.parse(readFileSync(join(workRoot, 'edit-plan.json'), 'utf8')) : null;
@@ -243,7 +246,7 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
       };
     } catch { /* best-effort enrichment */ }
     await artifacts.save({
-      organizationId, productionId, artifactId: `${productionId}-editorial`,
+      organizationId, productionId, artifactId: `${productionId}-editorial${revisionCount > 0 ? `-r${revisionCount}` : ''}`,
       artifactType: 'editorial_report', format: 'json',
       bytes: new TextEncoder().encode(JSON.stringify(editorialPayload)),
       contentType: 'application/json',
@@ -254,19 +257,28 @@ export async function runCineFlowPipeline({ db, repositories, artifacts, organiz
         ? JSON.parse(readFileSync(join(workRoot, 'render-manifest.json'), 'utf8'))
         : null;
       await artifacts.save({
-        organizationId, productionId, artifactId: `${productionId}-metadata`,
+        organizationId, productionId, artifactId: `${productionId}-metadata${revisionCount > 0 ? `-r${revisionCount}` : ''}`,
         artifactType: 'metadata', format: 'json',
         bytes: new TextEncoder().encode(JSON.stringify({ renderPlan: renderPlanJson, renderManifest: renderManifestJson })),
         contentType: 'application/json',
       });
     }
 
-    await repositories.events.record({ organizationId, productionId, event: 'video.ready', stage: 'final', payload: { durationMs: probe.durationMs, sizeBytes: report.sizeBytes, qaOverall: qaReport.scores?.overall } });
-    await repositories.runs.markVideoReady(organizationId, productionId);
-    report.delivery = 'VIDEO_READY';
-    await stage('final', async () => { /* terminal */ });
-    writeFileSync(join(WORK, 'manifest-last.json'), JSON.stringify({ productionId, mp4Bytes: report.sizeBytes, durationMs: probe.durationMs }, null, 2));
-    return { delivered: true };
+    const approvalId = `approval:${productionId}:${revisionCount}`;
+    await repositories.approvals.create({
+      schemaVersion: '1.0.0', approvalId, organizationId, productionId, channelId: prodChannelId,
+      action: 'PRODUCTION_CONTINUE',
+      reason: 'Review the generated video and quality report. Approve only when satisfied.',
+      qualityScore: Math.max(0, Math.min(100, Number(qaReport.scores?.overall ?? 0) * 10)),
+      issues: (qaReport.issues ?? []).map((issue) => String(issue.description ?? issue.issueId ?? 'quality issue')).slice(0, 50),
+      revisionHistory: [], status: 'PENDING', requestedBy: 'system', createdAt: new Date().toISOString(),
+      previousStatus: 'RUNNING',
+    });
+    await repositories.runs.awaitApproval(organizationId, productionId, 'human_review');
+    await repositories.events.record({ organizationId, productionId, event: 'video.awaiting_human_review', stage: 'final', payload: { durationMs: probe.durationMs, sizeBytes: report.sizeBytes, qaOverall: qaReport.scores?.overall, approvalId, videoArtifactId, qaArtifactId } });
+    report.delivery = 'AWAITING_HUMAN_REVIEW';
+    writeFileSync(join(WORK, 'manifest-last.json'), JSON.stringify({ productionId, mp4Bytes: report.sizeBytes, durationMs: probe.durationMs, approvalId }, null, 2));
+    return { delivered: false, reason: 'AWAITING_HUMAN_REVIEW', approvalId, videoArtifactId, qaArtifactId };
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'engine failure';
     // Persist the exact failing stage detail; the service layer records the

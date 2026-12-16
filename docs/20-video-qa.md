@@ -123,25 +123,11 @@ pacing, retention potential and overall. Category scores start at 10 and lose
 severity-weighted points per issue. A critical issue caps its category at 4,
 so a category failure stays visible even when the aggregate is high.
 
-## Revision
+## Human review and targeted revision
 
-When revision is required the report names the affected regions (with scene
-ids when known), the responsible upstream plans, and the reasons. Actionable
-issues are high/critical issues plus non-low issues in the categories of the
-failing gates, so an aggregate-only quality failure still names its targets.
-The mapping is category-based and never touches factual source material:
+The worker runs one comprehensive QA pass and saves the rendered draft plus its QA report before waiting for a person. A failed QA result remains reviewable and is marked REVISION_REQUIRED. A passing result waits in AWAITING_APPROVAL until a human approves it.
 
-| Category | Revision target |
-|---|---|
-| technical | renderer (re-render) |
-| visual | visual-plan |
-| narration | timeline-plan |
-| caption | timeline-plan |
-| audio, creative, pacing, retention | edit-plan |
-
-The loop is bounded by maxRevisions and `shouldContinueRevision` makes
-infinite loops impossible. Each pass records revision number, reason, target
-stages, affected regions, previous and new overall score.
+A revision request reuses the persistent production workspace. It skips research, scripting, narration and AI asset generation. If scene IDs are supplied, only those stock-footage assets are replaced. Otherwise the latest saved Studio timeline draft is used to rebuild the timeline, edit plan and render plan. The video is re-rendered and QA runs again. The loop is bounded by CINEFLOW_MAX_REVISIONS.
 
 ## Approval and orchestration
 
@@ -161,9 +147,4 @@ answer the question (semantic content matching, transcription).
 
 ## Testing
 
-Fixtures are generated with ffmpeg lavfi at test time: good renders, black
-sections, frozen frames, missing audio, clipping, repeated footage, silent
-audio, corrupt files. Unit tests cover every QA package with synthetic
-analysis contexts. The integration spec renders a real video through the
-Phase 11 renderer and runs the full QA pipeline on the actual artifact,
-asserting a PASS report, then rejects corrupt and audio-less artifacts.
+Fixtures are generated with ffmpeg lavfi at test time: good renders, black sections, frozen frames, missing audio, clipping, repeated footage, silent audio and corrupt files. Unit tests cover each QA package. Integration tests render a real artifact and run the comprehensive QA orchestrator against its actual bytes.

@@ -91,18 +91,19 @@ export class WebApi {
     return this.deps.backend.getProduction(ctx.organizationId, productionId);
   }
 
-  /** Finished video: player URL, download reference, metadata. VIDEO_READY is
-   * only reachable when the production QA gate PASSED (run status VIDEO_READY)
-   * AND the artifact exists and passed deterministic validation; a thumbnail,
-   * a manifest or a revision-required production is never reported as ready. */
+  /** Reviewable video: draft artifacts are available during AWAITING_APPROVAL
+   * and REVISION_REQUIRED. VIDEO_READY is reserved for human-approved output.
+   * Every returned video is still checked against its stored bytes. */
   async getResult(token: string, productionId: string): Promise<{ result: unknown }> {
     const ctx = await this.context(token);
     const run = await this.deps.backend.getProduction(ctx.organizationId, productionId) as { run?: { status?: string } };
     const status = (run as { run?: { status?: string } })?.run?.status ?? (run as { status?: string })?.status;
-    if (status !== 'VIDEO_READY') {
+    // AWAITING_APPROVAL allows the human reviewer to preview the render.
+    // REVISION_REQUIRED must never expose a result as ready for delivery.
+    if (!['VIDEO_READY', 'AWAITING_APPROVAL'].includes(String(status))) {
       throw new WebApiError('NOT_READY', `the production is not ready (status ${status ?? 'unknown'})`, true);
     }
-    const videos = (await this.deps.artifacts.listForProduction(ctx.organizationId, productionId)).filter((artifact) => artifact.type === 'VIDEO');
+    const videos = (await this.deps.artifacts.listForProduction(ctx.organizationId, productionId)).filter((artifact) => artifact.type === 'VIDEO').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     if (videos.length === 0) throw new WebApiError('NOT_READY', 'your video is still being made', true);
     const video = videos[0]!;
     const validated = await this.ensureValidated(ctx.organizationId, video);

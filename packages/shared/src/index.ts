@@ -15,8 +15,6 @@ export * from './contracts/motion-graphics.js';
 export * from './contracts/thumbnail.js';
 export * from './contracts/seo.js';
 export * from './contracts/quality-verdict.js';
-export * from './contracts/publish.js';
-export * from './contracts/publishing-platform.js';
 export * from './contracts/analytics-platform.js';
 export * from './contracts/saas-platform.js';
 export * from './contracts/access-platform.js';

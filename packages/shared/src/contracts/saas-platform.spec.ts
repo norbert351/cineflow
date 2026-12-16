@@ -26,7 +26,7 @@ function run() {
     schemaVersion: '1.0.0', productionId: 'pr1', organizationId: 'org1', channelId: 'c1',
     projectId: 'p1', topic: 'bioluminescence', workflow: 'default', status: 'DRAFT',
     currentStage: 'research', createdAt: iso, updatedAt: iso, revision: 0,
-    qualityStatus: 'UNKNOWN', publicationStatus: 'UNPUBLISHED', stages: [], tenantOwner: 'org1',
+    qualityStatus: 'UNKNOWN', stages: [], tenantOwner: 'org1',
   };
 }
 
@@ -47,25 +47,22 @@ describe('saas contracts', () => {
     expect(() => productionRunSchema.parse({ ...run(), tenantOwner: undefined })).toThrow();
   });
 
-  it('supports all 15 production statuses and legal transitions', () => {
+  it('supports all 12 production statuses and legal transitions', () => {
     const statuses = productionStatusSchema.options;
-    expect(statuses).toHaveLength(15);
+    expect(statuses).toHaveLength(12);
     expect(statuses).toContain('VIDEO_READY');
     expect(PRODUCTION_TRANSITIONS.DRAFT).toContain('QUEUED');
     expect(PRODUCTION_TRANSITIONS.QUEUED).toContain('RUNNING');
-    expect(PRODUCTION_TRANSITIONS.READY_TO_PUBLISH).toContain('PUBLISHING');
-    expect(PRODUCTION_TRANSITIONS.PUBLISHING).toContain('PUBLISHED');
-    expect(PRODUCTION_TRANSITIONS.PUBLISHED).toEqual([]);
     expect(PRODUCTION_TRANSITIONS.VIDEO_READY).toEqual([]);
-    expect(PRODUCTION_TERMINAL).toEqual(['PUBLISHED', 'VIDEO_READY', 'CANCELLED']);
+    expect(PRODUCTION_TERMINAL).toEqual(['VIDEO_READY', 'CANCELLED']);
     expect(PRODUCTION_TRANSITIONS.FAILED).toContain('QUEUED');
   });
 
   it('records approvals with decision trail', () => {
     const approval = saasApprovalSchema.parse({
       schemaVersion: '1.0.0', approvalId: 'ap1', organizationId: 'org1', productionId: 'pr1',
-      channelId: 'c1', action: 'PUBLISH', status: 'DECIDED', requestedBy: 'u1', createdAt: iso,
-      decision: 'APPROVED', decidedBy: 'u2', decidedAt: iso, previousStatus: 'READY_TO_PUBLISH', newStatus: 'PUBLISHING',
+      channelId: 'c1', action: 'PRODUCTION_CONTINUE', status: 'DECIDED', requestedBy: 'u1', createdAt: iso,
+      decision: 'APPROVED', decidedBy: 'u2', decidedAt: iso, previousStatus: 'AWAITING_APPROVAL', newStatus: 'VIDEO_READY',
     });
     expect(approval.decision).toBe('APPROVED');
     expect(approvalDecisionSchema.options).toEqual(['APPROVED', 'REJECTED', 'REVISION_REQUESTED']);
@@ -124,7 +121,7 @@ describe('saas contracts', () => {
   it('dashboard summaries expose aggregated numbers only', () => {
     const summary = dashboardSummarySchema.parse({
       organizationId: 'org1', channels: 2, activeProductions: 3, pendingApprovals: 1,
-      recentPublications: 5, passingQuality: 4, publishingStatus: { PUBLISHED: 5 },
+      recentPublications: 5, passingQuality: 4,
       usageThisMonth: { AI_CALLS: 42 }, unreadNotifications: 2,
     });
     expect(summary.activeProductions).toBe(3);

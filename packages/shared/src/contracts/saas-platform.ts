@@ -77,7 +77,6 @@ export const saasChannelSchema = z
     audience: z.string().max(400).optional(),
     brandConfigRef: z.string().min(1).optional(),
     productionConfigRef: z.string().min(1).optional(),
-    publishingPolicyRef: z.string().min(1).optional(),
     learningProfileId: z.string().min(1).optional(),
     status: z.enum(['ACTIVE', 'PAUSED', 'ARCHIVED']),
     createdAt: z.string().datetime({ offset: true }),
@@ -101,8 +100,7 @@ export const saasProjectSchema = z
 
 export const productionStatusSchema = z.enum([
   'DRAFT', 'QUEUED', 'RUNNING', 'PAUSED', 'AWAITING_APPROVAL', 'REVISION_REQUIRED',
-  'APPROVED', 'RENDERING', 'QUALITY_CHECK', 'READY_TO_PUBLISH', 'PUBLISHING',
-  'PUBLISHED', 'VIDEO_READY', 'FAILED', 'CANCELLED',
+  'APPROVED', 'RENDERING', 'QUALITY_CHECK', 'VIDEO_READY', 'FAILED', 'CANCELLED',
 ]);
 
 export const productionStageSchema = z
@@ -136,14 +134,13 @@ export const productionRunSchema = z
     completedAt: z.string().datetime({ offset: true }).optional(),
     revision: z.number().int().min(0),
     qualityStatus: z.enum(['UNKNOWN', 'PASSING', 'FAILING', 'REVISION_REQUIRED']).default('UNKNOWN'),
-    publicationStatus: z.enum(['UNPUBLISHED', 'READY', 'PUBLISHING', 'PUBLISHED', 'FAILED']).default('UNPUBLISHED'),
     error: z.string().max(2000).optional(),
     stages: z.array(productionStageSchema).default([]),
     tenantOwner: z.string().min(1),
   })
   .strict();
 
-export const approvalActionSchema = z.enum(['PUBLISH', 'PRODUCTION_START', 'PRODUCTION_CONTINUE', 'PRODUCTION_REVISION', 'CREDENTIAL_USE']);
+export const approvalActionSchema = z.enum(['PRODUCTION_START', 'PRODUCTION_CONTINUE', 'PRODUCTION_REVISION', 'CREDENTIAL_USE']);
 export const approvalDecisionSchema = z.enum(['APPROVED', 'REJECTED', 'REVISION_REQUESTED']);
 
 export const saasApprovalSchema = z
@@ -243,7 +240,7 @@ export const auditEventSchema = z
 
 export const notificationEventSchema = z.enum([
   'PRODUCTION_COMPLETED', 'APPROVAL_REQUIRED', 'REVISION_REQUIRED',
-  'PUBLISHING_SUCCEEDED', 'PUBLISHING_FAILED', 'ANALYTICS_UPDATED',
+  'ANALYTICS_UPDATED',
   'QUOTA_WARNING', 'PRODUCTION_FAILED',
 ]);
 
@@ -286,7 +283,6 @@ export const dashboardSummarySchema = z
     pendingApprovals: z.number().int().min(0),
     recentPublications: z.number().int().min(0),
     passingQuality: z.number().int().min(0),
-    publishingStatus: z.record(z.string(), z.number().int().min(0)),
     usageThisMonth: z.record(z.string(), z.number().min(0)),
     unreadNotifications: z.number().int().min(0),
   })
@@ -347,18 +343,15 @@ export const PRODUCTION_TRANSITIONS: Record<ProductionStatus, ProductionStatus[]
   QUEUED: ['RUNNING', 'CANCELLED', 'PAUSED'],
   RUNNING: ['PAUSED', 'AWAITING_APPROVAL', 'APPROVED', 'REVISION_REQUIRED', 'RENDERING', 'FAILED', 'CANCELLED'],
   PAUSED: ['RUNNING', 'CANCELLED'],
-  AWAITING_APPROVAL: ['APPROVED', 'REVISION_REQUIRED', 'CANCELLED'],
-  REVISION_REQUIRED: ['DRAFT', 'CANCELLED'],
+  AWAITING_APPROVAL: ['VIDEO_READY', 'REVISION_REQUIRED', 'CANCELLED'],
+  REVISION_REQUIRED: ['RUNNING', 'CANCELLED'],
   APPROVED: ['RENDERING', 'CANCELLED'],
   RENDERING: ['QUALITY_CHECK', 'FAILED', 'CANCELLED'],
-  QUALITY_CHECK: ['READY_TO_PUBLISH', 'REVISION_REQUIRED', 'FAILED', 'CANCELLED'],
-  READY_TO_PUBLISH: ['PUBLISHING', 'CANCELLED'],
-  PUBLISHING: ['PUBLISHED', 'FAILED'],
-  PUBLISHED: [],
+  QUALITY_CHECK: ['AWAITING_APPROVAL', 'REVISION_REQUIRED', 'FAILED', 'CANCELLED'],
   VIDEO_READY: [],
   FAILED: ['QUEUED', 'CANCELLED'],
   CANCELLED: [],
 };
 
 /** Terminal states: a run in one of these never leaves. */
-export const PRODUCTION_TERMINAL: readonly ProductionStatus[] = ['PUBLISHED', 'VIDEO_READY', 'CANCELLED'];
+export const PRODUCTION_TERMINAL: readonly ProductionStatus[] = ['VIDEO_READY', 'CANCELLED'];

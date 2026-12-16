@@ -105,7 +105,7 @@ const productionQueue = productionQueueConnection
 const imageQueueTransport = productionQueueConnection
   ? new Queue('cineflow-image-generation', { connection: productionQueueConnection })
   : undefined;
-async function executeProductionPipeline(organizationId: string, productionId: string) {
+async function executeProductionPipeline(organizationId: string, productionId: string, revisionRequest?: { reason: string; sceneIds?: string[] }) {
   const engineModPath = '../workers/engine.mjs';
   const { runCineFlowPipeline } = await import(engineModPath) as {
     runCineFlowPipeline: (args: {
@@ -114,9 +114,10 @@ async function executeProductionPipeline(organizationId: string, productionId: s
       artifacts: ArtifactStore;
       organizationId: string;
       productionId: string;
+      revisionRequest?: { reason: string; sceneIds?: string[] };
     }) => Promise<unknown>;
   };
-  await runCineFlowPipeline({ db, repositories: repo, artifacts, organizationId, productionId });
+  await runCineFlowPipeline({ db, repositories: repo, artifacts, organizationId, productionId, revisionRequest });
 }
 // Queue consumption runs in apps/workers/production-worker.ts, never in the API process.
 
@@ -147,9 +148,9 @@ const productionService = new ProductionService({
   repositories: repo,
   artifacts,
   engine: {
-    run: async (organizationId, productionId) => {
+    run: async (organizationId, productionId, options) => {
       if (productionQueue) {
-        await productionQueue.add('run-production', { organizationId, productionId }, {
+        await productionQueue.add('run-production', { organizationId, productionId, revisionRequest: options?.revisionRequest }, {
           jobId: `production-${productionId}-${crypto.randomUUID()}`,
           attempts: 3,
           backoff: { type: 'exponential', delay: 2_000 },
@@ -158,7 +159,7 @@ const productionService = new ProductionService({
         });
         return;
       }
-      await executeProductionPipeline(organizationId, productionId);
+      await executeProductionPipeline(organizationId, productionId, options?.revisionRequest);
     },
   },
 });
@@ -187,16 +188,8 @@ const agentBackend = {
   resumeProduction: (organizationId: string, productionId: string) => productionService.resume(organizationId, productionId, ''),
   cancelProduction: (organizationId: string, productionId: string) => productionService.cancel(organizationId, productionId, ''),
   retryProduction: (organizationId: string, productionId: string) => productionService.retry(organizationId, productionId, ''),
-  requestRevision: async (organizationId: string, productionId: string, reason: string) => {
-    const before = await productionService.get(organizationId, productionId);
-    const run = await repo.runs.markRevisionRequired(organizationId, productionId, reason);
-    await repo.audit.record({
-      organizationId, userId: 'agent-api', action: 'production.revision_requested',
-      resource: 'production', resourceId: productionId,
-      previousState: { status: before.status },
-      newState: { status: run.status, reason },
-    });
-    return { productionId, status: run.status, currentStage: run.currentStage, reason };
+  requestRevision: async (organizationId: string, productionId: string, reason: string, sceneIds: string[] = []) => {
+    return productionService.revise(organizationId, productionId, 'agent-api', reason, sceneIds);
   },
   listPendingApprovals: async (organizationId: string) => {
     const approvals = await repo.approvals.listPending(organizationId);
@@ -211,7 +204,7 @@ const agentBackend = {
     const approval = approvals.find((entry) => entry.approvalId === approvalId);
     if (!approval) throw new Error(`pending approval ${approvalId} not found in this organization`);
     const before = await productionService.get(organizationId, approval.productionId);
-    const nextStatus = decision === 'APPROVED' ? 'APPROVED' : 'REVISION_REQUIRED';
+    const nextStatus = decision !== 'APPROVED' ? 'REVISION_REQUIRED' : approval.action === 'PRODUCTION_CONTINUE' ? 'VIDEO_READY' : 'APPROVED';
     const decided = await repo.approvals.decide(
       organizationId, approvalId, decision, 'agent-api', undefined,
       approval.previousStatus ?? before.status, nextStatus,
@@ -895,7 +888,7 @@ export function startServer(port = 8080) {
         { name: 'cineflow_update_storyboard', description: 'Save the project storyboard document.', inputSchema: objectSchema({ projectId: project, content: {} }, ['content']) },
         { name: 'cineflow_get_timeline', description: 'Read the project timeline draft.', inputSchema: objectSchema({ projectId: project }) },
         { name: 'cineflow_update_timeline', description: 'Save a canonical TimelinePlan draft. A valid saved plan is consumed by the authoritative EditPlan and RenderPlan render pipeline.', inputSchema: objectSchema({ projectId: project, content: {} }, ['content']) },
-        { name: 'cineflow_request_revision', description: 'Mark a production as requiring revision and record the reason before an agent edits and retries it.', inputSchema: objectSchema({ productionId: stringField, reason: stringField }, ['productionId','reason']) },
+        { name: 'cineflow_request_revision', description: 'Request a targeted revision using saved plans and assets. Save timeline edits in Studio first. Research, scripting, narration and AI asset generation are not restarted. Without sceneIds, the latest saved Studio timeline is used. Supply sceneIds only when specific visual assets need stock-footage replacement.', inputSchema: objectSchema({ productionId: stringField, reason: stringField, sceneIds: { type: 'array', items: stringField, uniqueItems: true } }, ['productionId','reason']) },
         { name: 'cineflow_list_pending_approvals', description: 'List pending human approval decisions for this organization.', inputSchema: objectSchema({}) },
         { name: 'cineflow_decide_approval', description: 'Record an approval decision and update the related production state.', inputSchema: objectSchema({ approvalId: stringField, decision: { type: 'string', enum: ['APPROVED','REJECTED','REVISION_REQUESTED'] } }, ['approvalId','decision']) },
         { name: 'cineflow_get_usage_summary', description: 'Read usage totals, estimated spend and production/AI quotas for this organization.', inputSchema: objectSchema({}) },
@@ -1242,7 +1235,7 @@ export function startServer(port = 8080) {
             payload: name.startsWith('cineflow_update_') ? { projectId: pid, content: args.content } : { projectId: pid },
           });
         } else if (name === 'cineflow_request_revision') {
-          value = await agentBackend.requestRevision(organizationId, String(args.productionId), String(args.reason));
+          value = await agentBackend.requestRevision(organizationId, String(args.productionId), String(args.reason), Array.isArray(args.sceneIds) ? args.sceneIds.map(String) : []);
         } else if (name === 'cineflow_list_pending_approvals') {
           value = await agentBackend.listPendingApprovals(organizationId);
         } else if (name === 'cineflow_decide_approval') {

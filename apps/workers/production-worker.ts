@@ -85,7 +85,7 @@ const artifacts = new ArtifactStore(db, storage, {
 const redisUrl = required('REDIS_URL');
 const connection = redisConnectionFromUrl(redisUrl);
 const worker = new Worker('cineflow-production', async (job) => {
-  const data = job.data as { organizationId?: string; productionId?: string };
+  const data = job.data as { organizationId?: string; productionId?: string; revisionRequest?: { reason: string; sceneIds?: string[] } };
   if (!data.organizationId || !data.productionId) {
     throw new Error('production queue payload is missing organizationId or productionId');
   }
@@ -96,6 +96,7 @@ const worker = new Worker('cineflow-production', async (job) => {
       artifacts: ArtifactStore;
       organizationId: string;
       productionId: string;
+      revisionRequest?: { reason: string; sceneIds?: string[] };
     }) => Promise<unknown>;
   };
   await runCineFlowPipeline({
@@ -104,6 +105,7 @@ const worker = new Worker('cineflow-production', async (job) => {
     artifacts,
     organizationId: data.organizationId,
     productionId: data.productionId,
+    revisionRequest: data.revisionRequest,
   });
 }, {
   connection,

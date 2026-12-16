@@ -48,9 +48,7 @@ describe('contract registry', () => {
       'motion-graphics-output.v1',
       'thumbnail-output.v1',
       'seo-output.v1',
-      'quality-verdict.v1',
-      'publish-output.v1',
-      'render-manifest.v1',
+      'quality-verdict.v1',      'render-manifest.v1',
     ];
     for (const name of expected) expect(isContractName(name)).toBe(true);
   });

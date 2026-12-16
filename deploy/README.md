@@ -21,6 +21,7 @@ Install Node.js 22, pnpm 11.16.0, FFmpeg and the system packages required by the
 ```bash
 sudo useradd --system --create-home --home-dir /var/lib/cineflow --shell /usr/sbin/nologin cineflow
 sudo install -d -o cineflow -g cineflow -m 0750 /var/lib/cineflow
+sudo install -d -o cineflow -g cineflow -m 0750 /var/lib/cineflow/production-work
 sudo install -d -o root -g cineflow -m 0750 /etc/cineflow
 ```
 
@@ -38,6 +39,7 @@ Create `/etc/cineflow/cineflow.env` with mode 0640 and group `cineflow`. At mini
 - `REDIS_URL=redis://...`
 - `CINEFLOW_SIGNING_SECRET`, a long random secret that stays stable across restarts
 - `CINEFLOW_STORAGE_DIR=/var/lib/cineflow/artifacts`
+- `CINEFLOW_PRODUCTION_WORK_DIR=/var/lib/cineflow/production-work`, a persistent directory shared by the worker and API configuration. Keep it across restarts so human-requested revisions can reuse saved assets and plans.
 - `CINEFLOW_PUBLIC_URL`, the externally reachable HTTPS base URL
 - Provider credentials required by the enabled features, including `BYTEPLUS_API_KEY`, `BYTEPLUS_SEEDREAM_MODEL`, `FAL_KEY` and the configured LLM/research providers
 

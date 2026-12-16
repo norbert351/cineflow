@@ -541,18 +541,18 @@ describe('workflow engine', () => {
     const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
     const longform = loadWorkflow('longform.v1', resolve(repoRoot, 'configs'));
     const graph = buildGraph(longform);
-    expect(graph.order).toHaveLength(16);
+    expect(graph.order).toHaveLength(15);
     expect(graph.order[0]).toBe('research');
-    // publish depends on export, seo and thumbnail: a true merge point
-    expect(graph.node('publish')?.dependsOn).toEqual(['export', 'seo', 'thumbnail']);
+    // export ends the production pipeline for manual review and upload.
+    expect(graph.node('export')?.dependsOn).toEqual(['render']);
     expect(graph.transitiveDependents('visual-planning')).toEqual(
-      expect.arrayContaining(['asset-collection', 'timeline-planning', 'publish']),
+      expect.arrayContaining(['asset-collection', 'timeline-planning', 'export']),
     );
   });
 });
 
 describe('longform end to end', () => {
-  it('executes the committed longform.v1 workflow through all 16 stages', async () => {
+  it('executes the committed longform.v1 workflow through all 15 stages', async () => {
     const wf = linearWorkflow(['research', 'script', 'seo', 'creative-direction']);
     void wf;
     const { loadWorkflow } = await import('@cineflow/config');
@@ -574,18 +574,17 @@ describe('longform end to end', () => {
     const snapshot = await controller.waitForCompletion();
     expect(snapshot.status).toBe('Completed');
     expect(snapshot.progressPercent).toBe(100);
-    // all 16 stages completed
-    expect(snapshot.completedStages).toHaveLength(16);
-    // publish consumed the merged inputs from export, seo and thumbnail
-    const publish = snapshot.stages['publish']!;
-    expect(publish.output?.contract).toBe('publish-output.v1');
-    expect(publish.output?.payload).toMatchObject({ platform: 'youtube' });
+    // all 15 stages completed
+    expect(snapshot.completedStages).toHaveLength(15);
+    // export prepares a manual delivery bundle. CINEFLOW does not publish it.
+    expect(snapshot.stages['export']!.status).toBe('Completed');
+    expect(snapshot.stages['export']!.output).toBeDefined();
     // the render stage output is a validated RenderManifest (render-output.v1)
     expect(snapshot.stages['render']!.output?.contract).toBe('render-output.v1');
     expect(snapshot.stages['render']!.output?.payload).toMatchObject({ renderPlanId: 'render-plan-fixture' });
     // no YouTube-specific logic in the engine: the same run uses canonical stages
     const events = bus.ofType('StageCompleted');
-    expect(events).toHaveLength(16);
+    expect(events).toHaveLength(15);
   });
 
   it('runs a full revision loop through the real quality-review contract', async () => {
@@ -613,17 +612,16 @@ describe('longform end to end', () => {
     expect(snapshot.stages['asset-collection']!.executions).toBe(2);
     expect(snapshot.stages['thumbnail']!.executions).toBe(2);
     expect(snapshot.stages['quality-review']!.executions).toBe(2);
-    // publish sits downstream of quality-review, so it only ever ran once,
-    // but under the new revision with the revised thumbnail input
-    expect(snapshot.stages['publish']!.executions).toBe(1);
-    expect(snapshot.stages['publish']!.revision).toBe(1);
-    expect(snapshot.stages['publish']!.output?.payload).toMatchObject({ platform: 'youtube' });
+    // export had not started when the review verdict arrived. It runs once,
+    // after the revised render, and is tagged with the new revision.
+    expect(snapshot.stages['export']!.executions).toBe(1);
+    expect(snapshot.stages['export']!.revision).toBe(1);
     // upstream and the seo parallel lane were untouched
     expect(snapshot.stages['research']!.executions).toBe(1);
     expect(snapshot.stages['seo']!.executions).toBe(1);
     const revisionEvent = controller.events.ofType('RevisionRequested')[0] as { resetStages: string[] };
     expect(revisionEvent.resetStages).toContain('visual-planning');
-    expect(revisionEvent.resetStages).toContain('publish');
+    expect(revisionEvent.resetStages).toContain('export');
     expect(revisionEvent.resetStages).not.toContain('seo');
   });
 });

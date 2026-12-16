@@ -1,14 +1,32 @@
 import { existsSync, statSync } from 'node:fs';
 import { probeMedia } from '@cineflow/ffmpeg';
-import type { CaptionFile, PublishingPackage } from '@cineflow/shared';
 
 /**
- * Metadata validation (Phase 13). Everything is checked BEFORE upload:
+ * Manual upload metadata validation. Everything is checked before export:
  * title length, description validity, required fields, thumbnail validity,
  * video format and duration, caption format and sync, chapter timestamps,
  * invalid characters, empty and duplicate metadata, platform constraints.
- * Never upload invalid metadata: the publishing orchestrator blocks on this.
+ * Invalid metadata is held back from the manual export bundle.
  */
+
+export interface ManualCaptionFile {
+  language: string;
+  format: string;
+  sourceRef: string;
+  entries: Array<{ startMs: number; endMs: number; text: string }>;
+}
+
+export interface ManualUploadMetadata {
+  title: string;
+  description: string;
+  tags: string[];
+  category: string;
+  language: string;
+  qualityReportRef: string;
+  chapters: Array<{ title: string; startMs: number }>;
+  thumbnail?: { artifactRef: string };
+  captions?: ManualCaptionFile;
+}
 
 export interface MetadataIssue {
   field: string;
@@ -44,7 +62,7 @@ export interface ValidateOptions {
   maxCharsPerLine?: number;
 }
 
-export function validatePublishingPackage(pkg: PublishingPackage, options: ValidateOptions = {}): MetadataValidationResult {
+export function validateManualUploadMetadata(pkg: ManualUploadMetadata, options: ValidateOptions = {}): MetadataValidationResult {
   const errors: MetadataIssue[] = [];
   const warnings: MetadataIssue[] = [];
 
@@ -90,13 +108,6 @@ export function validatePublishingPackage(pkg: PublishingPackage, options: Valid
     errors.push({ field: 'qualityReportRef', code: 'EMPTY', message: 'quality report reference is required' });
   }
 
-  if (pkg.publishTime) {
-    const hasOffset = /[+-]\d{2}:\d{2}$|Z$/i.test(pkg.publishTime);
-    if (!hasOffset) {
-      errors.push({ field: 'publishTime', code: 'NAIVE_TIME', message: 'publish time must be timezone-aware (ISO-8601 with offset)' });
-    }
-  }
-
   if (pkg.thumbnail) {
     const thumbIssues = validateThumbnailRef(pkg.thumbnail.artifactRef);
     errors.push(...thumbIssues);
@@ -122,7 +133,7 @@ export function validatePublishingPackage(pkg: PublishingPackage, options: Valid
   return { valid: errors.length === 0, errors, warnings };
 }
 
-export function validateChapters(chapters: PublishingPackage['chapters'], expectedDurationMs?: number): MetadataIssue[] {
+export function validateChapters(chapters: ManualUploadMetadata['chapters'], expectedDurationMs?: number): MetadataIssue[] {
   const errors: MetadataIssue[] = [];
   let previous = -1;
   for (const chapter of chapters) {
@@ -146,7 +157,7 @@ export function validateChapters(chapters: PublishingPackage['chapters'], expect
   return errors;
 }
 
-export function validateCaptions(captions: CaptionFile, expectedDurationMs?: number, maxCharsPerLine = 42): MetadataIssue[] {
+export function validateCaptions(captions: ManualCaptionFile, expectedDurationMs?: number, maxCharsPerLine = 42): MetadataIssue[] {
   const errors: MetadataIssue[] = [];
   if (captions.entries.length === 0) {
     errors.push({ field: 'captions', code: 'EMPTY', message: 'caption file has no entries' });

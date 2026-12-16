@@ -99,7 +99,7 @@ export interface AgentBackend {
   resumeProduction(organizationId: string, productionId: string): Promise<{ productionId: string; status: string }>;
   cancelProduction(organizationId: string, productionId: string): Promise<{ productionId: string; status: string }>;
   retryProduction(organizationId: string, productionId: string): Promise<{ productionId: string; status: string }>;
-  requestRevision(organizationId: string, productionId: string, reason: string): Promise<unknown>;
+  requestRevision(organizationId: string, productionId: string, reason: string, sceneIds?: string[]): Promise<unknown>;
   listPendingApprovals(organizationId: string): Promise<Array<{ approvalId: string; productionId: string; action: string }>>;
   decideApproval(organizationId: string, approvalId: string, decision: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED'): Promise<unknown>;
   usageSummary(organizationId: string): Promise<unknown>;
@@ -242,9 +242,9 @@ export class AgentApi {
     return { revisionCount: run.run.revision, status: run.run.status };
   }
 
-  async requestRevision(ctx: AgentContext, productionId: string, reason: string): Promise<unknown> {
+  async requestRevision(ctx: AgentContext, productionId: string, reason: string, sceneIds: string[] = []): Promise<unknown> {
     this.requireScope(ctx, 'production:control');
-    return this.deps.backend.requestRevision(ctx.organizationId, productionId, reason);
+    return this.deps.backend.requestRevision(ctx.organizationId, productionId, reason, sceneIds);
   }
 
   async approveProduction(ctx: AgentContext, approvalId: string, decision: 'APPROVED' | 'REJECTED'): Promise<unknown> {

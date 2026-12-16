@@ -7,8 +7,6 @@ import { creativeDirectionOutputSchema } from './creative-direction.js';
 import { editPlanSchema } from './edit-planning.js';
 import { renderManifestSchema as renderOutputSchema } from './render-planning.js';
 import { motionGraphicsOutputSchema } from './motion-graphics.js';
-import { publishOutputSchema } from './publish.js';
-import { publishingPackageSchema, publishedArtifactSchema } from './publishing-platform.js';
 import { channelLearningProfileSchema, learningSignalSchema, performanceSnapshotSchema, recommendationSchema, retentionAnalysisSchema } from './analytics-platform.js';
 import { agentKeySchema, agentProductionStatusSchema, artifactRecordSchema, createVideoRequestSchema, llmProviderConfigSchema, videoResultSchema } from './access-platform.js';
 import { apiErrorSchema, auditEventSchema, productionRunSchema, quotaLimitSchema, saasApprovalSchema, saasChannelSchema, saasCredentialSchema, saasNotificationSchema, saasOrganizationSchema, saasProjectSchema, saasUserSchema, usageEventSchema } from './saas-platform.js';
@@ -41,9 +39,6 @@ export const CONTRACT_SCHEMAS = {
   'thumbnail-output.v1': thumbnailOutputSchema,
   'seo-output.v1': seoOutputSchema,
   'quality-verdict.v1': qualityVerdictSchema,
-  'publish-output.v1': publishOutputSchema,
-  'publishing-package.v1': publishingPackageSchema,
-  'published-artifact.v1': publishedArtifactSchema,
   'performance-snapshot.v1': performanceSnapshotSchema,
   'retention-analysis.v1': retentionAnalysisSchema,
   'learning-signal.v1': learningSignalSchema,
