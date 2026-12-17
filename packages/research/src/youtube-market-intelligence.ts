@@ -89,7 +89,7 @@ const themeRules: Array<{ name: string; pattern: RegExp }> = [
   { name: 'Missing detail', pattern: /\b(detail|step|example|specific|show|demonstrat|breakdown)\b/ },
   { name: 'Tools and resources', pattern: /\b(tool|software|app|website|resource|link|template)\b/ },
   { name: 'Time and difficulty', pattern: /\b(time|hours|days|easy|hard|difficult|effort)\b/ },
-  { name: 'Results and outcomes', pattern: /\b(result|result|work|success|fail|income|revenue|views|growth)\b/ },
+  { name: 'Results and outcomes', pattern: /\b(result|work|success|fail|views|growth)\b/ },
 ];
 
 export function analyzeOutliers(videos: YouTubeVideoSnapshot[], channels: YouTubeChannelSnapshot[]) {
@@ -200,72 +200,11 @@ export function analyzeThumbnailResearch(videos: YouTubeVideoSnapshot[], outlier
   return { candidateCount:candidates.length, candidates, observedPatterns:patterns, visualInspectionRequired:observations.length===0, note:observations.length===0 ? 'Thumbnail URLs are supplied for direct visual inspection. No composition claims are made until images are visually labelled.' : 'Patterns summarize supplied visual observations and are correlational, not proof of click-through causation.' };
 }
 
-export function detectSponsorEvidence(videos: YouTubeVideoSnapshot[], sponsorResearch: Array<{title:string;url:string;snippet?:string}> = []) {
-  const brands = new Map<string, {brand:string;mentions:number;channels:Set<string>;videoExamples:Array<{title:string;url:string}>;evidenceUrls:Set<string>}>();
-  const stop = new Set(['youtube','google','amazon','instagram','tiktok','facebook','twitter','x','discord','patreon','spotify','apple','linkedin','paypal']);
-  for (const video of videos) {
-    const urls = video.description.match(/https?:\/\/[^\s)]+/g) ?? [];
-    for (const url of urls) {
-      let host = '';
-      try { host = new URL(url).hostname.replace(/^www\./,'').split('.')[0]?.toLowerCase() ?? ''; } catch { continue; }
-      if (!host || stop.has(host) || host.length < 3) continue;
-      const brand = host.charAt(0).toUpperCase()+host.slice(1);
-      const entry = brands.get(host) ?? {brand,mentions:0,channels:new Set<string>(),videoExamples:[],evidenceUrls:new Set<string>()};
-      entry.mentions++; entry.channels.add(video.channelId); entry.evidenceUrls.add(url);
-      if (entry.videoExamples.length<3) entry.videoExamples.push({title:video.title,url:video.url});
-      brands.set(host,entry);
-    }
-  }
-  const observed = [...brands.values()].map(b=>({brand:b.brand,descriptionMentions:b.mentions,channelCount:b.channels.size,videoExamples:b.videoExamples,evidenceUrls:[...b.evidenceUrls].slice(0,5),evidenceType:'description_link',confidence:'observed_link_not_verified_sponsorship'})).sort((a,b)=>b.channelCount-a.channelCount || b.descriptionMentions-a.descriptionMentions);
-  const leads = sponsorResearch.map(s=>({brandOrLead:s.title,url:s.url,snippet:s.snippet??'',evidenceType:'web_research_lead',confidence:'unverified_lead'}));
-  return { observedBrandLinks:observed, sponsorResearchLeads:leads, limitation:'A link in a description is not proof of a paid sponsorship. Verify sponsor reads or explicit disclosure before pitching.' };
-}
-
-function durationSeconds(duration?: string): number {
-  const match = duration?.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
-  if (!match) return 0;
-  return Number(match[1] ?? 0) * 3600 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0);
-}
-
-function scoreRevenueLayers(videos: YouTubeVideoSnapshot[], sponsorEvidence: ReturnType<typeof detectSponsorEvidence>) {
-  const descriptions = videos.map(v=>v.description.toLowerCase()).join('\n');
-  const links = (descriptions.match(/https?:\/\/[^\s)]+/g) ?? []);
-  const sponsorMentions = sponsorEvidence.observedBrandLinks.length;
-  const longFormShare = videos.length ? videos.filter(v=>durationSeconds(v.duration)>=480).length/videos.length : 0;
-  const layers = [
-    {layer:'Sponsors',score:sponsorMentions>=3?100:sponsorMentions>0?50:0,evidence:sponsorMentions+' distinct external brands linked in sampled descriptions. Sponsorship is unverified.'},
-    {layer:'Affiliate offers',score:/\b(affiliate|discount code|use my code|partner link)\b/.test(descriptions)?100:links.length>0?50:0,evidence:links.length+' external links observed. Affiliate status needs confirmation.'},
-    {layer:'Audience capture',score:/\b(newsletter|join my|community|discord|email list|free guide)\b/.test(descriptions)?100:0,evidence:'Description text checked for newsletter, community and free-resource invitations.'},
-    {layer:'Own products and services',score:/\b(course|coaching|consulting|my product|shop now|buy my|work with me)\b/.test(descriptions)?100:0,evidence:'Description text checked for products, courses and services.'},
-    {layer:'Long-form ad suitability',score:longFormShare>=0.7?100:longFormShare>0?50:0,evidence:'Share of sampled videos at least eight minutes long. Monetization eligibility and RPM are not visible in public data.'},
-  ];
-  const weight = (layer: string) => layer === 'Long-form ad suitability' ? 0.5 : 1;
-  const weighted = layers.reduce((sum,l)=>sum+l.score*weight(l.layer),0)/(layers.reduce((sum,l)=>sum+weight(l.layer),0)||1);
-  return { score:Math.round(weighted), layers };
-}
-
-export function scoreRevenueOpportunities(videos: YouTubeVideoSnapshot[], channels: YouTubeChannelSnapshot[], sponsorEvidence: ReturnType<typeof detectSponsorEvidence>) {
-  const overall = scoreRevenueLayers(videos,sponsorEvidence);
-  const channelComparisons = channels.map(channel => {
-    const channelVideos = videos.filter(video=>video.channelId===channel.channelId);
-    const channelSponsorEvidence = detectSponsorEvidence(channelVideos);
-    return {
-      channelId:channel.channelId, channel:channel.title, subscribers:channel.subscriberCount??null,
-      videoCount:channelVideos.length, ...scoreRevenueLayers(channelVideos,channelSponsorEvidence),
-    };
-  }).sort((a,b)=>b.score-a.score);
-  return {
-    ...overall, channelComparisons,
-    channelSubscribers:channels.map(c=>({channelId:c.channelId,channel:c.title,subscribers:c.subscriberCount??null})),
-    caveat:'Scores compare visible public signals only, not actual revenue, CPM, RPM, ad status or private YouTube Analytics. Sponsor links are not proof of paid sponsorship.',
-  };
-}
-
 export function buildTitleRecommendations(videos: YouTubeVideoSnapshot[], outlierIds: string[], query: string) {
   return analyzeTitleFormulas(videos, outlierIds).slice(0, 10).map((formula, index) => ({
     rank: index + 1,
     format: formula.formula,
-    reusableTemplate: formula.template
+    reusableTemplate: (formula.template ?? formula.formula)
       .replace(/\[number\]/g, '[specific number, only if verified]')
       .replace(/\[year\]/g, '[relevant year, only if useful]'),
     evidenceCount: formula.evidenceCount,
