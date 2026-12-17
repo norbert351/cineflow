@@ -67,7 +67,7 @@ Sound effects are sourced only from the locally installed, licence-accepted libr
 - `cineflow_get_video_job`
 - `cineflow_cancel_video_job`
 
-Image generation uses BytePlus Seedream 5.0 Pro. Video generation uses MiniMax H3 Max Turbo through fal.ai. Video jobs use the shared provider-neutral VideoGenerationService with in-memory storage until the PostgreSQL/VPS adapter is implemented. The provider keys never leave the server.
+Image generation uses BytePlus Seedream 5.0 Pro. Video generation uses MiniMax H3 Max Turbo through fal.ai. Image and video generation jobs use PostgreSQL-backed persistence and the shared provider-neutral generation services. Production dispatch uses the configured queue transport. Provider keys remain server-side.
 
 ### Continuity and Studio
 - `cineflow_create_character`
@@ -121,14 +121,13 @@ Publishing remains unavailable through this MCP surface. No agent may publish me
 
 ## 5. Operational limits and VPS handoff
 
-PostgreSQL implementation is intentionally deferred to VPS deployment, as requested. Until that work is completed:
-- Studio documents, continuity profiles, image jobs and video job references use in-memory development stores and reset on API restart.
-- Video jobs are currently polled through the MCP job tools. A separate durable worker/recovery service remains a VPS-stage item.
-- The canonical timeline-to-RenderPlan adapter still needs end-to-end verification.
+PostgreSQL persistence, tenant row-level security, queue-backed generation dispatch, retry handling, spend reservations and settlement records, migration checks, and API readiness checks are implemented in the current application. Production deployment still requires environment-specific configuration and live verification.
+- The canonical timeline-to-RenderPlan adapter still needs end-to-end verification against a production-like saved timeline and renderer.
 - Generated provider URLs must be ingested into CINEFLOW asset storage before they are treated as durable assets. Provider URLs can expire.
-- Runtime MCP compatibility must be tested with at least two independently implemented MCP clients. No client-specific integration is required.
+- Runtime MCP compatibility must be tested with at least two independently implemented MCP clients against a deployed instance. No client-specific integration is required.
+- Production worker recovery, queue health and durable asset retrieval must be exercised under restart and failure conditions before calling deployment acceptance complete.
 
-These are explicit deployment gates, not features that should be described as durable today.
+These are remaining verification gates. They should not be described as completed until exercised in a production-like deployment.
 
 ## 6. Security and protocol requirements
 
