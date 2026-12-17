@@ -88,6 +88,7 @@ describe('YouTube market intelligence', () => {
     expect(result.thumbnailResearch).toBeDefined();
     expect(result.contentOpportunities).toBeDefined();
     expect(result.titleRecommendations).toBeDefined();
+    expect(result.titleRecommendations.some(item => item.reusableTemplate.includes('[specific number, only if verified]'))).toBe(true);
     expect('sponsorIntelligence' in result).toBe(false);
     expect('revenueIntelligence' in result).toBe(false);
   });

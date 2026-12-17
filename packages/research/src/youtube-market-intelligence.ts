@@ -266,8 +266,8 @@ export function buildTitleRecommendations(videos: YouTubeVideoSnapshot[], outlie
     rank: index + 1,
     format: formula.formula,
     reusableTemplate: formula.template
-      .replace(/\\[number\\]/g, '[specific number, only if verified]')
-      .replace(/\\[year\\]/g, '[relevant year, only if useful]'),
+      .replace(/\[number\]/g, '[specific number, only if verified]')
+      .replace(/\[year\]/g, '[relevant year, only if useful]'),
     evidenceCount: formula.evidenceCount,
     sampleMedianViews: formula.medianViews,
     examples: formula.examples,
