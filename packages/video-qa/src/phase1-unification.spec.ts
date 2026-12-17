@@ -195,11 +195,12 @@ function makeMockRepositories() {
   const stages: Array<Record<string, unknown>> = [];
   const events: Array<Record<string, unknown>> = [];
   const statusHistory: string[] = [];
+  const approvals: Array<Record<string, unknown>> = [];
   let currentStatus = 'RUNNING';
   let lastError: string | undefined;
 
   return {
-    state: { stages, events, statusHistory, get status() { return currentStatus; }, get error() { return lastError; } },
+    state: { stages, events, statusHistory, approvals, get status() { return currentStatus; }, get error() { return lastError; } },
     repositories: {
       runs: {
         get: async (_orgId: string, prodId: string) => ({
@@ -210,6 +211,10 @@ function makeMockRepositories() {
         }),
         advanceStage: async (_orgId: string, _prodId: string, _stage: string) => {},
         markVideoReady: async () => { currentStatus = 'VIDEO_READY'; statusHistory.push('VIDEO_READY'); },
+        awaitApproval: async (_orgId: string, _prodId: string, _reason: string) => {
+          currentStatus = 'AWAITING_APPROVAL';
+          statusHistory.push('AWAITING_APPROVAL');
+        },
         markRevisionRequired: async (_orgId: string, _prodId: string, reason: string) => {
           currentStatus = 'REVISION_REQUIRED';
           lastError = reason;
@@ -220,6 +225,9 @@ function makeMockRepositories() {
           lastError = err;
           statusHistory.push('FAILED');
         },
+      },
+      approvals: {
+        create: async (approval: Record<string, unknown>) => { approvals.push(approval); },
       },
       channels: {
         get: async () => ({ channelId: 'ch-deep-currents', niche: 'documentary' }),
