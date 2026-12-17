@@ -42,7 +42,6 @@ export interface MarketIntelligenceInput {
   comments?: YouTubeComment[];
   previousSnapshot?: YouTubeMarketSnapshot;
   thumbnailObservations?: ThumbnailObservation[];
-  sponsorResearch?: Array<{ title: string; url: string; snippet?: string }>;
   capturedAt?: string;
 }
 
@@ -108,7 +107,7 @@ export function analyzeOutliers(videos: YouTubeVideoSnapshot[], channels: YouTub
       videoId: video.videoId, title: video.title, channelId: video.channelId, channelTitle: video.channelTitle,
       url: video.url, thumbnailUrl: video.thumbnailUrl, views: video.viewCount ?? 0,
       channelMedianViews: Math.round(baseline), channelAverageViews: Math.round(mean),
-      outlierRatio: round(averageRatio), outlierRatioToMedian: round(ratio), isOutlier: peers.length >= 3 && averageRatio >= 2,
+      outlierRatio: round(averageRatio), outlierRatioToMedian: round(ratio), isOutlier: peers.length >= 3 && ratio >= 2,
       baselineSampleSize: peers.length, subscribers: channel?.subscriberCount ?? null,
       evidenceNote: peers.length < 3 ? 'Insufficient channel sample for a reliable outlier label.' : 'Outlier ratio compares this video with sampled channel average views. Median views are also reported as a robust reference.',
     };
@@ -150,7 +149,7 @@ export function mineAudienceComments(commentsInput: YouTubeComment[], videos: Yo
   const channelById = new Map(channels.map(c => [c.channelId, c]));
   const seen = new Set<string>();
   const comments = commentsInput.map(c => youtubeCommentSchema.parse(c)).filter(c => {
-    const key = cleanText(c.text);
+    const key = c.videoId + ':' + cleanText(c.text);
     if (!key || spamPattern.test(c.text) || seen.has(key)) return false;
     seen.add(key);
     const video = videoById.get(c.videoId);
@@ -165,7 +164,19 @@ export function mineAudienceComments(commentsInput: YouTubeComment[], videos: Yo
     const examples = rows.slice().sort((a,b)=>b.likeCount-a.likeCount).slice(0,3).map(c=>({ text:c.text, likes:c.likeCount, videoId:c.videoId, videoTitle:videoById.get(c.videoId)?.title ?? '', videoUrl:videoById.get(c.videoId)?.url ?? '' }));
     return { theme, commentCount: rows.length, videoCount: videosInTheme.size, totalLikes: rows.reduce((sum,c)=>sum+c.likeCount,0), types: { questions: rows.filter(c=>c.type==='question').length, objections: rows.filter(c=>c.type==='objection').length, requests: rows.filter(c=>c.type==='request').length }, examples, qualifiesAsRecurringTheme: videosInTheme.size >= 3 };
   }).sort((a,b)=>b.totalLikes-a.totalLikes);
-  return { sampledComments: comments.length, themes: themes.filter(t=>t.qualifiesAsRecurringTheme), oneVideoReactions: themes.filter(t=>!t.qualifiesAsRecurringTheme), topRequests: comments.filter(c=>c.type==='request').sort((a,b)=>b.likeCount-a.likeCount).slice(0,10).map(c=>({text:c.text,likes:c.likeCount,videoId:c.videoId,videoUrl:videoById.get(c.videoId)?.url??''})) };
+  const topEvidence = (type: 'question' | 'objection' | 'request') => comments
+    .filter(c => c.type === type)
+    .sort((a,b) => b.likeCount - a.likeCount)
+    .slice(0,10)
+    .map(c => ({ text:c.text, likes:c.likeCount, videoId:c.videoId, videoTitle:videoById.get(c.videoId)?.title ?? '', videoUrl:videoById.get(c.videoId)?.url ?? '' }));
+  return {
+    sampledComments: comments.length,
+    themes: themes.filter(t=>t.qualifiesAsRecurringTheme),
+    oneVideoReactions: themes.filter(t=>!t.qualifiesAsRecurringTheme),
+    topRequests: topEvidence('request'),
+    topQuestions: topEvidence('question'),
+    topObjections: topEvidence('objection'),
+  };
 }
 
 export function analyzeTitleFormulas(videos: YouTubeVideoSnapshot[], outlierIds?: string[]) {
@@ -250,6 +261,46 @@ export function scoreRevenueOpportunities(videos: YouTubeVideoSnapshot[], channe
   };
 }
 
+export function buildTitleRecommendations(videos: YouTubeVideoSnapshot[], outlierIds: string[], query: string) {
+  return analyzeTitleFormulas(videos, outlierIds).slice(0, 10).map((formula, index) => ({
+    rank: index + 1,
+    format: formula.formula,
+    reusableTemplate: formula.template
+      .replace(/\\[number\\]/g, '[specific number, only if verified]')
+      .replace(/\\[year\\]/g, '[relevant year, only if useful]'),
+    evidenceCount: formula.evidenceCount,
+    sampleMedianViews: formula.medianViews,
+    examples: formula.examples,
+    adaptationGuidance: 'Adapt this observed structure to the topic "' + query + '". Keep the factual promise specific and supportable. Do not copy a competitor title verbatim or invent results.',
+  }));
+}
+
+export function buildAudienceContentOpportunities(audience: ReturnType<typeof mineAudienceComments>) {
+  const rows = [
+    ...audience.topRequests.map(item => ({ ...item, signalType: 'viewer_request' as const })),
+    ...audience.topQuestions.map(item => ({ ...item, signalType: 'viewer_question' as const })),
+    ...audience.topObjections.map(item => ({ ...item, signalType: 'viewer_objection' as const })),
+  ];
+  const seen = new Set<string>();
+  return rows.filter(item => {
+    const key = item.text.toLowerCase().replace(/\\s+/g, ' ').trim();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).sort((a,b) => b.likes - a.likes).slice(0, 20).map((item, index) => ({
+    priority: index + 1,
+    signalType: item.signalType,
+    audienceNeed: item.text,
+    likes: item.likes,
+    sourceVideo: { videoId: item.videoId, title: item.videoTitle, url: item.videoUrl },
+    recommendedAction: item.signalType === 'viewer_objection'
+      ? 'Address this objection directly with evidence and a clear explanation.'
+      : item.signalType === 'viewer_question'
+        ? 'Build a focused video that answers this question with practical examples.'
+        : 'Use this request as a candidate topic and verify demand across more videos.',
+  }));
+}
+
 export function buildMarketSnapshot(input: MarketIntelligenceInput): YouTubeMarketSnapshot {
   const outliers = analyzeOutliers(input.videos,input.channels);
   const small = analyzeSmallChannels(input.videos,input.channels);
@@ -269,32 +320,44 @@ export function compareMarketSnapshots(current: YouTubeMarketSnapshot, previous?
   const delta = (now:number,before:number) => ({absolute:round(now-before),percent:before>0?round((now-before)/before*100):null});
   const keys = new Set([...Object.keys(current.formatCounts),...Object.keys(previous.formatCounts)]);
   const formatChanges = [...keys].map(format=>({format,previous:previous.formatCounts[format]??0,current:current.formatCounts[format]??0,change:(current.formatCounts[format]??0)-(previous.formatCounts[format]??0)})).sort((a,b)=>Math.abs(b.change)-Math.abs(a.change));
-  return { baseline:false, previousCapturedAt:previous.capturedAt, currentCapturedAt:current.capturedAt, medianViews:delta(current.medianViews,previous.medianViews), medianViewsPerSubscriber:delta(current.medianViewsPerSubscriber,previous.medianViewsPerSubscriber), outlierCount:delta(current.outlierCount,previous.outlierCount), formatChanges };
+  const medianViews = delta(current.medianViews,previous.medianViews);
+  const outlierCount = delta(current.outlierCount,previous.outlierCount);
+  const signals: Array<{ signal: string; direction: 'up' | 'down'; strength: 'watch' | 'notable'; detail: string }> = [];
+  if (medianViews.percent !== null && Math.abs(medianViews.percent) >= 25) {
+    signals.push({ signal: 'sample_median_views', direction: medianViews.percent > 0 ? 'up' : 'down', strength: Math.abs(medianViews.percent) >= 50 ? 'notable' : 'watch', detail: 'Sample median views changed by ' + medianViews.percent + '% between comparable snapshots.' });
+  }
+  if (Math.abs(outlierCount.absolute) >= 2) {
+    signals.push({ signal: 'outlier_count', direction: outlierCount.absolute > 0 ? 'up' : 'down', strength: 'notable', detail: 'The number of sampled outlier videos changed by ' + outlierCount.absolute + '.' });
+  }
+  for (const change of formatChanges.filter(item => Math.abs(item.change) >= 2).slice(0,5)) {
+    signals.push({ signal: 'title_format:' + change.format, direction: change.change > 0 ? 'up' : 'down', strength: 'watch', detail: 'Videos matching this title format changed by ' + change.change + ' in the sample.' });
+  }
+  return { baseline:false, previousCapturedAt:previous.capturedAt, currentCapturedAt:current.capturedAt, medianViews, medianViewsPerSubscriber:delta(current.medianViewsPerSubscriber,previous.medianViewsPerSubscriber), outlierCount, formatChanges, signals };
 }
 
 export function buildYoutubeMarketIntelligence(input: MarketIntelligenceInput) {
   const outliers = analyzeOutliers(input.videos,input.channels);
   const outlierIds = outliers.filter(v=>v.isOutlier).map(v=>v.videoId);
-  const sponsorEvidence = detectSponsorEvidence(input.videos,input.sponsorResearch);
   const snapshot = buildMarketSnapshot(input);
+  const audienceCommentMining = mineAudienceComments(input.comments??[],input.videos,input.channels);
   return {
-    query:input.query, sample:{videos:input.videos.length,channels:new Set(input.videos.map(v=>v.channelId)).size,comments:(input.comments??[]).length},
+    query:input.query,
+    sample:{videos:input.videos.length,channels:new Set(input.videos.map(v=>v.channelId)).size,comments:(input.comments??[]).length},
     outliers:outliers.slice(0,20),
     smallChannelDiscovery:analyzeSmallChannels(input.videos,input.channels),
     competitorReverseEngineering:reverseEngineerCompetitors(input.videos,input.channels),
-    audienceCommentMining:mineAudienceComments(input.comments??[],input.videos,input.channels),
+    audienceCommentMining,
+    contentOpportunities:buildAudienceContentOpportunities(audienceCommentMining),
     trendMonitoring:compareMarketSnapshots(snapshot,input.previousSnapshot),
     titleFormulas:analyzeTitleFormulas(input.videos,outlierIds),
+    titleRecommendations:buildTitleRecommendations(input.videos,outlierIds,input.query),
     thumbnailResearch:analyzeThumbnailResearch(input.videos,outlierIds,input.thumbnailObservations),
-    sponsorIntelligence:sponsorEvidence,
-    revenueIntelligence:scoreRevenueOpportunities(input.videos,input.channels,sponsorEvidence),
     snapshot,
     limitations:[
-      'Public competitor data does not expose private impressions, click-through rate, retention, RPM, revenue or audience demographics.',
-      'Outlier ratios use the sampled videos for each channel. Fewer than three videos is insufficient for a reliable label.',
+      'Public competitor data does not expose private impressions, click-through rate, retention or audience demographics.',
+      'Outlier ratios use sampled channel median views. Fewer than three videos is insufficient for a reliable label.',
       'Trend direction requires at least two snapshots collected with comparable query and filters.',
-      'Sponsor description links are leads, not proof of paid sponsorship.',
-      'Thumbnail composition patterns require actual visual inspection or structured vision observations.',
+      'Thumbnail composition patterns require actual visual inspection or structured visual observations. No composition claims are inferred from URLs alone.',
     ],
   };
 }

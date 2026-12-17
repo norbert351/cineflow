@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   analyzeOutliers, analyzeSmallChannels, analyzeTitleFormulas, analyzeThumbnailResearch,
-  buildYoutubeMarketIntelligence, compareMarketSnapshots, detectSponsorEvidence, mineAudienceComments,
+  buildYoutubeMarketIntelligence, compareMarketSnapshots, mineAudienceComments,
 } from './youtube-market-intelligence.js';
 import type { YouTubeChannelSnapshot, YouTubeVideoSnapshot } from './youtube-data-api.js';
 
@@ -41,12 +41,6 @@ describe('YouTube market intelligence', () => {
     expect(result.observedPatterns).toHaveLength(0);
   });
 
-  it('derives observed brand links without claiming they prove sponsorship', () => {
-    const result=detectSponsorEvidence(videos);
-    expect(result.observedBrandLinks[0]?.brand).toBe('Acme');
-    expect(result.observedBrandLinks[0]?.confidence).toBe('observed_link_not_verified_sponsorship');
-  });
-
   it('mines questions, objections and requests while excluding creator replies and spam', () => {
     const comments = [
       ...['How do I start?', 'What tools should I use?', 'Can you show a beginner tutorial?'].map((text,i)=>({commentId:'a'+i,videoId:'s0',text,likeCount:10})),
@@ -57,6 +51,16 @@ describe('YouTube market intelligence', () => {
     const result=mineAudienceComments(comments,videos,channels);
     expect(result.sampledComments).toBe(4);
     expect(result.topRequests.length).toBeGreaterThan(0);
+  });
+
+  it('counts repeated audience needs across different videos while deduplicating within a video', () => {
+    const comments = ['How do I start?', 'How do I start?', 'How do I start?'].map((text, index) => ({
+      commentId: 'repeat-' + index, videoId: 's' + index, text, likeCount: 5,
+    }));
+    const result = mineAudienceComments(comments, videos, channels);
+    expect(result.sampledComments).toBe(3);
+    expect(result.themes.some(theme => theme.qualifiesAsRecurringTheme)).toBe(true);
+    expect(result.topQuestions).toHaveLength(3);
   });
 
   it('compares historical snapshots and reports first run as a baseline', () => {
@@ -82,9 +86,9 @@ describe('YouTube market intelligence', () => {
     expect(result.trendMonitoring).toBeDefined();
     expect(result.titleFormulas).toBeDefined();
     expect(result.thumbnailResearch).toBeDefined();
-    expect(result.sponsorIntelligence).toBeDefined();
-    expect(result.revenueIntelligence).toBeDefined();
-    expect(result.revenueIntelligence.channelComparisons).toHaveLength(2);
-    expect(result.revenueIntelligence.channelComparisons[0]?.score).toBeTypeOf('number');
+    expect(result.contentOpportunities).toBeDefined();
+    expect(result.titleRecommendations).toBeDefined();
+    expect('sponsorIntelligence' in result).toBe(false);
+    expect('revenueIntelligence' in result).toBe(false);
   });
 });
