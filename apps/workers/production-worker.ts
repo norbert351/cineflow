@@ -67,7 +67,7 @@ const db = new Database({
   port: Number(pgSetting('CINEFLOW_PG_PORT', databaseUrl?.port || undefined, '5432')),
   database: pgSetting('CINEFLOW_PG_DATABASE', databaseUrl?.pathname.slice(1) ? decodeURIComponent(databaseUrl.pathname.slice(1)) : undefined, 'cineflow'),
   user: pgSetting('CINEFLOW_PG_USER', databaseUrl?.username ? decodeURIComponent(databaseUrl.username) : undefined, 'cineflow'),
-  password: pgSetting('CINEFLOW_PG_PASSWORD', databaseUrl?.password ? decodeURIComponent(databaseUrl.password) : undefined, production ? required('CINEFLOW_PG_PASSWORD') : 'cineflow'),
+  password: pgSetting('CINEFLOW_PG_PASSWORD', databaseUrl?.password ? decodeURIComponent(databaseUrl.password) : undefined, 'cineflow'),
   max: Math.max(1, Math.min(4, Number(process.env.CINEFLOW_PG_POOL_MAX ?? 2))),
   ssl: pgSslMode === 'true' || ['require', 'verify-ca', 'verify-full'].includes(pgSslMode ?? '') ? 'require' : undefined,
 });
