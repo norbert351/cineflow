@@ -16,7 +16,7 @@ const youtubeVideosResponseSchema = z.object({
     id: z.string(),
     snippet: z.object({
       title: z.string(), description: z.string().optional(), channelId: z.string(),
-      channelTitle: z.string(), publishedAt: z.string().optional(), tags: z.array(z.string()).optional(),
+      channelTitle: z.string(), publishedAt: z.string().optional(), tags: z.array(z.string()).optional(), thumbnails: z.object({ default: z.object({ url: z.string().optional() }).optional(), medium: z.object({ url: z.string().optional() }).optional(), high: z.object({ url: z.string().optional() }).optional(), maxres: z.object({ url: z.string().optional() }).optional() }).optional(),
     }),
     statistics: z.object({
       viewCount: z.string().optional(), likeCount: z.string().optional(), commentCount: z.string().optional(),
@@ -24,6 +24,7 @@ const youtubeVideosResponseSchema = z.object({
     contentDetails: z.object({ duration: z.string().optional() }).optional(),
   })).default([]),
 });
+const youtubeCommentsResponseSchema = z.object({ items: z.array(z.object({ id: z.string(), snippet: z.object({ topLevelComment: z.object({ snippet: z.object({ textDisplay: z.string().optional(), textOriginal: z.string().optional(), likeCount: z.number().optional(), publishedAt: z.string().optional(), authorChannelId: z.object({ value: z.string().optional() }).optional(), authorDisplayName: z.string().optional() }) }) }) })).default([]), nextPageToken: z.string().optional() });
 const youtubeChannelsResponseSchema = z.object({
   items: z.array(z.object({
     id: z.string(),
@@ -35,8 +36,9 @@ const youtubeChannelsResponseSchema = z.object({
 export interface YouTubeVideoSnapshot {
   videoId: string; title: string; description: string; channelId: string; channelTitle: string;
   publishedAt?: string; viewCount?: number; likeCount?: number; commentCount?: number; duration?: string; tags: string[];
-  url: string; collectedAt: string;
+  url: string; collectedAt: string; thumbnailUrl?: string;
 }
+export interface YouTubeCommentSnapshot { commentId: string; videoId: string; text: string; likeCount: number; publishedAt?: string; authorChannelId?: string; authorDisplayName?: string; }
 export interface YouTubeChannelSnapshot {
   channelId: string; title: string; description: string; customUrl?: string;
   publishedAt?: string; viewCount?: number; subscriberCount?: number; videoCount?: number;
@@ -97,12 +99,13 @@ export class YouTubeDataApi {
     return parsed;
   }
 
-  async searchVideos(query: string, options: { maxResults?: number; pageToken?: string; order?: 'relevance' | 'date' | 'viewCount'; publishedAfter?: string } = {}): Promise<YouTubeSearchSnapshot> {
+  async searchVideos(query: string, options: { maxResults?: number; pageToken?: string; order?: 'relevance' | 'date' | 'viewCount'; publishedAfter?: string; channelId?: string } = {}): Promise<YouTubeSearchSnapshot> {
     const clean = query.trim();
     if (clean.length < 2) throw new Error('YouTube search query must contain at least two characters.');
     const params: Record<string, string> = { part: 'snippet', type: 'video', q: clean, maxResults: String(Math.max(1, Math.min(50, options.maxResults ?? 25))), order: options.order ?? 'relevance' };
     if (options.pageToken) params.pageToken = options.pageToken;
     if (options.publishedAfter) params.publishedAfter = options.publishedAfter;
+    if (options.channelId) params.channelId = options.channelId;
     const result = await this.request('search', params, 100, youtubeSearchResponseSchema);
     return { query: clean, videoIds: result.items.flatMap(x => x.id?.videoId ? [x.id.videoId] : []), channelIds: [...new Set(result.items.flatMap(x => x.snippet?.channelId ? [x.snippet.channelId] : []))], collectedAt: this.now().toISOString(), nextPageToken: result.nextPageToken };
   }
@@ -124,9 +127,27 @@ export class YouTubeDataApi {
         ...(item.statistics?.commentCount ? { commentCount: Number(item.statistics.commentCount) } : {}),
         ...(item.contentDetails?.duration ? { duration: item.contentDetails.duration } : {}),
         tags: item.snippet.tags ?? [], url: `https://www.youtube.com/watch?v=${item.id}`, collectedAt,
+        ...((item.snippet.thumbnails?.maxres?.url ?? item.snippet.thumbnails?.high?.url ?? item.snippet.thumbnails?.medium?.url ?? item.snippet.thumbnails?.default?.url) ? { thumbnailUrl: item.snippet.thumbnails?.maxres?.url ?? item.snippet.thumbnails?.high?.url ?? item.snippet.thumbnails?.medium?.url ?? item.snippet.thumbnails?.default?.url } : {}),
       })));
     }
     return output;
+  }
+
+  async getComments(videoId: string, options: { maxResults?: number; pageToken?: string } = {}): Promise<{ videoId: string; comments: YouTubeCommentSnapshot[]; nextPageToken?: string; collectedAt: string }> {
+    const id = videoId.trim();
+    if (!id) throw new Error('A video ID is required to collect comments.');
+    const params: Record<string, string> = { part: 'snippet', videoId: id, maxResults: String(Math.max(1, Math.min(100, options.maxResults ?? 100))), order: 'relevance', textFormat: 'plainText' };
+    if (options.pageToken) params.pageToken = options.pageToken;
+    const result = await this.request('commentThreads', params, 1, youtubeCommentsResponseSchema);
+    return {
+      videoId: id,
+      comments: result.items.map(item => {
+        const snippet = item.snippet.topLevelComment.snippet;
+        return { commentId: item.id, videoId: id, text: snippet.textOriginal ?? snippet.textDisplay ?? '', likeCount: snippet.likeCount ?? 0, ...(snippet.publishedAt ? { publishedAt: snippet.publishedAt } : {}), ...(snippet.authorChannelId?.value ? { authorChannelId: snippet.authorChannelId.value } : {}), ...(snippet.authorDisplayName ? { authorDisplayName: snippet.authorDisplayName } : {}) };
+      }),
+      ...(result.nextPageToken ? { nextPageToken: result.nextPageToken } : {}),
+      collectedAt: this.now().toISOString(),
+    };
   }
 
   async getChannels(channelIds: string[]): Promise<YouTubeChannelSnapshot[]> {

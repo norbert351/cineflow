@@ -101,7 +101,6 @@ export interface AgentBackend {
   retryProduction(organizationId: string, productionId: string): Promise<{ productionId: string; status: string }>;
   requestRevision(organizationId: string, productionId: string, reason: string, sceneIds?: string[]): Promise<unknown>;
   listPendingApprovals(organizationId: string): Promise<Array<{ approvalId: string; productionId: string; action: string }>>;
-  decideApproval(organizationId: string, approvalId: string, decision: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED'): Promise<unknown>;
   usageSummary(organizationId: string): Promise<unknown>;
   getChannel(organizationId: string, channelId: string): Promise<unknown>;
 }
@@ -245,14 +244,6 @@ export class AgentApi {
   async requestRevision(ctx: AgentContext, productionId: string, reason: string, sceneIds: string[] = []): Promise<unknown> {
     this.requireScope(ctx, 'production:control');
     return this.deps.backend.requestRevision(ctx.organizationId, productionId, reason, sceneIds);
-  }
-
-  async approveProduction(ctx: AgentContext, approvalId: string, decision: 'APPROVED' | 'REJECTED'): Promise<unknown> {
-    this.requireScope(ctx, 'production:control');
-    const pending = await this.deps.backend.listPendingApprovals(ctx.organizationId);
-    const approval = pending.find((entry) => entry.approvalId === approvalId);
-    if (!approval) throw new AgentApiError('NOT_FOUND', `pending approval ${approvalId} not found`);
-    return this.deps.backend.decideApproval(ctx.organizationId, approvalId, decision === 'APPROVED' ? 'APPROVED' : 'REJECTED');
   }
 
   /** Secure artifact URL for the requesting organization's artifact. */

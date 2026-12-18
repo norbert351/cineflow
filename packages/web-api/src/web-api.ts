@@ -98,9 +98,7 @@ export class WebApi {
     const ctx = await this.context(token);
     const run = await this.deps.backend.getProduction(ctx.organizationId, productionId) as { run?: { status?: string } };
     const status = (run as { run?: { status?: string } })?.run?.status ?? (run as { status?: string })?.status;
-    // AWAITING_APPROVAL allows the human reviewer to preview the render.
-    // REVISION_REQUIRED must never expose a result as ready for delivery.
-    if (!['VIDEO_READY', 'AWAITING_APPROVAL'].includes(String(status))) {
+    if (!['VIDEO_READY', 'AWAITING_APPROVAL', 'REVISION_REQUIRED'].includes(String(status))) {
       throw new WebApiError('NOT_READY', `the production is not ready (status ${status ?? 'unknown'})`, true);
     }
     const videos = (await this.deps.artifacts.listForProduction(ctx.organizationId, productionId)).filter((artifact) => artifact.type === 'VIDEO').sort((a, b) => b.createdAt.localeCompare(a.createdAt));

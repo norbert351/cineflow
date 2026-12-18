@@ -90,7 +90,6 @@ function makeHarness() {
       return { run };
     },
     async listPendingApprovals() { return []; },
-    async decideApproval() { return { ok: true }; },
     async usageSummary(organizationId) { return { organizationId, usage: [], quotas: {} }; },
     async getChannel(organizationId, channelId) {
       if (organizationId !== 'org1') throw new Error('not found');

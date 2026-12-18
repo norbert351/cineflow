@@ -270,8 +270,12 @@ describe('production acceptance: real video through QA, artifact store and signe
     const artifactId = `art_${productionId}_video_def`;
     await artifacts.store({ schemaVersion: '1.0.0', artifactId, organizationId: 'org1', productionId, channelId: 'c1', type: 'VIDEO', mimeType: 'video/mp4', sizeBytes: bytes.length, createdAt: new Date().toISOString() }, bytes);
     const token = (await web.login('bob')).token;
-    // The production is in REVISION_REQUIRED: getResult must not report it as ready.
-    await expect(web.getResult(token, productionId)).rejects.toMatchObject({ code: 'NOT_READY' });
+    // REVISION_REQUIRED drafts remain downloadable for human inspection, while
+    // the production itself stays gated and is never promoted to VIDEO_READY.
+    const { result } = await web.getResult(token, productionId) as { result: { artifactId: string; videoUrl: string } };
+    expect(result.artifactId).toBe(artifactId);
+    expect(result.videoUrl).toContain('/v1/artifacts/');
+    expect(runs.get(productionId)?.status).toBe('REVISION_REQUIRED');
   }, 120000);
 
   it('REPETITIVE video: no high defects but unacceptable viewer quality -> TECHNICALLY_VALID, never PASS, never VIDEO_READY', async () => {
@@ -308,6 +312,9 @@ describe('production acceptance: real video through QA, artifact store and signe
     const artifactId = `art_${productionId}_video_ghi`;
     await artifacts.store({ schemaVersion: '1.0.0', artifactId, organizationId: 'org1', productionId, channelId: 'c1', type: 'VIDEO', mimeType: 'video/mp4', sizeBytes: bytes.length, createdAt: new Date().toISOString() }, bytes);
     const token = (await web.login('carol')).token;
-    await expect(web.getResult(token, productionId)).rejects.toMatchObject({ code: 'NOT_READY' });
+    const { result } = await web.getResult(token, productionId) as { result: { artifactId: string; videoUrl: string } };
+    expect(result.artifactId).toBe(artifactId);
+    expect(result.videoUrl).toContain('/v1/artifacts/');
+    expect(runs.get(productionId)?.status).toBe('REVISION_REQUIRED');
   }, 120000);
 });

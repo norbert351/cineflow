@@ -195,11 +195,12 @@ function makeMockRepositories() {
   const stages: Array<Record<string, unknown>> = [];
   const events: Array<Record<string, unknown>> = [];
   const statusHistory: string[] = [];
+  const approvals: Array<Record<string, unknown>> = [];
   let currentStatus = 'RUNNING';
   let lastError: string | undefined;
 
   return {
-    state: { stages, events, statusHistory, get status() { return currentStatus; }, get error() { return lastError; } },
+    state: { stages, events, statusHistory, approvals, get status() { return currentStatus; }, get error() { return lastError; } },
     repositories: {
       runs: {
         get: async (_orgId: string, prodId: string) => ({
@@ -210,7 +211,10 @@ function makeMockRepositories() {
         }),
         advanceStage: async (_orgId: string, _prodId: string, _stage: string) => {},
         markVideoReady: async () => { currentStatus = 'VIDEO_READY'; statusHistory.push('VIDEO_READY'); },
-        awaitApproval: async () => { currentStatus = 'AWAITING_APPROVAL'; statusHistory.push('AWAITING_APPROVAL'); },
+        awaitApproval: async (_orgId: string, _prodId: string, _reason: string) => {
+          currentStatus = 'AWAITING_APPROVAL';
+          statusHistory.push('AWAITING_APPROVAL');
+        },
         markRevisionRequired: async (_orgId: string, _prodId: string, reason: string) => {
           currentStatus = 'REVISION_REQUIRED';
           lastError = reason;
@@ -222,6 +226,9 @@ function makeMockRepositories() {
           statusHistory.push('FAILED');
         },
       },
+      approvals: {
+        create: async (approval: Record<string, unknown>) => { approvals.push(approval); },
+      },
       channels: {
         get: async () => ({ channelId: 'ch-deep-currents', niche: 'documentary' }),
       },
@@ -230,9 +237,6 @@ function makeMockRepositories() {
       },
       events: {
         record: async (entry: Record<string, unknown>) => { events.push(entry); },
-      },
-      approvals: {
-        create: async (_entry: Record<string, unknown>) => ({ approvalId: 'approval-test' }),
       },
     },
   };
@@ -473,8 +477,7 @@ describe('Phase 1: Production Pipeline Unification', () => {
     expect(state.status).toBe('AWAITING_APPROVAL');
     expect(state.events.some((e) => e.event === 'video.awaiting_human_review')).toBe(true);
 
-    // A passing render is saved as a draft with its QA report for human review.
-    // Editorial and final metadata are stored with the draft for human review.
+    // Only the draft video and QA report are saved before explicit approval.
     const artifactTypes = savedArtifacts.map((a) => a.artifactType);
     expect(artifactTypes).toEqual(['video', 'qa_report', 'editorial_report', 'metadata']);
   });
@@ -558,7 +561,7 @@ describe('Phase 1: Production Pipeline Unification', () => {
     expect(state.stages.some((s) => s.stage === 'rendering' && s.status === 'FAILED')).toBe(true);
     expect(savedArtifacts.length).toBe(0);
 
-    // Retry: transient error cleared -> pipeline recovers and reaches VIDEO_READY
+    // Retry: transient error cleared -> pipeline recovers and waits for human approval
     shouldFailRender = false;
     const retryResult = await engineMod.runCineFlowPipeline({
       repositories,
