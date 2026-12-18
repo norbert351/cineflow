@@ -203,8 +203,8 @@ export function analyzeThumbnailResearch(videos: YouTubeVideoSnapshot[], outlier
 export function buildTitleRecommendations(videos: YouTubeVideoSnapshot[], outlierIds: string[], query: string) {
   return analyzeTitleFormulas(videos, outlierIds).slice(0, 10).map((formula, index) => ({
     rank: index + 1,
-    format: formula.formula,
-    reusableTemplate: (formula.template ?? formula.formula)
+    format: formula.formula ?? 'Other / mixed',
+    reusableTemplate: (formula.template ?? formula.formula ?? 'Untitled format')
       .replace(/\[number\]/g, '[specific number, only if verified]')
       .replace(/\[year\]/g, '[relevant year, only if useful]'),
     evidenceCount: formula.evidenceCount,
